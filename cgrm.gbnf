@@ -1,0 +1,69 @@
+# Canonical GBNF grammar mirroring cgrm_schema.py (4-primitive CGRM contract)
+root ::= ws (assert-cmd | query-cmd | eval-cmd | state-cmd) ws
+
+# --- Commands ---
+assert-cmd ::= "{" ws
+  "\"op\"" ws ":" ws "\"assert\"" ws "," ws
+  "\"s\""  ws ":" ws ident-str ws "," ws
+  "\"r\""  ws ":" ws ident-str ws "," ws
+  "\"o\""  ws ":" ws (ident-str | number)
+  (ws "," ws "\"w\"" ws ":" ws number)?
+ws "}"
+
+query-cmd ::= "{" ws
+  "\"op\"" ws ":" ws "\"query\"" ws "," ws
+  "\"s\""  ws ":" ws query-term ws "," ws
+  "\"r\""  ws ":" ws query-term ws "," ws
+  "\"o\""  ws ":" ws query-term
+  (ws "," ws "\"top_k\"" ws ":" ws int-1-10)?
+ws "}"
+
+eval-cmd ::= "{" ws
+  "\"op\""   ws ":" ws "\"eval\"" ws "," ws
+  "\"expr\"" ws ":" ws expr
+ws "}"
+
+state-cmd ::= "{" ws
+  "\"op\""     ws ":" ws "\"state\"" ws "," ws
+  "\"action\"" ws ":" ws ("\"list_entities\"" | "\"clear\"" | "\"stats\"" | "\"verify\"")
+ws "}"
+
+# --- Recursive AST ---
+expr ::= const-node | var-node | unary-node | binary-node
+
+const-node ::= "{" ws
+  "\"t\"" ws ":" ws "\"num\"" ws "," ws
+  "\"v\"" ws ":" ws number
+ws "}"
+
+var-node ::= "{" ws
+  "\"t\""    ws ":" ws "\"var\"" ws "," ws
+  "\"name\"" ws ":" ws ident-str
+ws "}"
+
+unary-node ::= "{" ws
+  "\"t\""  ws ":" ws "\"un\"" ws "," ws
+  "\"op\"" ws ":" ws unary-op ws "," ws
+  "\"a\""  ws ":" ws expr
+ws "}"
+
+binary-node ::= "{" ws
+  "\"t\""  ws ":" ws "\"bin\"" ws "," ws
+  "\"op\"" ws ":" ws binary-op ws "," ws
+  "\"a\""  ws ":" ws expr ws "," ws
+  "\"b\""  ws ":" ws expr
+ws "}"
+
+unary-op  ::= "\"neg\"" | "\"not\"" | "\"abs\"" | "\"inv\"" | "\"rev\""
+binary-op ::= "\"add\"" | "\"sub\"" | "\"mul\"" | "\"div\"" | "\"pow\""
+            | "\"geo\"" | "\"wedge\"" | "\"dot\""
+            | "\"and\"" | "\"or\"" | "\"eq\"" | "\"lt\"" | "\"gt\""
+
+# --- Lexical primitives (Unicode/Spanish friendly) ---
+ident-lead ::= [a-zA-Z\xC0-\xD6\xD8-\xF6\xF8-\xFF\u0100-\u024F]
+ident-char ::= [a-zA-Z0-9_\- \xC0-\xD6\xD8-\xF6\xF8-\xFF\u0100-\u024F]
+ident-str  ::= "\"" ident-lead ident-char{0,63} "\""
+query-term ::= "\"?\"" | ident-str
+int-1-10   ::= "10" | [1-9]
+number     ::= "-"? ("0" | [1-9] [0-9]*) ("." [0-9]+)? ([eE] [+-]? [0-9]+)?
+ws         ::= [ \t\r\n]*

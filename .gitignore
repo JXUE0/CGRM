@@ -1,0 +1,22 @@
+# Python caches & virtualenvs
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv*/
+my_venv/
+
+# Large checkpoints & raw datasets (exceed GitHub 100 MB limit)
+*.pt
+*.pth
+*.gguf
+*.csv.gz
+
+# Editor / OS / local scratch
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.remember/
+*.log
