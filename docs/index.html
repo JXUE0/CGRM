@@ -497,6 +497,15 @@ python benchmark_opencode_models.py</code></pre>
     });
 
     renderCases("all");
+
+    // Support direct ?tab=overview|cases|memory|usage for deterministic screenshots & deep links
+    const initialTab = new URLSearchParams(window.location.search).get("tab");
+    if (initialTab && document.getElementById(initialTab)) {
+      const btn = Array.from(document.querySelectorAll(".tab-btn")).find(b =>
+        b.getAttribute("onclick")?.includes(`'${initialTab}'`)
+      );
+      if (btn) showSection(initialTab, btn);
+    }
   </script>
 </body>
 </html>

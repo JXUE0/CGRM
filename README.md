@@ -24,7 +24,9 @@ Instead of forcing an LLM to burn hundreds of Chain-of-Thought tokens on exact m
 
 ## Benchmark Highlights (Multi-Model: Local + Cloud via OpenCode)
 
-Tested on the 43,954-node Spanish ConceptNet checkpoint (`dim=128`, 10 rotors). Interactive charts and full per-case breakdown are available in [`docs/index.html`](docs/index.html) (ready for GitHub Pages or Cloudflare Pages custom subdomain).
+Tested on the 43,954-node Spanish ConceptNet checkpoint (`dim=128`, 10 rotors). Full interactive dashboard in [`docs/index.html`](docs/index.html).
+
+![CGRM Multi-Model Benchmark Overview](docs/assets/benchmarks-overview.png)
 
 | Model | Mode | Accuracy | Tokens (`out+think`) | Total Time | CGRM Time | Token Savings / Speedup |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -37,6 +39,17 @@ Tested on the 43,954-node Spanish ConceptNet checkpoint (`dim=128`, 10 rotors). 
 
 - **Associative memory (20 dynamic Spanish facts):** Sherman-Morrison `float64`: **20/20 (100%)** exact recall (`avg_cos = 1.0000`, `1.84 ms` warm query) vs. Legacy `W_fast` `float32`: `6/20 (30%)`.
 - **Precision & Integrity:** `err = 4.44e-16` on `10¹²` cancellation (`(999983*999979 - 999981²) + 1/7`), `0` LLM tokens to reject off-by-1 arithmetic tricks, and Boros-style `state(verify)` catches a 1-bit flip in `W_fast_64`.
+
+### Epistemic Guardrails & Byte-Exact Replay Verification
+
+![CGRM Epistemic Guardrails and Boros-Style Replay](docs/assets/guardrails-replay.png)
+
+<details>
+<summary><strong>Per-Case Audit Table (20 Executions across 3 Models)</strong></summary>
+
+![CGRM Per-Case Benchmark Breakdown](docs/assets/benchmarks-cases.png)
+
+</details>
 
 ---
 
