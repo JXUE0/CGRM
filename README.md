@@ -22,16 +22,21 @@ Instead of forcing an LLM to burn hundreds of Chain-of-Thought tokens on exact m
 
 ---
 
-## Benchmark Highlights (`Qwen3.5-9B` Local vs. `Qwen3.5-9B + CGRM`)
+## Benchmark Highlights (Multi-Model: Local + Cloud via OpenCode)
 
-Tested on the 43,954-node Spanish ConceptNet checkpoint (`dim=128`, 10 rotors):
+Tested on the 43,954-node Spanish ConceptNet checkpoint (`dim=128`, 10 rotors). Interactive charts and full per-case breakdown are available in [`docs/index.html`](docs/index.html) (ready for GitHub Pages or Cloudflare Pages custom subdomain).
 
-- **Associative memory (20 dynamic Spanish facts):**
-  - Sherman-Morrison `float64`: **20/20 (100%)** exact recall (`avg_cos = 1.0000`, `1.84 ms` warm query)
-  - Legacy `W_fast` `float32`: `6/20 (30%)`
-- **Stress test (8 non-memorized tasks: 7-op nested arithmetic, compound interest, `10¹²` cancellation, subtle boolean predicate, off-by-1 arithmetic trick `73*89+14=6510`, 6-turn fictional world + contradiction, 3-turn stateful updates):**
-  - `Qwen3.5-9B` solo: **1/8** (`3,180 tokens`)
-  - `Qwen3.5-9B + CGRM`: **7–8/8** (`~38%` fewer tokens; CGRM execution `<0.33 s` total, `err = 4.44e-16` on `10¹²` cancellation, `0` LLM tokens on arithmetic trick rejection)
+| Model | Mode | Accuracy | Tokens (`out+think`) | Total Time | CGRM Time | Token Savings / Speedup |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| **`deepseek-v4.1-flash`** (OpenCode) | Without harness | 3 / 6 (50%) | 4,943 | 30.60 s | — | — |
+| **`deepseek-v4.1-flash`** (OpenCode) | **With CGRM** | **6 / 6 (100%)** | **1,216** | **12.74 s** | **243.9 ms** | **-75.4% tokens · 2.40×** |
+| **`mimo-v2.6-flash`** (OpenCode) | Without harness | 4 / 6 (67%) | 6,084 | 121.65 s | — | — |
+| **`mimo-v2.6-flash`** (OpenCode) | **With CGRM** | **6 / 6 (100%)** | **2,837** | **77.98 s** | **292.7 ms** | **-53.4% tokens · 1.56×** |
+| **`qwen3.5-9b-generic-gpu`** (Local) | Without harness | 1 / 8 (12.5%) | 3,180 | 137.89 s | — | — |
+| **`qwen3.5-9b-generic-gpu`** (Local) | **With CGRM** | **7 / 8 (87.5%)** | **1,967** | **134.84 s** | **326.2 ms** | **-38.1% tokens · 1.02×** |
+
+- **Associative memory (20 dynamic Spanish facts):** Sherman-Morrison `float64`: **20/20 (100%)** exact recall (`avg_cos = 1.0000`, `1.84 ms` warm query) vs. Legacy `W_fast` `float32`: `6/20 (30%)`.
+- **Precision & Integrity:** `err = 4.44e-16` on `10¹²` cancellation (`(999983*999979 - 999981²) + 1/7`), `0` LLM tokens to reject off-by-1 arithmetic tricks, and Boros-style `state(verify)` catches a 1-bit flip in `W_fast_64`.
 
 ---
 
