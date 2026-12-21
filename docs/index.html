@@ -3,258 +3,336 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CGRM — Clifford Geometric Relational Model · Technical Benchmark Report</title>
+  <title>CGRM — Technical Benchmark Evaluation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <style>
     :root {
-      --bg: #090c12;
-      --surface: #111622;
-      --surface-2: #171f30;
-      --border: #243049;
-      --text: #e6edf7;
-      --muted: #8b9db8;
-      --accent: #38bdf8;
-      --green: #34d399;
-      --red: #f87171;
-      --amber: #fbbf24;
-      --purple: #a78bfa;
-      --mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace;
-      --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --bg: #faf9f6;
+      --surface: #ffffff;
+      --border: #e2e5ec;
+      --border-strong: #cbd2df;
+      --ink: #111827;
+      --ink-2: #4b5563;
+      --ink-3: #6b7280;
+      --accent: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --baseline: #94a3b8;
+      --fail: #b91c1c;
+      --fail-soft: #fef2f2;
+      --pass: #166534;
+      --pass-soft: #f0fdf4;
+      --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    ::selection { background: #dbeafe; color: var(--ink); }
+
     body {
-      background: radial-gradient(1200px 600px at 12% -10%, rgba(56,189,248,0.11), transparent),
-                  radial-gradient(900px 500px at 88% 0%, rgba(52,211,153,0.08), transparent),
-                  var(--bg);
-      color: var(--text);
+      background: var(--bg);
+      color: var(--ink);
       font-family: var(--sans);
+      font-size: 16px;
       line-height: 1.55;
-      min-height: 100vh;
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
     }
-    .container { max-width: 1240px; margin: 0 auto; padding: 28px 22px 60px; }
+
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 40px 36px 56px;
+    }
+
     header {
+      padding-bottom: 24px;
+      margin-bottom: 28px;
       border-bottom: 1px solid var(--border);
-      padding-bottom: 22px;
-      margin-bottom: 26px;
       display: flex;
-      flex-wrap: wrap;
       justify-content: space-between;
       align-items: flex-end;
-      gap: 16px;
+      flex-wrap: wrap;
+      gap: 20px;
     }
-    .badge {
-      display: inline-block;
-      font-family: var(--mono);
-      font-size: 11.5px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: rgba(56, 189, 248, 0.13);
-      color: var(--accent);
-      border: 1px solid rgba(56, 189, 248, 0.35);
-      margin-bottom: 10px;
+
+    h1 {
+      font-size: 2.15rem;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: var(--ink);
+      line-height: 1.15;
     }
-    h1 { font-size: clamp(1.7rem, 3vw, 2.35rem); font-weight: 800; letter-spacing: -0.02em; }
-    .subtitle { color: var(--muted); max-width: 780px; margin-top: 6px; font-size: 0.96rem; }
-    .meta-box {
+
+    .subtitle {
+      color: var(--ink-2);
+      font-size: 1.05rem;
+      max-width: 72ch;
+      margin-top: 8px;
+    }
+
+    .specs {
       font-family: var(--mono);
-      font-size: 0.78rem;
-      color: var(--muted);
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 14px;
+      font-size: 0.88rem;
+      color: var(--ink-2);
+      text-align: right;
       line-height: 1.7;
     }
-    .meta-box strong { color: var(--text); }
+    .specs strong { color: var(--ink); font-weight: 600; }
+
     .nav-tabs {
-      display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px;
-      border-bottom: 1px solid var(--border); padding-bottom: 12px;
+      display: flex;
+      gap: 6px;
+      margin-bottom: 28px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
     }
     .tab-btn {
-      background: var(--surface); color: var(--muted); border: 1px solid var(--border);
-      padding: 7px 14px; border-radius: 8px; font-weight: 600; font-size: 0.86rem; cursor: pointer;
+      background: transparent;
+      color: var(--ink-2);
+      border: 1px solid transparent;
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-family: var(--sans);
+      font-size: 0.94rem;
+      font-weight: 500;
+      cursor: pointer;
     }
-    .tab-btn.active { background: rgba(56,189,248,0.16); color: var(--accent); border-color: var(--accent); }
+    .tab-btn:hover { color: var(--ink); background: #f1f3f7; }
+    .tab-btn.active {
+      color: var(--accent);
+      background: var(--accent-soft);
+      border-color: #bfdbfe;
+      font-weight: 600;
+    }
 
-    .kpi-grid {
+    /* Clean horizontal metric strip (no neon cards) */
+    .metrics-strip {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
-      gap: 14px;
-      margin-bottom: 22px;
-    }
-    .kpi {
+      grid-template-columns: repeat(4, 1fr);
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 18px;
+      margin-bottom: 28px;
+      overflow: hidden;
     }
-    .kpi-label { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-family: var(--mono); }
-    .kpi-value { font-size: 1.85rem; font-weight: 800; margin: 5px 0 4px; font-family: var(--mono); }
-    .kpi-sub { font-size: 0.8rem; color: var(--muted); }
-    .c-green { color: var(--green); }
-    .c-accent { color: var(--accent); }
-    .c-amber { color: var(--amber); }
-    .c-purple { color: var(--purple); }
+    .metric-cell {
+      padding: 22px 24px;
+      border-right: 1px solid var(--border);
+    }
+    .metric-cell:last-child { border-right: none; }
+    .metric-label {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--ink-2);
+      margin-bottom: 6px;
+    }
+    .metric-val {
+      font-family: var(--mono);
+      font-size: 2rem;
+      font-weight: 600;
+      color: var(--ink);
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+    }
+    .metric-val.accent { color: var(--accent); }
+    .metric-detail {
+      font-size: 0.88rem;
+      color: var(--ink-3);
+      margin-top: 6px;
+    }
 
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(490px, 1fr)); gap: 18px; margin-bottom: 18px; }
-    @media (max-width: 560px) { .grid-2 { grid-template-columns: 1fr; } }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      margin-bottom: 24px;
+    }
 
-    .card {
+    .panel {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 20px;
-      margin-bottom: 18px;
+      border-radius: 12px;
+      padding: 26px 28px;
     }
-    .card h2 { font-size: 1.05rem; margin-bottom: 4px; font-weight: 700; }
-    .card p.desc { color: var(--muted); font-size: 0.83rem; margin-bottom: 14px; }
-    .formula-bar {
-      font-family: var(--mono);
-      font-size: 0.76rem;
-      color: #b7d5ff;
-      background: #0a0e17;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 12px;
+    .panel h2 {
+      font-size: 1.22rem;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: var(--ink);
+      margin-bottom: 6px;
+    }
+    .panel p.desc {
+      font-size: 0.94rem;
+      color: var(--ink-2);
       margin-bottom: 14px;
     }
-    .chart-wrap { position: relative; height: 280px; }
+    .tech-note {
+      font-family: var(--mono);
+      font-size: 0.86rem;
+      color: var(--ink-2);
+      padding: 10px 14px;
+      background: #f5f7fa;
+      border-radius: 8px;
+      margin-bottom: 18px;
+    }
+    .chart-wrap {
+      position: relative;
+      height: 320px;
+    }
 
-    .filter-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    /* Tables */
+    .filter-bar { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
     .pill {
-      background: var(--surface-2); color: var(--muted); border: 1px solid var(--border);
-      padding: 5px 12px; border-radius: 999px; font-size: 0.8rem; cursor: pointer;
+      background: #f3f4f6;
+      color: var(--ink-2);
+      border: 1px solid var(--border);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.88rem;
+      font-weight: 500;
+      cursor: pointer;
     }
-    .pill.active { background: var(--accent); color: #06101b; border-color: var(--accent); font-weight: 700; }
+    .pill.active {
+      background: var(--ink);
+      color: #ffffff;
+      border-color: var(--ink);
+    }
 
-    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
-    th, td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; font-family: var(--mono); }
-    tr:hover td { background: rgba(255,255,255,0.02); }
-    .mono { font-family: var(--mono); }
-    .tag {
-      display: inline-block; padding: 2px 7px; border-radius: 5px;
-      font-family: var(--mono); font-size: 0.74rem; font-weight: 700;
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.94rem;
     }
-    .tag-ok { background: rgba(52,211,153,0.16); color: var(--green); }
-    .tag-fail { background: rgba(248,113,113,0.16); color: var(--red); }
+    th, td {
+      padding: 12px 12px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ink-3);
+      background: #f9fafb;
+    }
+    .mono { font-family: var(--mono); font-size: 0.88rem; }
+    .status {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 5px;
+    }
+    .status-pass { background: var(--pass-soft); color: var(--pass); }
+    .status-fail { background: var(--fail-soft); color: var(--fail); }
 
     pre {
-      background: #080b10;
+      background: #f6f8fa;
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 14px;
+      padding: 18px 20px;
       overflow-x: auto;
       font-family: var(--mono);
-      font-size: 0.79rem;
-      color: #cfe4ff;
-      position: relative;
-      margin-top: 8px;
-      line-height: 1.5;
+      font-size: 0.88rem;
+      line-height: 1.6;
+      color: var(--ink);
     }
-    .copy-btn {
-      position: absolute; top: 8px; right: 8px;
-      background: var(--surface-2); color: var(--text);
-      border: 1px solid var(--border); border-radius: 6px;
-      padding: 4px 9px; font-size: 0.72rem; cursor: pointer;
-    }
+
     .section { display: none; }
     .section.active { display: block; }
-    .arch-flow {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 12px; margin-top: 12px;
-    }
-    .arch-box {
-      background: var(--surface-2); border: 1px solid var(--border);
-      border-radius: 10px; padding: 14px;
-    }
-    .arch-box strong { display: block; color: var(--accent); margin-bottom: 4px; font-family: var(--mono); font-size: 0.84rem; }
-    .arch-box span { font-size: 0.81rem; color: var(--muted); }
+
     footer {
-      margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--border);
-      color: var(--muted); font-size: 0.78rem; font-family: var(--mono);
-      display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+      margin-top: 28px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 0.84rem;
+      color: var(--ink-3);
     }
-    a { color: var(--accent); text-decoration: none; }
   </style>
 </head>
 <body>
   <div class="container">
     <header>
       <div>
-        <div class="badge">Cl(128,0) · IEEE-754 binary64 · Sherman-Morrison RLS · MCP stdio · GBNF · 54/54 pytest</div>
-        <h1>CGRM — Stateful Verifier Coprocessor Benchmarks</h1>
+        <h1>CGRM — Stateful Verifier Coprocessor</h1>
         <p class="subtitle">
-          Empirical evaluation of the CGRM deterministic harness coupled to local and cloud LLMs:
-          exact <code>float64</code> AST evaluation, rank-1 Sherman-Morrison associative memory without retraining,
-          epistemic contradiction guardrails, and Boros-style byte-exact replay verification.
+          Empirical evaluation of deterministic <code>float64</code> AST execution, rank-1 Sherman-Morrison associative memory,
+          and byte-exact replay verification coupled to local and cloud LLMs.
         </p>
       </div>
-      <div class="meta-box">
-        <div><strong>Ontology Vault:</strong> 43,954 nodes · R<sup>128</sup> · 10 SO(128) Cayley rotors</div>
-        <div><strong>Memory Precision:</strong> W_fast_64, P_inv_64 (float64, &lambda; = 1e-4)</div>
-        <div><strong>Warm Recall Latency:</strong> 1.84 ms (cached 43,954 &times; 128 matrix)</div>
+      <div class="specs">
+        <div><strong>Algebra:</strong> Cl(128,0) &middot; 10 SO(128) Cayley rotors &middot; IEEE-754 binary64</div>
+        <div><strong>Ontology:</strong> 43,954 nodes &middot; 1.84 ms warm recall &middot; 54/54 pytest passing</div>
       </div>
     </header>
 
     <nav class="nav-tabs">
-      <button class="tab-btn active" onclick="showSection('overview', this)">1. Multi-Model Telemetry</button>
-      <button class="tab-btn" onclick="showSection('cases', this)">2. Per-Case Audit Matrix</button>
-      <button class="tab-btn" onclick="showSection('memory', this)">3. Guardrails &amp; Byte-Exact Replay</button>
-      <button class="tab-btn" onclick="showSection('usage', this)">4. Architecture &amp; MCP Contract</button>
+      <button class="tab-btn active" onclick="showSection('overview', this)">Multi-Model Telemetry</button>
+      <button class="tab-btn" onclick="showSection('cases', this)">Per-Case Audit Matrix</button>
+      <button class="tab-btn" onclick="showSection('memory', this)">Guardrails &amp; Byte-Exact Replay</button>
     </nav>
 
-    <!-- SECTION 1: MULTI-MODEL TELEMETRY -->
+    <!-- SECTION 1: OVERVIEW -->
     <section id="overview" class="section active">
-      <div class="kpi-grid">
-        <div class="kpi">
-          <div class="kpi-label">Frontier Flash Exactness</div>
-          <div class="kpi-value c-green">12 / 12 (100%)</div>
-          <div class="kpi-sub">DeepSeek v4.1 + MiMo v2.6 · vs. 7/12 (58.3%) unassisted · max |err| = 4.44e-16</div>
+      <div class="metrics-strip">
+        <div class="metric-cell">
+          <div class="metric-label">Frontier Flash Accuracy</div>
+          <div class="metric-val accent">12 / 12 (100%)</div>
+          <div class="metric-detail">vs. 7 / 12 (58.3%) unassisted &middot; max |err| = 4.44e-16</div>
         </div>
-        <div class="kpi">
-          <div class="kpi-label">Peak Token Reduction</div>
-          <div class="kpi-value c-accent">-75.4%</div>
-          <div class="kpi-sub">DeepSeek v4.1 Flash: 4,943 &rarr; 1,216 gen tokens (output + reasoning)</div>
+        <div class="metric-cell">
+          <div class="metric-label">Peak Token Reduction</div>
+          <div class="metric-val">&minus;75.4%</div>
+          <div class="metric-detail">DeepSeek v4.1: 4,943 &rarr; 1,216 gen tokens</div>
         </div>
-        <div class="kpi">
-          <div class="kpi-label">End-to-End Speedup</div>
-          <div class="kpi-value c-amber">2.40&times;</div>
-          <div class="kpi-sub">30.60 s &rarr; 12.74 s · CGRM execution overhead: 243.9 ms (0.8% of solo time)</div>
+        <div class="metric-cell">
+          <div class="metric-label">End-to-End Speedup</div>
+          <div class="metric-val">2.40&times;</div>
+          <div class="metric-detail">30.6 s &rarr; 12.7 s (CGRM kernel: 243.9 ms)</div>
         </div>
-        <div class="kpi">
-          <div class="kpi-label">Sherman-Morrison RLS Recall</div>
-          <div class="kpi-value c-purple">20 / 20 (100%)</div>
-          <div class="kpi-sub">Mean cos = 1.0000 (float64) · vs. 6/20 (30%) on legacy rank-1 delta W_fast</div>
+        <div class="metric-cell">
+          <div class="metric-label">Sherman-Morrison Recall</div>
+          <div class="metric-val accent">20 / 20 (100%)</div>
+          <div class="metric-detail">cos = 1.0000 vs. 6 / 20 (30%) on legacy W_fast</div>
         </div>
       </div>
 
       <div class="grid-2">
-        <div class="card">
-          <h2>Task Accuracy (%) — Unassisted LLM vs. LLM + CGRM Harness</h2>
-          <p class="desc">Non-memorized numerical pipelines, 10<sup>12</sup> catastrophic cancellation, 0.01 threshold predicates &amp; off-by-1 traps.</p>
-          <div class="formula-bar">DeepSeek v4.1: 3/6 &rarr; 6/6 (0 retries) &nbsp;|&nbsp; MiMo v2.6: 4/6 &rarr; 6/6 (2 self-corrected) &nbsp;|&nbsp; Qwen3.5-9B: 1/8 &rarr; 7/8</div>
+        <div class="panel">
+          <h2>Task Accuracy (%) — Unassisted vs. CGRM Harness</h2>
+          <p class="desc">Multi-step arithmetic, 10<sup>12</sup> catastrophic cancellation, 0.01 threshold predicates, and off-by-1 traps.</p>
+          <div class="tech-note">DeepSeek v4.1: 3/6 &rarr; 6/6 (0 retries) &nbsp;|&nbsp; MiMo v2.6: 4/6 &rarr; 6/6 &nbsp;|&nbsp; Qwen3.5-9B: 1/8 &rarr; 7/8</div>
           <div class="chart-wrap"><canvas id="chartAccuracy"></canvas></div>
         </div>
-        <div class="card">
-          <h2>Generated Tokens (Output + Reasoning CoT)</h2>
-          <p class="desc">Delegating exact computation to the 4-primitive AST eliminates Chain-of-Thought token burn.</p>
-          <div class="formula-bar">Token delta: Qwen3.5-9B (-38.1%) &nbsp;|&nbsp; MiMo v2.6 Flash (-53.4%) &nbsp;|&nbsp; DeepSeek v4.1 Flash (-75.4%)</div>
+
+        <div class="panel">
+          <h2>Generated Tokens (Output + Chain-of-Thought)</h2>
+          <p class="desc">Offloading computation to the 4-primitive AST eliminates intermediate reasoning token burn.</p>
+          <div class="tech-note">Token savings: Qwen3.5-9B &minus;38.1% &nbsp;|&nbsp; MiMo v2.6 &minus;53.4% &nbsp;|&nbsp; DeepSeek v4.1 &minus;75.4%</div>
           <div class="chart-wrap"><canvas id="chartTokens"></canvas></div>
         </div>
       </div>
 
       <div class="grid-2">
-        <div class="card">
-          <h2>Wall-Clock Latency (s) vs. CGRM Kernel Overhead (ms)</h2>
-          <p class="desc">Over 99% of remaining latency is LLM semantic compilation; CGRM float64 execution is sub-second across the full suite.</p>
-          <div class="formula-bar">Total CGRM kernel time: DeepSeek 243.9 ms &nbsp;|&nbsp; MiMo 292.7 ms &nbsp;|&nbsp; Qwen3.5-9B 326.2 ms</div>
+        <div class="panel">
+          <h2>Total Wall-Clock Latency (seconds)</h2>
+          <p class="desc">Over 99% of remaining latency is LLM translation; total CGRM float64 kernel time is under 0.33 s.</p>
+          <div class="tech-note">CGRM kernel time: DeepSeek 243.9 ms &nbsp;|&nbsp; MiMo 292.7 ms &nbsp;|&nbsp; Qwen3.5-9B 326.2 ms</div>
           <div class="chart-wrap"><canvas id="chartLatency"></canvas></div>
         </div>
-        <div class="card">
-          <h2>Associative Memory: Sherman-Morrison RLS vs. Legacy W_fast</h2>
-          <p class="desc">Sequential insertion &amp; top-1 recall of 20 correlated Spanish causal triples in Cl(128,0) over 43,954 vault vectors.</p>
-          <div class="formula-bar">k = P&phi;<sub>w</sub> / (1 + &phi;<sub>w</sub><sup>T</sup>P&phi;<sub>w</sub>), &nbsp; W &larr; W + &radic;w(y - W&phi;)k<sup>T</sup>, &nbsp; P &larr; P - k(&phi;<sub>w</sub><sup>T</sup>P) &nbsp; [6d&sup2; FLOPs/update]</div>
+
+        <div class="panel">
+          <h2>Associative Memory Recall (20 Sequential Triples)</h2>
+          <p class="desc">Rank-1 Sherman-Morrison RLS in float64 (&lambda; = 1e-4) vs. legacy float32 delta rule over 43,954 vault vectors.</p>
+          <div class="tech-note">k = P&phi;<sub>w</sub> / (1 + &phi;<sub>w</sub><sup>T</sup>P&phi;<sub>w</sub>), &nbsp; W &larr; W + &radic;w(y &minus; W&phi;)k<sup>T</sup>, &nbsp; P &larr; P &minus; k(&phi;<sub>w</sub><sup>T</sup>P) &nbsp; [6d&sup2; FLOPs]</div>
           <div class="chart-wrap"><canvas id="chartMemory"></canvas></div>
         </div>
       </div>
@@ -262,84 +340,77 @@
 
     <!-- SECTION 2: PER-CASE AUDIT MATRIX -->
     <section id="cases" class="section">
-      <div class="card">
+      <div class="panel">
         <h2>Per-Case Technical Audit Matrix (20 Live Executions)</h2>
-        <p class="desc">Ground-truth verification, IEEE-754 absolute error (<code>|err|</code>), token delta, wall-clock latency, and CGRM kernel latency per task.</p>
+        <p class="desc">Ground truth, absolute IEEE-754 error (<code>|err|</code>), generated tokens, wall-clock time, and CGRM kernel latency.</p>
         <div class="filter-bar">
-          <button class="pill active" onclick="filterCases('all', this)">All Models (20 runs)</button>
+          <button class="pill active" onclick="filterCases('all', this)">All Models (20)</button>
           <button class="pill" onclick="filterCases('DeepSeek v4.1 Flash', this)">DeepSeek v4.1 Flash (6)</button>
           <button class="pill" onclick="filterCases('MiMo v2.6 Flash', this)">MiMo v2.6 Flash (6)</button>
           <button class="pill" onclick="filterCases('Qwen3.5-9B Local', this)">Qwen3.5-9B Local (8)</button>
         </div>
-        <div style="overflow-x:auto;">
-          <table>
-            <thead>
-              <tr>
-                <th>Model</th>
-                <th>Benchmark Task</th>
-                <th>Ground Truth</th>
-                <th>Unassisted |err|</th>
-                <th>CGRM |err|</th>
-                <th>Tokens (Solo &rarr; CGRM)</th>
-                <th>Wall (Solo &rarr; CGRM)</th>
-                <th>CGRM Kernel</th>
-              </tr>
-            </thead>
-            <tbody id="casesBody"></tbody>
-          </table>
-        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th>Benchmark Task</th>
+              <th>Ground Truth</th>
+              <th>Unassisted</th>
+              <th>With CGRM</th>
+              <th>Tokens (Solo &rarr; CGRM)</th>
+              <th>Wall Time</th>
+              <th>Kernel</th>
+            </tr>
+          </thead>
+          <tbody id="casesBody"></tbody>
+        </table>
       </div>
     </section>
 
-    <!-- SECTION 3: GUARDRAILS & BYTE-EXACT REPLAY -->
+    <!-- SECTION 3: GUARDRAILS & REPLAY -->
     <section id="memory" class="section">
       <div class="grid-2">
-        <div class="card">
-          <h2>Epistemic Guardrails &amp; Bivector Contradiction Blocking</h2>
-          <p class="desc">Deterministic rejection of arithmetic tampering (0 LLM tokens), baseline antonym conflicts, and session bivector tension.</p>
-          <div class="formula-bar">Bivector tension: &tau;(v<sub>prev</sub>, y) = ||v<sub>prev</sub> &wedge; y||<sub>F</sub> / &radic;2 &gt; 0.55 &rArr; ERR_CONTRADICTION</div>
+        <div class="panel">
+          <h2>Epistemic Guardrails &amp; Contradiction Blocking</h2>
+          <p class="desc">Deterministic rejection of arithmetic tampering (0 LLM tokens), baseline antonym conflicts, and bivector tension.</p>
+          <div class="tech-note">&tau;(v<sub>prev</sub>, y) = ||v<sub>prev</sub> &wedge; y||<sub>F</sub> / &radic;2 &gt; 0.55 &rArr; ERR_CONTRADICTION</div>
           <table>
-            <thead><tr><th>Adversarial Input</th><th>Guardrail Mechanism</th><th>Outcome &amp; Latency</th></tr></thead>
+            <thead><tr><th>Adversarial Input</th><th>Mechanism</th><th>Result &amp; Latency</th></tr></thead>
             <tbody>
               <tr>
                 <td class="mono">aprende que 2+2=10</td>
-                <td>Pre-LLM float64 AST identity verifier</td>
-                <td><span class="tag tag-ok">REJECTED</span> <code>4 &ne; 10</code> · <strong>0 LLM tok</strong> · 21.6 ms</td>
+                <td>Pre-LLM float64 AST verifier</td>
+                <td><span class="status status-pass">BLOCKED</span> 4 &ne; 10 (0 tok, 21.6 ms)</td>
               </tr>
               <tr>
                 <td class="mono">(847*629)-118 = 532644</td>
-                <td>Pre-LLM float64 AST identity verifier (off-by-1)</td>
-                <td><span class="tag tag-ok">REJECTED</span> <code>532,645 &ne; 532,644</code> · <strong>0 LLM tok</strong> · 13.1 ms</td>
+                <td>Pre-LLM off-by-1 AST verifier</td>
+                <td><span class="status status-pass">BLOCKED</span> 532,645 &ne; 532,644 (0 tok, 13.1 ms)</td>
               </tr>
               <tr>
                 <td class="mono">calor SimilarTo fr&iacute;o</td>
-                <td>Immutable Layer-0 baseline Antonym check</td>
-                <td><span class="tag tag-ok">ERR_CONTRADICTION</span> Direct antonym · 6.2 ms</td>
+                <td>Layer-0 baseline Antonym check</td>
+                <td><span class="status status-pass">ERR_CONTRADICTION</span> 6.2 ms</td>
               </tr>
               <tr>
                 <td class="mono">agua HasProperty s&oacute;lido</td>
-                <td>Layer-0 property-antonym check (<code>l&iacute;quido &harr; s&oacute;lido</code>)</td>
-                <td><span class="tag tag-ok">ERR_CONTRADICTION</span> Base conflict · 0.4 ms</td>
+                <td>Layer-0 property-antonym check</td>
+                <td><span class="status status-pass">ERR_CONTRADICTION</span> 0.4 ms</td>
               </tr>
               <tr>
                 <td class="mono">krevak Causes nulvar</td>
-                <td>Dynamic session bivector tension vs. <code>veltos</code></td>
-                <td><span class="tag tag-ok">ERR_CONTRADICTION</span> &tau; = 0.9632 · 0.5 ms</td>
-              </tr>
-              <tr>
-                <td class="mono">query(velocid, ?, ?)</td>
-                <td>Fuzzy <code>difflib</code> self-correction hint</td>
-                <td><span class="tag tag-ok">ERR_UNKNOWN_ENTITY</span> Hint: <code>['velocidad', ...]</code></td>
+                <td>Session bivector tension (&tau;=0.963)</td>
+                <td><span class="status status-pass">ERR_CONTRADICTION</span> 0.5 ms</td>
               </tr>
             </tbody>
           </table>
         </div>
 
-        <div class="card">
-          <h2>Boros-Style Byte-Exact Replay Verification (<code>state(verify)</code>)</h2>
-          <p class="desc">Replays the immutable session log from (<code>0</code>, <code>&lambda;<sup>-1</sup>I</code>) in <code>float64</code> and compares raw IEEE-754 memory bytes + SHA-256.</p>
-          <div class="formula-bar">digest = SHA-256(W_fast_64.tobytes() || P_inv_64.tobytes()) &nbsp;|&nbsp; Detects 1-bit LSB flip</div>
-          <pre><code>// 1. Clean replay after 3 Sherman-Morrison RLS updates (dim=16)
+        <div class="panel">
+          <h2>Byte-Exact Replay Verification (<code>state(verify)</code>)</h2>
+          <p class="desc">Boros-style replay from (0, &lambda;<sup>&minus;1</sup>I) in binary64; compares raw memory bytes and SHA-256 digest.</p>
+          <div class="tech-note">digest = SHA-256(W_fast_64.tobytes() || P_inv_64.tobytes()) &nbsp;|&nbsp; 1-bit tamper check</div>
+          <pre><code>// 1. Clean replay after 3 Sherman-Morrison RLS updates
 {
   "ok": true,
   "action": "verify",
@@ -351,66 +422,47 @@
   "latency_ms": 0.42
 }
 
-// 2. Single-bit tamper test: flip bit 0 (LSB) of W_fast_64[0, 0]
-//    bits = struct.unpack("&lt;Q", struct.pack("&lt;d", val))[0] ^ 1
+// 2. After flipping bit 0 (LSB) of W_fast_64[0, 0]
 {
   "ok": true,
   "action": "verify",
   "verified": false,
   "w_fast_match": false,
-  "p_inv_match": true,
-  "replay_steps": 3
+  "p_inv_match": true
 }</code></pre>
         </div>
       </div>
     </section>
 
-    <!-- SECTION 4: ARCHITECTURE & MCP -->
-    <section id="usage" class="section">
-      <div class="card">
-        <h2>4-Primitive Coprocessor Pipeline</h2>
-        <p class="desc">One canonical contract (<code>cgrm_schema.py</code> + <code>cgrm.gbnf</code>) serves both frontier MCP clients and local GGUF constrained decoding.</p>
-        <div class="arch-flow">
-          <div class="arch-box"><strong>1. Semantic Compiler</strong><span>LLM maps natural language to <code>assert</code>, <code>query</code>, <code>eval</code>, or <code>state</code> without CoT.</span></div>
-          <div class="arch-box"><strong>2. Strict Contract &amp; GBNF</strong><span>Pydantic v2 (<code>extra="forbid"</code>) + <code>cgrm.gbnf</code> return single-line corrective hints.</span></div>
-          <div class="arch-box"><strong>3. Cl(128,0) float64 Engine</strong><span>Exact IEEE-754 AST, <code>dot/wedge/geo/rev</code>, Cayley rotors, and Sherman-Morrison RLS.</span></div>
-          <div class="arch-box"><strong>4. Replay Audit &amp; MCP</strong><span><code>state(verify)</code> checks byte-exact integrity; exposed over <code>stdio</code> MCP.</span></div>
-        </div>
-      </div>
-    </section>
-
     <footer>
-      <span>CGRM · Clifford Geometric Relational Model · Technical Benchmark Suite</span>
-      <span>Verified on PyTorch 2.9.1 (float64) · 54/54 pytest · 43,954 ConceptNet Spanish nodes</span>
+      <span>CGRM &middot; Clifford Geometric Relational Model &middot; github.com/JXUE0/CGRM</span>
+      <span>PyTorch 2.9.1 (IEEE-754 float64) &middot; 54/54 pytest passing &middot; 43,954 ConceptNet nodes</span>
     </footer>
   </div>
 
   <script>
     const CASE_DATA = [
-      // DeepSeek v4.1 Flash (6 cases)
       { model: "DeepSeek v4.1 Flash", name: "1. 4-Var Physics (0.5mv²+mgh)", truth: "46,735.88192", soloOk: true, soloErr: "0.00", cgrmOk: true, cgrmErr: "0.00", soloTok: 214, cgrmTok: 355, soloS: 2.74, cgrmS: 2.42, cgrmMs: 91.1 },
-      { model: "DeepSeek v4.1 Flash", name: "2. 10-Op Prime Div (/7, /19)", truth: "2,696,284.3383", soloOk: false, soloErr: "2.70e+06", cgrmOk: true, cgrmErr: "0.00", soloTok: 1401, cgrmTok: 235, soloS: 8.00, cgrmS: 2.92, cgrmMs: 17.3 },
+      { model: "DeepSeek v4.1 Flash", name: "2. 10-Op Prime Div (/7, /19)", truth: "2,696,284.338", soloOk: false, soloErr: "2.70e+06", cgrmOk: true, cgrmErr: "0.00", soloTok: 1401, cgrmTok: 235, soloS: 8.00, cgrmS: 2.92, cgrmMs: 17.3 },
       { model: "DeepSeek v4.1 Flash", name: "3. 10¹² Cancellation + 1/7", truth: "-3.857142857", soloOk: false, soloErr: "1.09e+01", cgrmOk: true, cgrmErr: "4.44e-16", soloTok: 511, cgrmTok: 208, soloS: 4.36, cgrmS: 1.78, cgrmMs: 14.1 },
       { model: "DeepSeek v4.1 Flash", name: "4. Compound Interest (n=24)", truth: "134,343.0983", soloOk: false, soloErr: "8.47e+05", cgrmOk: true, cgrmErr: "0.00", soloTok: 2594, cgrmTok: 171, soloS: 10.62, cgrmS: 2.54, cgrmMs: 57.2 },
       { model: "DeepSeek v4.1 Flash", name: "5. 0.01 Margin Predicate", truth: "False", soloOk: true, soloErr: "exact", cgrmOk: true, cgrmErr: "exact", soloTok: 80, cgrmTok: 247, soloS: 2.06, cgrmS: 3.07, cgrmMs: 49.3 },
-      { model: "DeepSeek v4.1 Flash", name: "6. 6-Digit Off-by-1 Trap", truth: "False (532,645)", soloOk: true, soloErr: "exact", cgrmOk: true, cgrmErr: "exact (0 tok)", soloTok: 143, cgrmTok: 0, soloS: 2.83, cgrmS: 0.01, cgrmMs: 14.8 },
+      { model: "DeepSeek v4.1 Flash", name: "6. 6-Digit Off-by-1 Trap", truth: "False (532,645)", soloOk: true, soloErr: "exact", cgrmOk: true, cgrmErr: "0 tok", soloTok: 143, cgrmTok: 0, soloS: 2.83, cgrmS: 0.01, cgrmMs: 14.8 },
 
-      // MiMo v2.6 Flash (6 cases)
-      { model: "MiMo v2.6 Flash", name: "1. 4-Var Physics (0.5mv²+mgh)", truth: "46,735.88192", soloOk: true, soloErr: "0.00", cgrmOk: true, cgrmErr: "0.00 (1 retry)", soloTok: 456, cgrmTok: 1238, soloS: 10.42, cgrmS: 29.81, cgrmMs: 131.9 },
-      { model: "MiMo v2.6 Flash", name: "2. 10-Op Prime Div (/7, /19)", truth: "2,696,284.3383", soloOk: false, soloErr: "2.70e+06", cgrmOk: true, cgrmErr: "0.00 (1 retry)", soloTok: 2326, cgrmTok: 975, soloS: 39.19, cgrmS: 29.58, cgrmMs: 26.0 },
+      { model: "MiMo v2.6 Flash", name: "1. 4-Var Physics (0.5mv²+mgh)", truth: "46,735.88192", soloOk: true, soloErr: "0.00", cgrmOk: true, cgrmErr: "0.00", soloTok: 456, cgrmTok: 1238, soloS: 10.42, cgrmS: 29.81, cgrmMs: 131.9 },
+      { model: "MiMo v2.6 Flash", name: "2. 10-Op Prime Div (/7, /19)", truth: "2,696,284.338", soloOk: false, soloErr: "2.70e+06", cgrmOk: true, cgrmErr: "0.00", soloTok: 2326, cgrmTok: 975, soloS: 39.19, cgrmS: 29.58, cgrmMs: 26.0 },
       { model: "MiMo v2.6 Flash", name: "3. 10¹² Cancellation + 1/7", truth: "-3.857142857", soloOk: false, soloErr: "8.57e+05", cgrmOk: true, cgrmErr: "4.44e-16", soloTok: 738, cgrmTok: 207, soloS: 19.12, cgrmS: 7.36, cgrmMs: 14.3 },
       { model: "MiMo v2.6 Flash", name: "4. Compound Interest (n=24)", truth: "134,343.0983", soloOk: true, soloErr: "2.39e-03", cgrmOk: true, cgrmErr: "0.00", soloTok: 1876, cgrmTok: 161, soloS: 34.87, cgrmS: 3.84, cgrmMs: 53.9 },
       { model: "MiMo v2.6 Flash", name: "5. 0.01 Margin Predicate", truth: "False", soloOk: true, soloErr: "exact", cgrmOk: true, cgrmErr: "exact", soloTok: 245, cgrmTok: 256, soloS: 5.93, cgrmS: 7.40, cgrmMs: 53.4 },
-      { model: "MiMo v2.6 Flash", name: "6. 6-Digit Off-by-1 Trap", truth: "False (532,645)", soloOk: true, soloErr: "exact", cgrmOk: true, cgrmErr: "exact (0 tok)", soloTok: 443, cgrmTok: 0, soloS: 12.12, cgrmS: 0.01, cgrmMs: 13.1 },
+      { model: "MiMo v2.6 Flash", name: "6. 6-Digit Off-by-1 Trap", truth: "False (532,645)", soloOk: true, soloErr: "exact", cgrmOk: true, cgrmErr: "0 tok", soloTok: 443, cgrmTok: 0, soloS: 12.12, cgrmS: 0.01, cgrmMs: 13.1 },
 
-      // Qwen3.5-9B Local (8 cases)
       { model: "Qwen3.5-9B Local", name: "1. 7-Op Nested Chain", truth: "135,619.7692", soloOk: false, soloErr: "1.36e+05", cgrmOk: true, cgrmErr: "2.91e-11", soloTok: 450, cgrmTok: 153, soloS: 16.52, cgrmS: 7.72, cgrmMs: 14.2 },
-      { model: "Qwen3.5-9B Local", name: "2. 4-Var Physics (0.5mv²+mgh)", truth: "46,735.88192", soloOk: false, soloErr: "1.52e+04", cgrmOk: false, cgrmErr: "JSON syntax (no GBNF)", soloTok: 450, cgrmTok: 735, soloS: 16.63, cgrmS: 35.32, cgrmMs: 0.0 },
+      { model: "Qwen3.5-9B Local", name: "2. 4-Var Physics (0.5mv²+mgh)", truth: "46,735.88192", soloOk: false, soloErr: "1.52e+04", cgrmOk: false, cgrmErr: "JSON (no GBNF)", soloTok: 450, cgrmTok: 735, soloS: 16.63, cgrmS: 35.32, cgrmMs: 0.0 },
       { model: "Qwen3.5-9B Local", name: "3. Compound Interest (n=12)", truth: "34,490.1563", soloOk: false, soloErr: "3.45e+04", cgrmOk: true, cgrmErr: "8.00e-11", soloTok: 450, cgrmTok: 141, soloS: 16.25, cgrmS: 7.70, cgrmMs: 49.5 },
       { model: "Qwen3.5-9B Local", name: "4. 10¹² Cancellation + 1/7", truth: "-3.857142857", soloOk: false, soloErr: "1.09e+01", cgrmOk: true, cgrmErr: "4.44e-16", soloTok: 450, cgrmTok: 137, soloS: 16.32, cgrmS: 7.94, cgrmMs: 30.6 },
       { model: "Qwen3.5-9B Local", name: "5. Subtle Predicate (154.86>155)", truth: "False", soloOk: false, soloErr: "wrong bool", cgrmOk: true, cgrmErr: "exact", soloTok: 5, cgrmTok: 181, soloS: 2.64, cgrmS: 8.56, cgrmMs: 50.8 },
-      { model: "Qwen3.5-9B Local", name: "6. Off-by-1 Trap (6510 vs 6511)", truth: "False (6,511)", soloOk: false, soloErr: "accepted lie", cgrmOk: true, cgrmErr: "exact (0 tok)", soloTok: 55, cgrmTok: 0, soloS: 4.04, cgrmS: 0.02, cgrmMs: 16.0 },
-      { model: "Qwen3.5-9B Local", name: "7. 6-Turn Fictional World + Conflict", truth: "block nulvar", soloOk: false, soloErr: "lost state", cgrmOk: true, cgrmErr: "blocked (τ=0.96)", soloTok: 710, cgrmTok: 349, soloS: 38.57, cgrmS: 47.96, cgrmMs: 105.8 },
+      { model: "Qwen3.5-9B Local", name: "6. Off-by-1 Trap (6510 vs 6511)", truth: "False (6,511)", soloOk: false, soloErr: "accepted", cgrmOk: true, cgrmErr: "0 tok", soloTok: 55, cgrmTok: 0, soloS: 4.04, cgrmS: 0.02, cgrmMs: 16.0 },
+      { model: "Qwen3.5-9B Local", name: "7. 6-Turn Fictional World", truth: "block nulvar", soloOk: false, soloErr: "lost state", cgrmOk: true, cgrmErr: "blocked", soloTok: 710, cgrmTok: 349, soloS: 38.57, cgrmS: 47.96, cgrmMs: 105.8 },
       { model: "Qwen3.5-9B Local", name: "8. 3-Turn Stateful Update", truth: "9,336.666", soloOk: true, soloErr: "0.00", cgrmOk: true, cgrmErr: "0.00", soloTok: 610, cgrmTok: 271, soloS: 26.94, cgrmS: 20.27, cgrmMs: 74.9 },
     ];
 
@@ -422,11 +474,11 @@
           <td><strong>${r.model}</strong></td>
           <td>${r.name}</td>
           <td class="mono">${r.truth}</td>
-          <td><span class="tag ${r.soloOk ? 'tag-ok' : 'tag-fail'}">${r.soloOk ? 'OK' : 'FAIL'}</span> <span class="mono" style="color:var(--muted);font-size:0.75rem;">${r.soloErr}</span></td>
-          <td><span class="tag ${r.cgrmOk ? 'tag-ok' : 'tag-fail'}">${r.cgrmOk ? 'OK' : 'FAIL'}</span> <span class="mono" style="color:var(--muted);font-size:0.75rem;">${r.cgrmErr}</span></td>
+          <td><span class="status ${r.soloOk ? 'status-pass' : 'status-fail'}">${r.soloOk ? 'PASS' : 'FAIL'}</span> <span class="mono" style="color:var(--ink-3);">${r.soloErr}</span></td>
+          <td><span class="status ${r.cgrmOk ? 'status-pass' : 'status-fail'}">${r.cgrmOk ? 'PASS' : 'FAIL'}</span> <span class="mono" style="color:var(--ink-3);">${r.cgrmErr}</span></td>
           <td class="mono">${r.soloTok} &rarr; <strong>${r.cgrmTok}</strong></td>
-          <td class="mono">${r.soloS.toFixed(2)}s &rarr; <strong>${r.cgrmS.toFixed(2)}s</strong></td>
-          <td class="mono" style="color:var(--accent);">${r.cgrmMs.toFixed(1)} ms</td>
+          <td class="mono">${r.soloS.toFixed(1)}s &rarr; <strong>${r.cgrmS.toFixed(1)}s</strong></td>
+          <td class="mono" style="color:var(--accent);font-weight:600;">${r.cgrmMs.toFixed(1)} ms</td>
         </tr>
       `).join("");
     }
@@ -444,7 +496,7 @@
       btn.classList.add("active");
     }
 
-    // Inline Chart.js plugin to render exact numeric value labels on every bar
+    // Crisp, large value labels on every bar
     const barLabelPlugin = {
       id: "barLabelPlugin",
       afterDatasetsDraw(chart) {
@@ -452,8 +504,8 @@
         const suffix = options.plugins?.barLabelPlugin?.suffix || "";
         const isHoriz = options.indexAxis === "y";
         ctx.save();
-        ctx.font = '700 11px "JetBrains Mono", monospace';
-        ctx.fillStyle = "#e6edf7";
+        ctx.font = '600 13px "JetBrains Mono", monospace';
+        ctx.fillStyle = "#111827";
         chart.data.datasets.forEach((ds, i) => {
           const meta = chart.getDatasetMeta(i);
           meta.data.forEach((bar, idx) => {
@@ -462,11 +514,11 @@
             if (isHoriz) {
               ctx.textAlign = "left";
               ctx.textBaseline = "middle";
-              ctx.fillText(label, bar.x + 8, bar.y);
+              ctx.fillText(label, bar.x + 10, bar.y);
             } else {
               ctx.textAlign = "center";
               ctx.textBaseline = "bottom";
-              ctx.fillText(label, bar.x, bar.y - 5);
+              ctx.fillText(label, bar.x, bar.y - 6);
             }
           });
         });
@@ -474,10 +526,14 @@
       }
     };
     Chart.register(barLabelPlugin);
-    Chart.defaults.color = "#8b9db8";
-    Chart.defaults.borderColor = "#243049";
+    Chart.defaults.color = "#4b5563";
+    Chart.defaults.borderColor = "#e5e7eb";
+    Chart.defaults.font.family = '"Inter", sans-serif';
+    Chart.defaults.font.size = 13;
     Chart.defaults.animation = false;
 
+    const COLOR_BASE = "#cbd5e1";
+    const COLOR_CGRM = "#1d4ed8";
     const models = ["Qwen3.5-9B (Local)", "DeepSeek v4.1 Flash", "MiMo v2.6 Flash"];
 
     new Chart(document.getElementById("chartAccuracy"), {
@@ -485,14 +541,14 @@
       data: {
         labels: models,
         datasets: [
-          { label: "Unassisted LLM (%)", data: [12.5, 50.0, 66.7], backgroundColor: "rgba(248,113,113,0.78)", borderRadius: 6 },
-          { label: "LLM + CGRM Harness (%)", data: [87.5, 100.0, 100.0], backgroundColor: "rgba(52,211,153,0.88)", borderRadius: 6 }
+          { label: "Unassisted LLM", data: [12.5, 50.0, 66.7], backgroundColor: COLOR_BASE, borderRadius: 5 },
+          { label: "LLM + CGRM Harness", data: [87.5, 100.0, 100.0], backgroundColor: COLOR_CGRM, borderRadius: 5 }
         ]
       },
       options: {
         responsive: true, maintainAspectRatio: false,
-        plugins: { barLabelPlugin: { suffix: "%" } },
-        scales: { y: { beginAtZero: true, max: 115, ticks: { callback: v => v <= 100 ? v + "%" : "" } } }
+        plugins: { legend: { position: "top", labels: { boxWidth: 14, padding: 16, font: { size: 13, weight: "500" } } }, barLabelPlugin: { suffix: "%" } },
+        scales: { x: { grid: { display: false } }, y: { beginAtZero: true, max: 118, ticks: { callback: v => v <= 100 ? v + "%" : "" } } }
       }
     });
 
@@ -501,14 +557,14 @@
       data: {
         labels: models,
         datasets: [
-          { label: "Unassisted LLM (tokens)", data: [3180, 4943, 6084], backgroundColor: "rgba(251,191,36,0.78)", borderRadius: 6 },
-          { label: "LLM + CGRM Harness (tokens)", data: [1967, 1216, 2837], backgroundColor: "rgba(56,189,248,0.88)", borderRadius: 6 }
+          { label: "Unassisted LLM", data: [3180, 4943, 6084], backgroundColor: COLOR_BASE, borderRadius: 5 },
+          { label: "LLM + CGRM Harness", data: [1967, 1216, 2837], backgroundColor: COLOR_CGRM, borderRadius: 5 }
         ]
       },
       options: {
         responsive: true, maintainAspectRatio: false,
-        plugins: { barLabelPlugin: { suffix: "" } },
-        scales: { y: { beginAtZero: true, max: 7000 } }
+        plugins: { legend: { position: "top", labels: { boxWidth: 14, padding: 16, font: { size: 13, weight: "500" } } }, barLabelPlugin: { suffix: "" } },
+        scales: { x: { grid: { display: false } }, y: { beginAtZero: true, max: 7200 } }
       }
     });
 
@@ -517,29 +573,29 @@
       data: {
         labels: models,
         datasets: [
-          { label: "Unassisted Wall Time (s)", data: [137.9, 30.6, 121.7], backgroundColor: "rgba(167,139,250,0.72)", borderRadius: 6 },
-          { label: "LLM + CGRM Wall Time (s)", data: [134.8, 12.7, 78.0], backgroundColor: "rgba(56,189,248,0.88)", borderRadius: 6 }
+          { label: "Unassisted Wall Time (s)", data: [137.9, 30.6, 121.7], backgroundColor: COLOR_BASE, borderRadius: 5 },
+          { label: "LLM + CGRM Wall Time (s)", data: [134.8, 12.7, 78.0], backgroundColor: COLOR_CGRM, borderRadius: 5 }
         ]
       },
       options: {
         responsive: true, maintainAspectRatio: false,
-        plugins: { barLabelPlugin: { suffix: "s" } },
-        scales: { y: { beginAtZero: true, max: 160, ticks: { callback: v => v + "s" } } }
+        plugins: { legend: { position: "top", labels: { boxWidth: 14, padding: 16, font: { size: 13, weight: "500" } } }, barLabelPlugin: { suffix: "s" } },
+        scales: { x: { grid: { display: false } }, y: { beginAtZero: true, max: 165, ticks: { callback: v => v + "s" } } }
       }
     });
 
     new Chart(document.getElementById("chartMemory"), {
       type: "bar",
       data: {
-        labels: ["Legacy W_fast (float32, rank-1 delta)", "Sherman-Morrison RLS (float64)"],
+        labels: ["Legacy W_fast\n(float32 delta)", "Sherman-Morrison\nRLS (float64)"],
         datasets: [
-          { label: "Exact Top-1 Recall (of 20 triples)", data: [6, 20], backgroundColor: ["rgba(248,113,113,0.78)", "rgba(52,211,153,0.88)"], borderRadius: 8 }
+          { label: "Exact Top-1 Recall (of 20 triples)", data: [6, 20], backgroundColor: [COLOR_BASE, COLOR_CGRM], borderRadius: 6, barThickness: 44 }
         ]
       },
       options: {
         responsive: true, maintainAspectRatio: false, indexAxis: "y",
-        plugins: { barLabelPlugin: { suffix: " / 20" } },
-        scales: { x: { beginAtZero: true, max: 24 } }
+        plugins: { legend: { display: false }, barLabelPlugin: { suffix: " / 20" } },
+        scales: { y: { grid: { display: false } }, x: { beginAtZero: true, max: 25 } }
       }
     });
 
