@@ -60,6 +60,26 @@ class Multivector:
 EvalValue = Union[float, bool, torch.Tensor, Multivector]
 
 
+# Largest magnitude below which every integer is exactly representable in float64.
+FLOAT64_EXACT_INT_LIMIT = float(2**53)
+
+
+def scalars_equal(a: float, b: float) -> bool:
+    """Equality for exact-verification purposes.
+
+    Integral values inside float64's exact range are compared exactly, so an off-by-one at any
+    magnitude is caught (1e10 != 1e10 + 1). Other values allow only float64 rounding noise.
+    """
+    if (
+        float(a).is_integer()
+        and float(b).is_integer()
+        and abs(a) <= FLOAT64_EXACT_INT_LIMIT
+        and abs(b) <= FLOAT64_EXACT_INT_LIMIT
+    ):
+        return float(a) == float(b)
+    return math.isclose(a, b, rel_tol=1e-12, abs_tol=1e-12)
+
+
 def _err_response(err: CGRMError) -> dict[str, Any]:
     return {"ok": False, "code": err.code, "error": err.to_llm_str()}
 
@@ -369,7 +389,8 @@ class CGRMEngine:
                 if not math.isfinite(res):
                     raise _DomainError("Wedge product norm overflowed float64.")
                 return res
-            return Multivector(scalar=float((a @ b).item()), bivector=0.5 * biv, reversed=False)
+            # Same normalization as 'wedge': |a∧b| = ||a bᵀ - b aᵀ||_F / sqrt(2) = |a||b| sinθ
+            return Multivector(scalar=float((a @ b).item()), bivector=biv, reversed=False)
 
         if op in ("add", "sub"):
             a = self._eval_node(node.a, prefer_vector=prefer_vector)
@@ -447,7 +468,7 @@ class CGRMEngine:
                 if not (math.isfinite(fa) and math.isfinite(fb)):
                     raise _DomainError(f"Operator '{op}' received a non-finite scalar.")
                 if op == "eq":
-                    return math.isclose(fa, fb, rel_tol=1e-9, abs_tol=1e-12)
+                    return scalars_equal(fa, fb)
                 return fa < fb if op == "lt" else fa > fb
             raise _DomainError(f"Operator '{op}' requires two scalars.")
 

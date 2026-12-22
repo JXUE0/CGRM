@@ -15,7 +15,7 @@ from typing import Any
 
 import torch
 
-from cgrm_engine import CGRMEngine
+from cgrm_engine import FLOAT64_EXACT_INT_LIMIT, CGRMEngine, scalars_equal
 from cgrm_model import CGRMCompleteModel
 
 LLM_URL = os.environ.get("CGRM_LLM_URL", "http://localhost:1337/v1/chat/completions")
@@ -126,13 +126,42 @@ def _py_ast_to_cgrm_ast(node: ast.AST) -> dict[str, Any]:
     raise ValueError("Unsupported arithmetic node")
 
 
+# Words that may surround a bare arithmetic claim. Anything else (e.g. "si ..., calcula ...") means the
+# claim is only part of a larger request, which must go through the compiler instead of the shortcut.
+_CLAIM_FILLER_WORDS = {
+    "aprende", "aprender", "apréndete", "recuerda", "memoriza", "guarda", "que", "verifica", "comprueba",
+    "confirma", "es", "cierto", "verdad", "learn", "remember", "that", "verify", "check", "confirm", "is", "true",
+}
+
+
+def _claim_is_whole_request(question: str, match: re.Match[str]) -> bool:
+    rest = question[: match.start()] + " " + question[match.end():]
+    words = re.findall(r"[^\W\d_]+", rest.lower())
+    return all(w in _CLAIM_FILLER_WORDS for w in words)
+
+
+def _is_beyond_exact_int_range(val: float) -> bool:
+    return float(val).is_integer() and abs(val) >= FLOAT64_EXACT_INT_LIMIT
+
+
+def _requested_decimals(question: str) -> int | None:
+    """Return the number of decimals the user asked for ('redondea a 4 decimales'), if any."""
+    low = question.lower()
+    m = re.search(r"(\d+)\s*(?:cifras\s+)?(?:decimales|decimal|decimal places)", low)
+    if m:
+        return int(m.group(1))
+    if re.search(r"sin decimales|al entero|a entero|nearest integer|whole number", low):
+        return 0
+    return None
+
+
 def _verify_math_claim(question: str, engine: CGRMEngine) -> dict[str, Any] | None:
     """Detect pure numeric equality claims (e.g. 'aprende que 2+2=10') and verify them in float64."""
     m = re.search(
         r"(?<![a-zA-Z_])([\d\.\(\)\s]+[\+\-\*\/\^][\d\.\(\)\s\+\-\*\/\^]*)\s*=\s*(-?[\d\.\(\)\s\+\-\*\/\^]+)(?![a-zA-Z_])",
         question,
     )
-    if not m:
+    if not m or not _claim_is_whole_request(question, m):
         return None
     lhs_raw = m.group(1).strip()
     rhs_raw = m.group(2).strip()
@@ -145,9 +174,15 @@ def _verify_math_claim(question: str, engine: CGRMEngine) -> dict[str, Any] | No
         if not (r_lhs.get("ok") and r_rhs.get("ok") and r_lhs.get("kind") == "scalar" and r_rhs.get("kind") == "scalar"):
             return None
         lhs_val, rhs_val = float(r_lhs["value"]), float(r_rhs["value"])
-        verified = math.isclose(lhs_val, rhs_val, rel_tol=1e-9, abs_tol=1e-12)
         dt_ms = (time.perf_counter() - t0) * 1000.0
-        if verified:
+        verified: bool | None
+        if _is_beyond_exact_int_range(lhs_val) or _is_beyond_exact_int_range(rhs_val):
+            verified = None
+            reply = (
+                f"Verificación matemática (float64): NO CONCLUYENTE. {lhs_raw} ≈ {_format_scalar(lhs_val)} supera 2^53, "
+                f"el límite de enteros exactos en float64, así que no puedo confirmar ni rechazar la igualdad."
+            )
+        elif (verified := scalars_equal(lhs_val, rhs_val)):
             reply = f"Verificación matemática (float64): VERDADERO. {lhs_raw} = {_format_scalar(lhs_val)}."
         else:
             reply = (
@@ -257,10 +292,21 @@ def run_turn(
     last_op = cmds[-1].get("op") if cmds else None
     if last_op == "eval" and all(r.get("ok") for r in results) and last.get("kind") in ("scalar", "bool"):
         val = last["value"]
-        formatted = _format_scalar(val) if last["kind"] == "scalar" else ("Verdadero" if val else "Falso")
+        label = "Resultado exacto (float64)"
+        if last["kind"] == "scalar":
+            decimals = _requested_decimals(question)
+            if decimals is not None:
+                formatted = f"{round(val, decimals):,.{decimals}f}"
+                label = f"Resultado (float64, redondeado a {decimals} decimales)"
+            else:
+                formatted = _format_scalar(val)
+            if _is_beyond_exact_int_range(val):
+                label = "Resultado aproximado (float64, por encima de 2^53 no todos los enteros son representables)"
+        else:
+            formatted = "Verdadero" if val else "Falso"
         return {
             "route": "cgrm_eval",
-            "reply": f"Resultado exacto (float64): {formatted}",
+            "reply": f"{label}: {formatted}",
             "commands": cmds,
             "results": results,
             "retries": retries,

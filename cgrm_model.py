@@ -722,29 +722,21 @@ class CGRMCompleteModel(nn.Module):
         return [(self._vault_keys[idx.item()], val.item()) for val, idx in zip(vals, indices)]
 
     # -----------------------------------------------------------------
-    # MOTOR ARITMÉTICO RECURSIVO POR ÁRBOL (AST) + ROTORES Cl(2,0)
+    # MOTOR ARITMÉTICO RECURSIVO POR ÁRBOL (AST) (float64 IEEE-754)
     # -----------------------------------------------------------------
     def _rotor_add_sub(self, a: float, b: float, sub: bool = False) -> float:
-        """Suma o resta usando composición de Rotores Cl(2,0), con fallback exacto IEEE-754 float64 ante cancelación o gran magnitud."""
+        """Suma o resta escalar en float64 IEEE-754.
+
+        Antes se componían rotores Cl(2,0) (exp(i*ta) * exp(i*tb)) por debajo de 1e6, pero atan2/cos/sin
+        introducen errores de redondeo (p. ej. 1 + 2 -> 3.0000000000000004). Un coprocesador "exacto" debe
+        devolver el mismo resultado que IEEE-754, así que la suma se hace directamente en float64.
+        """
         if not (math.isfinite(a) and math.isfinite(b)):
-            raise ValueError("Non-finite operand in rotor addition/subtraction.")
+            raise ValueError("Non-finite operand in addition/subtraction.")
         direct = a - b if sub else a + b
         if not math.isfinite(direct):
             raise OverflowError("Float64 addition/subtraction overflowed.")
-        max_mag = max(abs(a), abs(b), 1.0)
-        # Evitar pérdida de dígitos en cancelación catastrófica o magnitudes grandes (>1e6)
-        if max_mag > 1e6 or abs(direct) < 1e-3 * max_mag:
-            return float(direct)
-        scale = 0.25 / max_mag  # Garantiza que el ángulo siempre esté dentro de [-pi/2, +pi/2]
-        ta, tb = a * scale, (-b if sub else b) * scale
-        r_a = torch.tensor([math.cos(ta), math.sin(ta)], dtype=torch.float64)
-        r_b = torch.tensor([math.cos(tb), math.sin(tb)], dtype=torch.float64)
-        # Multiplicación del rotor: exp(i*ta) * exp(i*tb)
-        r_res = torch.stack([r_a[0]*r_b[0] - r_a[1]*r_b[1], r_a[0]*r_b[1] + r_a[1]*r_b[0]])
-        res = math.atan2(r_res[1].item(), r_res[0].item()) / scale
-        if not math.isfinite(res):
-            raise OverflowError("Rotor addition/subtraction overflowed float64.")
-        return res
+        return float(direct)
 
     def _eval_math_ast(self, node, steps_log: list[str]) -> float:
         if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
@@ -757,11 +749,11 @@ class CGRMCompleteModel(nn.Module):
             right = self._eval_math_ast(node.right, steps_log)
             if isinstance(node.op, ast.Add):
                 res = self._rotor_add_sub(left, right, sub=False)
-                steps_log.append(f"Rotor_Add({left:g} + {right:g}) ➔ {res:,.6g}")
+                steps_log.append(f"Add_f64({left:g} + {right:g}) ➔ {res:,.6g}")
                 return res
             elif isinstance(node.op, ast.Sub):
                 res = self._rotor_add_sub(left, right, sub=True)
-                steps_log.append(f"Rotor_Sub({left:g} - {right:g}) ➔ {res:,.6g}")
+                steps_log.append(f"Sub_f64({left:g} - {right:g}) ➔ {res:,.6g}")
                 return res
             elif isinstance(node.op, ast.Mult):
                 res = left * right
@@ -795,7 +787,7 @@ class CGRMCompleteModel(nn.Module):
             trace_str = "\n".join([f"   ├─ Paso {i+1}: {s}" for i, s in enumerate(steps_log)])
             return (
                 f"\nBroca > \"El resultado exacto de la expresión ({clean_expr}) es {res_str}.\"\n\n"
-                f"  [Traza ALU Árbol Sintáctico Cl(2,0) — {dt:.3f} ms]\n"
+                f"  [Traza ALU Árbol Sintáctico float64 — {dt:.3f} ms]\n"
                 f"{trace_str}\n"
                 f"   └─ Valor final exacto: {res_str}"
             )
@@ -995,7 +987,7 @@ class CGRMCompleteModel(nn.Module):
         if any(sq in q_norm for sq in self_queries):
             return (
                 f"\nBroca > \"Soy un motor algebraico en Cl({self.dim},0). Puedo:\n"
-                f"  1. Resolver expresiones aritméticas complejas con rotores Cl(2,0) (ej. '(450 * 12) + 89').\n"
+                f"  1. Resolver expresiones aritméticas complejas en float64 exacto (ej. '(450 * 12) + 89').\n"
                 f"  2. Asimilar cadenas lógicas en 0.3 ms y detectar contradicciones (ej. 'A + B => C', 'deducir: A + B').\n"
                 f"  3. Analizar conceptos e intersecciones en mi bóveda de {len(self.vault):,} nodos (ej. 'agua', 'fuego + agua').\""
             )
