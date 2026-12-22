@@ -8,11 +8,11 @@ import time
 import urllib.request
 from pathlib import Path
 
-from cgrm_mcp_server import create_server
+from cgrm.mcp_server import create_server
 
 LLM_URL = "http://localhost:1337/v1/chat/completions"
 LLM_MODEL = "qwen3.5-9b-generic-gpu"
-WEIGHTS_PATH = Path(__file__).resolve().parent / "cgrm_brain_weights.pt"
+WEIGHTS_PATH = Path(__file__).resolve().parent.parent / "cgrm_brain_weights.pt"
 
 CGRM_COMPILER_PROMPT = """Eres un compilador semántico para el coprocesador CGRM.
 NO hagas cálculos mentales. Traduce la instrucción del usuario a UNA lista JSON de comandos CGRM y NADA más.

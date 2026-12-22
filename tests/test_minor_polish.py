@@ -6,10 +6,10 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
-from cgrm_engine import CGRMEngine
-from cgrm_mcp_server import create_server, resolve_weights_path
-from cgrm_model import CGRMCompleteModel, strip_accents
-from cgrm_schema import CGRMError, validate_command
+from cgrm.engine import CGRMEngine
+from cgrm.mcp_server import create_server, resolve_weights_path
+from cgrm.model import CGRMCompleteModel, strip_accents
+from cgrm.schema import CGRMError, validate_command
 
 
 def test_minor1_strip_accents_preserves_enie():

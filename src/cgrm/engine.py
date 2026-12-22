@@ -11,8 +11,8 @@ from typing import Any, Union
 import torch
 import torch.nn.functional as F
 
-from cgrm_model import CGRMCompleteModel, strip_accents
-from cgrm_schema import (
+from cgrm.model import CGRMCompleteModel, strip_accents
+from cgrm.schema import (
     ASTExpr,
     AssertCmd,
     BinaryNode,

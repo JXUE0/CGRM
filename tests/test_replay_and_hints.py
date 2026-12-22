@@ -4,9 +4,9 @@ import struct
 import torch
 import torch.nn.functional as F
 
-from cgrm_engine import CGRMEngine
-from cgrm_model import CGRMCompleteModel
-from cgrm_schema import CGRMError, validate_command
+from cgrm.engine import CGRMEngine
+from cgrm.model import CGRMCompleteModel
+from cgrm.schema import CGRMError, validate_command
 
 
 def test_unary_binary_op_mismatch_gives_specific_hint():

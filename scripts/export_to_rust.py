@@ -8,7 +8,7 @@ from pathlib import Path
 
 import torch
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 PT_PATH = ROOT / "cgrm_brain_weights.pt"
 BIN_PATH = ROOT / "cgrm_vault.bin"
 META_PATH = ROOT / "cgrm_meta.json"

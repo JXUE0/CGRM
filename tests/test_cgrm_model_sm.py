@@ -1,7 +1,7 @@
 import torch
 import torch.nn.functional as F
 
-from cgrm_model import CGRMCompleteModel
+from cgrm.model import CGRMCompleteModel
 
 
 def _make_seeded_model(dim: int = 32) -> CGRMCompleteModel:

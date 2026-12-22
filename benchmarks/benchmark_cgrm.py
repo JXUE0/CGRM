@@ -6,9 +6,9 @@ import time
 import urllib.request
 from pathlib import Path
 
-from cgrm_mcp_server import create_server
+from cgrm.mcp_server import create_server
 
-WEIGHTS_PATH = Path(__file__).resolve().parent / "cgrm_brain_weights.pt"
+WEIGHTS_PATH = Path(__file__).resolve().parent.parent / "cgrm_brain_weights.pt"
 
 
 def check_local_llm() -> tuple[bool, str]:

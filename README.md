@@ -16,19 +16,21 @@ Instead of forcing an LLM to burn hundreds of Chain-of-Thought tokens on exact m
 
 ---
 
-## Architecture
+## Architecture & Repository Layout
 
-| File | Responsibility |
+| Path | Responsibility |
 | :--- | :--- |
-| `cgrm_schema.py` | Canonical Pydantic v2 contract (`assert`, `query`, `eval`, `state`) + self-correcting `CGRMError` hints (`difflib` & AST op hints). |
-| `cgrm.gbnf` | 1:1 GBNF grammar mirror for zero-syntax-error constrained decoding in `llama.cpp`. |
-| `cgrm_model.py` | `Cl(128,0)` crystallized vault, `SO(128)` rotors, `float64` Sherman-Morrison RLS (`W_fast_64`, `P_inv_64`), crystallized antonym guardrails, and byte-exact `verify_replay()`. |
-| `cgrm_engine.py` | Transport-agnostic command dispatcher (`execute_json` / `execute`) with exact `float64` AST evaluator (`add`/`sub`/`mul`/`div`/`pow`, logic, `dot`/`wedge`/`geo`/`rev`/`inv`). |
-| `cgrm_mcp_server.py` | Official MCP `stdio` server exposing `cgrm_assert`, `cgrm_query`, `cgrm_eval`, and `cgrm_state`. |
-| `cgrm_hybrid.py` | Local LLM + CGRM interactive CLI (OpenAI-compatible endpoint, self-correction loop, arithmetic identity verifier). |
-| `run_crystallization.py` | Crystallizes Spanish ConceptNet 5.7 (`conceptnet-assertions-5.7.0.csv.gz`) into `cgrm_brain_weights.pt`. |
-| `export_to_rust.py` | Exports `cgrm_brain_weights.pt` to pickle-free `cgrm_vault.bin` + `cgrm_meta.json` for `cgrm-rs`. |
+| `src/cgrm/schema.py` | Canonical Pydantic v2 contract (`assert`, `query`, `eval`, `state`) + self-correcting `CGRMError` hints (`difflib` & AST op hints). |
+| `src/cgrm/cgrm.gbnf` | 1:1 GBNF grammar mirror for zero-syntax-error constrained decoding in `llama.cpp` (bundled in the Python wheel). |
+| `src/cgrm/model.py` | `Cl(128,0)` crystallized vault, `SO(128)` rotors, `float64` Sherman-Morrison RLS (`W_fast_64`, `P_inv_64`), crystallized antonym guardrails, and byte-exact `verify_replay()`. |
+| `src/cgrm/engine.py` | Transport-agnostic command dispatcher (`execute_json` / `execute`) with exact `float64` AST evaluator (`add`/`sub`/`mul`/`div`/`pow`, logic, `dot`/`wedge`/`geo`/`rev`/`inv`). |
+| `src/cgrm/mcp_server.py` | Official MCP `stdio` server exposing `cgrm_assert`, `cgrm_query`, `cgrm_eval`, and `cgrm_state`. |
+| `src/cgrm/hybrid.py` | Local LLM + CGRM interactive CLI (OpenAI-compatible endpoint, self-correction loop, arithmetic identity verifier). |
 | `cgrm-rs/` | Native Rust (`f64`) standalone binary (`cgrm.exe`, ~1.0 MB, zero Python/PyTorch runtime) with full MCP `stdio` server and Boros-style replay verification. |
+| `scripts/` | ConceptNet 5.7 crystallization (`run_crystallization.py`) and pickle-free Rust checkpoint exporter (`export_to_rust.py`). |
+| `benchmarks/` | Multi-model, local GPU, stress, and Sherman-Morrison memory benchmark suites. |
+| `docs/` | Public portfolio landing, interactive in-browser `Float64Array` Verifier Lab, and high-DPI benchmark assets. |
+| `tests/` | 54 deterministic unit, guardrail, replay, and MCP integration tests. |
 
 ### Native Rust Core (`cgrm-rs/`) vs. Python + PyTorch (43,954-node vault)
 
@@ -43,7 +45,7 @@ Instead of forcing an LLM to burn hundreds of Chain-of-Thought tokens on exact m
 
 ```bash
 # Export once from PyTorch checkpoint, then build & run native Rust binary
-python export_to_rust.py
+python scripts/export_to_rust.py
 cd cgrm-rs && cargo test && cargo build --release
 ./target/release/cgrm bench   # benchmark on 43,954 nodes
 ./target/release/cgrm mcp     # native MCP stdio server (zero Python)
@@ -94,7 +96,6 @@ pip install .
 Installed CLI entrypoints:
 - `cgrm-mcp` — Official MCP `stdio` server
 - `cgrm-hybrid` — Local LLM + CGRM interactive CLI
-- `cgrm-export` — Exports `cgrm_brain_weights.pt` to pickle-free Rust binaries
 
 ### Option B — Native Rust Binary (Zero Python / ~1.0 MB)
 Download the prebuilt release archive from [GitHub Releases](https://github.com/JXUE0/CGRM/releases) or install via Cargo:
@@ -128,9 +129,9 @@ Or point `"command"` directly to the native Rust binary (`cgrm` / `cgrm.exe`) wi
 
 ### Reproduce Benchmarks
 ```bash
-python benchmark_cgrm.py
-python benchmark_qwen_vs_cgrm.py
-python benchmark_stress.py
+python benchmarks/benchmark_cgrm.py
+python benchmarks/benchmark_qwen_vs_cgrm.py
+python benchmarks/benchmark_stress.py
 ```
 
 ---

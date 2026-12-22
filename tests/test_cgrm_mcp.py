@@ -1,7 +1,7 @@
 import asyncio
 import json
 
-from cgrm_mcp_server import create_server
+from cgrm.mcp_server import create_server
 
 
 def _call_tool_text(server, name: str, arguments: dict) -> str:

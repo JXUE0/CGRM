@@ -3,8 +3,8 @@ import math
 import torch
 import torch.nn.functional as F
 
-from cgrm_engine import CGRMEngine
-from cgrm_model import CGRMCompleteModel
+from cgrm.engine import CGRMEngine
+from cgrm.model import CGRMCompleteModel
 
 
 def _make_engine(dim: int = 32) -> CGRMEngine:

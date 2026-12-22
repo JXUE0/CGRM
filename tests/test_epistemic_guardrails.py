@@ -3,9 +3,9 @@ import json
 import torch
 import torch.nn.functional as F
 
-import cgrm_hybrid
-from cgrm_engine import CGRMEngine
-from cgrm_model import CGRMCompleteModel
+from cgrm import hybrid as cgrm_hybrid
+from cgrm.engine import CGRMEngine
+from cgrm.model import CGRMCompleteModel
 
 
 def _make_base_model() -> CGRMCompleteModel:

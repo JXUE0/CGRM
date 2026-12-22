@@ -8,10 +8,10 @@ body:
     attributes:
       label: Component
       options:
-        - Python Core (cgrm_model / cgrm_engine / cgrm_schema)
-        - MCP Server (cgrm_mcp_server)
+        - Python Core (src/cgrm/)
+        - MCP Server (src/cgrm/mcp_server.py)
         - Native Rust Core (cgrm-rs)
-        - GBNF Grammar (cgrm.gbnf)
+        - GBNF Grammar (src/cgrm/cgrm.gbnf)
         - Web Landing / Verifier Lab (docs/)
     validations:
       required: true

@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from cgrm_schema import (
+from cgrm.schema import (
     AssertCmd,
     CGRMError,
     EvalCmd,
@@ -166,7 +166,7 @@ def test_state_and_invalid_json_and_op():
 
 
 def test_gbnf_exists_and_mirrors_ops():
-    gbnf_path = Path(__file__).resolve().parent.parent / "cgrm.gbnf"
+    gbnf_path = Path(__file__).resolve().parent.parent / "src" / "cgrm" / "cgrm.gbnf"
     assert gbnf_path.exists()
     text = gbnf_path.read_text(encoding="utf-8")
     for token in (

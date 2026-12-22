@@ -4,6 +4,5 @@ include SECURITY.md
 include CONTRIBUTING.md
 include CODE_OF_CONDUCT.md
 include CHANGELOG.md
-include cgrm.gbnf
-include requirements.txt
+include src/cgrm/cgrm.gbnf
 recursive-include tests *.py

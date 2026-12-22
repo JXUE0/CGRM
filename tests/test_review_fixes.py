@@ -6,10 +6,10 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
-from cgrm_engine import CGRMEngine
-from cgrm_mcp_server import create_server
-from cgrm_model import CGRMCompleteModel
-from cgrm_schema import AssertCmd, CGRMError, validate_command
+from cgrm.engine import CGRMEngine
+from cgrm.mcp_server import create_server
+from cgrm.model import CGRMCompleteModel
+from cgrm.schema import AssertCmd, CGRMError, validate_command
 
 
 def _call_tool_text(server, name: str, arguments: dict) -> str:
@@ -218,12 +218,12 @@ def test_fix8_prefer_vector_propagates_through_neg_inside_dot():
 
 
 def test_fix9_mcp_uses_weights_only_true():
-    src = (Path(__file__).resolve().parent.parent / "cgrm_mcp_server.py").read_text(encoding="utf-8")
+    src = (Path(__file__).resolve().parent.parent / "src" / "cgrm" / "mcp_server.py").read_text(encoding="utf-8")
     assert "weights_only=True" in src
     assert "weights_only=False" not in src
 
 
 def test_fix10_gbnf_matches_schema_lexical_rules():
-    text = (Path(__file__).resolve().parent.parent / "cgrm.gbnf").read_text(encoding="utf-8")
+    text = (Path(__file__).resolve().parent.parent / "src" / "cgrm" / "cgrm.gbnf").read_text(encoding="utf-8")
     assert "ident-lead ::= [a-zA-Z\\xC0-\\xD6\\xD8-\\xF6\\xF8-\\xFF" in text
     assert "\\r" in text

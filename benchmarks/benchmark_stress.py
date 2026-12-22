@@ -11,13 +11,13 @@ from typing import Any
 
 import torch
 
-import cgrm_hybrid
-from cgrm_engine import CGRMEngine
-from cgrm_model import CGRMCompleteModel
+from cgrm import hybrid as cgrm_hybrid
+from cgrm.engine import CGRMEngine
+from cgrm.model import CGRMCompleteModel
 
 LLM_URL = "http://localhost:1337/v1/chat/completions"
 LLM_MODEL = "qwen3.5-9b-generic-gpu"
-WEIGHTS_PATH = Path(__file__).resolve().parent / "cgrm_brain_weights.pt"
+WEIGHTS_PATH = Path(__file__).resolve().parent.parent / "cgrm_brain_weights.pt"
 
 
 class TokenTrackingLLM:

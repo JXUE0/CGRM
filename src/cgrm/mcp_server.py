@@ -15,8 +15,8 @@ try:
 except ImportError:  # pragma: no cover - fallback for mcp 1.x
     from mcp.server.fastmcp import FastMCP as MCPServer  # type: ignore[no-redef]
 
-from cgrm_engine import CGRMEngine
-from cgrm_model import CGRMCompleteModel
+from cgrm.engine import CGRMEngine
+from cgrm.model import CGRMCompleteModel
 
 # MCP stdio transport reserves stdout exclusively for JSON-RPC frames.
 logging.basicConfig(
@@ -91,7 +91,10 @@ def resolve_weights_path() -> Path | None:
     if "CGRM_WEIGHTS_PATH" in os.environ:
         raw = os.environ["CGRM_WEIGHTS_PATH"].strip()
         return Path(raw) if raw else None
-    return Path(__file__).resolve().parent / "cgrm_brain_weights.pt"
+    cwd_candidate = Path.cwd() / "cgrm_brain_weights.pt"
+    if cwd_candidate.exists():
+        return cwd_candidate
+    return Path(__file__).resolve().parent.parent.parent / "cgrm_brain_weights.pt"
 
 
 def main() -> None:

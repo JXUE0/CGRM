@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from cgrm_mcp_server import create_server
+from cgrm.mcp_server import create_server
 
 WEIGHTS_PATH = Path(__file__).resolve().parent.parent / "cgrm_brain_weights.pt"
 
@@ -19,10 +19,12 @@ def _call_tool_text(server, name: str, arguments: dict) -> str:
     return content[0].text
 
 
-def test_legacy_entrypoints_import_cleanly():
-    mod_app = importlib.import_module("app_inference")
-    mod_hyb = importlib.import_module("cgrm_hybrid")
-    assert hasattr(mod_app, "main")
+def test_package_entrypoints_import_cleanly():
+    mod_pkg = importlib.import_module("cgrm")
+    mod_mcp = importlib.import_module("cgrm.mcp_server")
+    mod_hyb = importlib.import_module("cgrm.hybrid")
+    assert mod_pkg.GBNF_PATH.exists()
+    assert hasattr(mod_mcp, "main")
     assert hasattr(mod_hyb, "main")
 
 

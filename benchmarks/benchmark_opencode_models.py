@@ -12,11 +12,11 @@ from typing import Any
 
 import torch
 
-import cgrm_hybrid
-from cgrm_engine import CGRMEngine
-from cgrm_model import CGRMCompleteModel
+from cgrm import hybrid as cgrm_hybrid
+from cgrm.engine import CGRMEngine
+from cgrm.model import CGRMCompleteModel
 
-WEIGHTS_PATH = Path(__file__).resolve().parent / "cgrm_brain_weights.pt"
+WEIGHTS_PATH = Path(__file__).resolve().parent.parent / "cgrm_brain_weights.pt"
 MODELS = [
     "opencode/deepseek-v4.1-flash-free",
     "opencode/mimo-v2.6-flash-free",

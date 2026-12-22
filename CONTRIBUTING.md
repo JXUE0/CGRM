@@ -24,8 +24,8 @@ cargo build --release
 
 CGRM maintains a single canonical 4-primitive contract (`assert`, `query`, `eval`, `state`) across three implementations. Any change to commands, operators, error codes, or lexical rules **must** stay in sync across:
 
-1. `cgrm_schema.py` (Pydantic v2 contract + `difflib` hints)
-2. `cgrm.gbnf` (1:1 GBNF grammar for `llama.cpp` constrained decoding)
+1. `src/cgrm/schema.py` (Pydantic v2 contract + `difflib` hints)
+2. `src/cgrm/cgrm.gbnf` (1:1 GBNF grammar for `llama.cpp` constrained decoding)
 3. `cgrm-rs/src/schema.rs` (native Rust `serde` schema + hints)
 
 ## Numerical & Determinism Standards
