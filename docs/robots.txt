@@ -1,0 +1,6 @@
+User-agent: *
+Content-Signal: search=yes, ai-input=yes, ai-train=no
+Allow: /
+Disallow: /cdn-cgi/
+
+Sitemap: https://cgrm.xuestudios.com/sitemap.xml
