@@ -1,4 +1,4 @@
-# Canonical GBNF grammar mirroring cgrm_schema.py (4-primitive CGRM contract)
+# Canonical GBNF grammar mirroring src/cgrm/schema.py (4-primitive CGRM contract)
 root ::= ws (assert-cmd | query-cmd | eval-cmd | state-cmd) ws
 
 # --- Commands ---

@@ -1,4 +1,4 @@
-"""CGRM híbrido: Qwen local = compilador semántico + voz; CGRMEngine = álgebra float64 + memoria Sherman-Morrison."""
+"""Hybrid CGRM: local LLM = semantic compiler + verbalizer; CGRMEngine = float64 algebra + Sherman-Morrison memory."""
 from __future__ import annotations
 
 import ast

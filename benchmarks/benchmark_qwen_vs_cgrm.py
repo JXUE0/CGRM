@@ -146,7 +146,7 @@ def run_benchmark() -> None:
     print("-" * 106)
 
     for name, prompt, expected in tasks:
-        # --- 1. Qwen SOLO (thinking enabled) ---
+        # --- 1. Qwen standalone (thinking enabled) ---
         solo = call_qwen(
             [
                 {"role": "system", "content": "Resuelve el problema con precisión y da el resultado numérico final."},

@@ -15,7 +15,7 @@ import torch.nn.functional as F
 torch.set_default_dtype(torch.float32)
 
 # =====================================================================
-# 1. EXTRACTOR ONTOLÓGICO DE CONCEPTNET 5 (/c/es/ + Puente Bilingüe)
+# 1. CONCEPTNET 5 ONTOLOGICAL EXTRACTOR (/c/es/ + Bilingual Bridge)
 # =====================================================================
 
 REL_MAP = {
@@ -64,7 +64,7 @@ def extract_spanish_conceptnet_tsv(
         raise FileNotFoundError(f"No se encontró '{tsv_path}'.")
 
     open_fn = gzip.open if tsv_path.endswith(".gz") else open
-    # Conteo de aristas por traducción: se elige la dominante; empates (bark → corteza/ladrido) se descartan.
+    # Edge count per translation: pick the dominant sense; ties (e.g., bark -> corteza/ladrido) are discarded.
     en_to_es: dict[str, Counter] = {}
     es_triples: list[tuple[str, str, str, float]] = []
     en_candidates: list[tuple[str, str, str]] = []
@@ -105,7 +105,7 @@ def extract_spanish_conceptnet_tsv(
             elif mapped_rel in ("Causes", "HasProperty", "UsedFor", "CapableOf", "PartOf", "IsA"):
                 if start_uri.startswith("/c/en/") and end_uri.startswith("/c/en/"):
                     m_w = re.search(r'"weight":\s*([\d.]+)', meta)
-                    # Peso < 2: una sola fuente (a menudo un solo jugador de Verbosity) → ruido.
+                    # Weight < 2: single source (often a single Verbosity player) -> noise.
                     if m_w and float(m_w.group(1)) >= min_en_weight and len(en_candidates) < 350000:
                         s_en = clean_concept_text(start_uri.split("/")[3])
                         o_en = clean_concept_text(end_uri.split("/")[3])
@@ -144,7 +144,7 @@ def extract_spanish_conceptnet_tsv(
 
 
 # =====================================================================
-# 2. CRISTALIZADOR HÍBRIDO: GEOMETRÍA Cl(128,0) + ROTORES + TENSORES
+# 2. HYBRID CRYSTALLIZER: Cl(128,0) GEOMETRY + ROTORS + TENSORS
 # =====================================================================
 
 OPERATORS = ["IsA", "Causes", "HasProperty", "UsedFor", "CapableOf", "PartOf", "Antonym", "SimilarTo", "AtLocation", "RelatedTo"]
@@ -187,7 +187,7 @@ class CliffordTableCrystallizer:
         }
 
         src_idx, rel_idx, dst_idx, t_cos_list = [], [], [], []
-        # Índice topológico esparso para no perder resolución en los 25,000+ nodos
+        # Sparse topological index to preserve resolution across 25,000+ nodes
         axioms_index: dict[str, list[tuple[str, str]]] = {}
 
         for s, r, o, _ in triples:
@@ -222,15 +222,15 @@ class CliffordTableCrystallizer:
             R = rotors[t_rel[batch_idx]]
             target_c = t_cos[batch_idx]
 
-            # 1. Geometría de Grado 0 (ángulo directo entre conceptos)
+            # 1. Grade-0 geometry (direct angle between concepts)
             dots = (u * x).sum(dim=-1)
             loss_g0 = (dots - target_c).pow(2).mean()
 
-            # 2. Geometría Rotacional R_r(u) -> x
+            # 2. Rotational geometry R_r(u) -> x
             u_rot = torch.bmm(R, u.unsqueeze(-1)).squeeze(-1)
             loss_rot = (1.0 - (u_rot * x).sum(dim=-1)).pow(2).mean()
 
-            # 3. Isotropía para evitar colapso
+            # 3. Isotropy regularizer to prevent representation collapse
             samp = torch.randint(0, n_vocab, (min(512, n_vocab),))
             sub = norm_emb[samp]
             loss_iso = ((sub @ sub.T - torch.eye(sub.shape[0])).pow(2).mean())
@@ -260,7 +260,7 @@ class CliffordTableCrystallizer:
 
 
 # =====================================================================
-# 3. MODELO COGNITIVO CGRM COMPLETO (Con AST Rotor ALU + Memoria Activa)
+# 3. COMPLETE CGRM MODEL (AST Rotor ALU + Active Associative Memory)
 # =====================================================================
 
 REL_PRIORITY = {
@@ -296,7 +296,7 @@ class CGRMCompleteModel(nn.Module):
         torch.manual_seed(7)
         self.register_buffer("probe", F.normalize(torch.randn(1, dim), dim=-1))
 
-        # Memoria de trabajo conversacional y estado dinámico de sesión
+        # Conversational working memory and dynamic session state
         self.active_topic: str | None = None
         self.dynamic_facts_count: int = 0
         self.scalar_store: dict[str, tuple[str, float]] = {}
@@ -722,24 +722,24 @@ class CGRMCompleteModel(nn.Module):
         return [(self._vault_keys[idx.item()], val.item()) for val, idx in zip(vals, indices)]
 
     # -----------------------------------------------------------------
-    # MOTOR ARITMÉTICO RECURSIVO POR ÁRBOL (AST) + ROTORES Cl(2,0)
+    # RECURSIVE ARITHMETIC AST ENGINE + Cl(2,0) ROTORS
     # -----------------------------------------------------------------
     def _rotor_add_sub(self, a: float, b: float, sub: bool = False) -> float:
-        """Suma o resta usando composición de Rotores Cl(2,0), con fallback exacto IEEE-754 float64 ante cancelación o gran magnitud."""
+        """Add or subtract via Cl(2,0) rotor composition, with exact IEEE-754 float64 fallback on cancellation or large magnitudes."""
         if not (math.isfinite(a) and math.isfinite(b)):
             raise ValueError("Non-finite operand in rotor addition/subtraction.")
         direct = a - b if sub else a + b
         if not math.isfinite(direct):
             raise OverflowError("Float64 addition/subtraction overflowed.")
         max_mag = max(abs(a), abs(b), 1.0)
-        # Evitar pérdida de dígitos en cancelación catastrófica o magnitudes grandes (>1e6)
+        # Avoid digit loss under catastrophic cancellation or large magnitudes (>1e6)
         if max_mag > 1e6 or abs(direct) < 1e-3 * max_mag:
             return float(direct)
-        scale = 0.25 / max_mag  # Garantiza que el ángulo siempre esté dentro de [-pi/2, +pi/2]
+        scale = 0.25 / max_mag  # Ensures the angle always stays within [-pi/2, +pi/2]
         ta, tb = a * scale, (-b if sub else b) * scale
         r_a = torch.tensor([math.cos(ta), math.sin(ta)], dtype=torch.float64)
         r_b = torch.tensor([math.cos(tb), math.sin(tb)], dtype=torch.float64)
-        # Multiplicación del rotor: exp(i*ta) * exp(i*tb)
+        # Rotor multiplication: exp(i*ta) * exp(i*tb)
         r_res = torch.stack([r_a[0]*r_b[0] - r_a[1]*r_b[1], r_a[0]*r_b[1] + r_a[1]*r_b[0]])
         res = math.atan2(r_res[1].item(), r_res[0].item()) / scale
         if not math.isfinite(res):
@@ -778,7 +778,7 @@ class CGRMCompleteModel(nn.Module):
         raise ValueError("Nodo no aritmético")
 
     def try_solve_math(self, text: str) -> str | None:
-        # Extraemos cualquier expresión matemática completa (con múltiples operadores, paréntesis, etc.)
+        # Extract any full mathematical expression (multiple operators, parentheses, etc.)
         clean = text.lower().replace("cuanto es", "").replace("cuánto es", "").replace("calcula", "").replace("?", "").strip()
         clean = re.sub(r"(?<=\d)\s*x\s*(?=\d)", "*", clean).replace("^", "**")
         if not re.fullmatch(r"[\d\s\.\+\-\*\/\(\)\,]+", clean) or not re.search(r"[\+\-\*\/]", clean):
@@ -790,7 +790,7 @@ class CGRMCompleteModel(nn.Module):
             steps_log: list[str] = []
             res = self._eval_math_ast(tree.body, steps_log)
             dt = (time.perf_counter() - t0) * 1000
-            # Si es un entero exacto, lo formateamos sin notación científica truncada
+            # Format exact integers without truncated scientific notation
             res_str = f"{int(round(res)):,}" if abs(res - round(res)) < 1e-5 else f"{res:,.6f}"
             trace_str = "\n".join([f"   ├─ Paso {i+1}: {s}" for i, s in enumerate(steps_log)])
             return (
@@ -803,11 +803,11 @@ class CGRMCompleteModel(nn.Module):
             return None
 
     # -----------------------------------------------------------------
-    # ÁLGEBRA CAUSAL (W_fast + Llave Simpléctica Ortogonal)
+    # CAUSAL ALGEBRA (W_fast + Orthogonal Symplectic Key)
     # -----------------------------------------------------------------
     def clifford_binding(self, u: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
-        # Producto de Hadamard: llaves casi ortogonales entre pares distintos (cos≈0).
-        # La versión anterior dominada por 'probe' daba |cos|≈0.7 entre CUALQUIER par → falsas deducciones.
+        # Hadamard product: near-orthogonal keys between distinct pairs (cos≈0).
+        # The earlier probe-dominated version yielded |cos|≈0.7 across ANY pair -> false deductions.
         return F.normalize(u * x, dim=0)
 
     def _causal_key(self, u: torch.Tensor) -> torch.Tensor:
@@ -923,7 +923,7 @@ class CGRMCompleteModel(nn.Module):
         )
 
     # -----------------------------------------------------------------
-    # WERNICKE + BROCA CON CONCIENCIA DE ESTADO Y CONTEXTO ACTIVO
+    # WERNICKE + BROCA WITH STATE AWARENESS AND ACTIVE CONTEXT
     # -----------------------------------------------------------------
     def _extract_concepts(self, text: str) -> tuple[list[str], list[str]]:
         clean_q = re.sub(r"[¿?¡!.,;:()\"']", " ", text.lower()).strip()
@@ -967,14 +967,14 @@ class CGRMCompleteModel(nn.Module):
         if not q:
             return "Wernicke > Entrada vacía."
 
-        # 1. ALU de Árbol Sintáctico para Expresiones Matemáticas de cualquier longitud
+        # 1. Syntax-tree ALU for arbitrary-length mathematical expressions
         math_reply = self.try_solve_math(q)
         if math_reply is not None:
             return math_reply
 
         q_low = re.sub(r"[¿?¡!.,;:]", "", q.lower()).strip()
 
-        # 2. Introspección y Autoconciencia del Sistema
+        # 2. System introspection and self-status queries
         greetings = {"hola", "buenas", "buenos dias", "buenas tardes", "buenas noches", "hey", "saludos", "que tal"}
         self_queries = {
             "quien eres", "que eres", "como funcionas", "que sabes",
@@ -1000,11 +1000,11 @@ class CGRMCompleteModel(nn.Module):
                 f"  3. Analizar conceptos e intersecciones en mi bóveda de {len(self.vault):,} nodos (ej. 'agua', 'fuego + agua').\""
             )
 
-        # 3. Extracción de conceptos + Continuidad Conversacional SIN secuestrar palabras desconocidas
+        # 3. Concept extraction + conversational continuity without hijacking unknown words
         known, unknown = self._extract_concepts(q)
         continuation_markers = ("y ", "con ", "contra ", "frente a ", "comparado con ")
 
-        # CASO A: El usuario preguntó por una palabra que NO existe en la bóveda (ej. "que es python?")
+        # CASE A: User asked about a word that does NOT exist in the vault (e.g., "que es python?")
         if unknown and not known:
             return (
                 f"\nBroca > \"El concepto '{unknown[0]}' no existe en mi bóveda actual de {len(self.vault):,} nodos. "
@@ -1012,7 +1012,7 @@ class CGRMCompleteModel(nn.Module):
                 f"Puedes integrarlo en vivo escribiendo: '{unknown[0]} => lenguaje_de_programacion'.\""
             )
 
-        # CASO B: Pregunta de seguimiento real ("¿y con el fuego?", "¿y para qué sirve?")
+        # CASE B: Genuine follow-up question (e.g., "¿y con el fuego?", "¿y para qué sirve?")
         if len(known) == 1 and self.active_topic and self.active_topic != known[0]:
             if q_norm.startswith(continuation_markers) or "y con" in q_norm:
                 known = [self.active_topic, known[0]]
@@ -1022,8 +1022,7 @@ class CGRMCompleteModel(nn.Module):
         if not known:
             return "Broca > \"No detecté ningún concepto ni operación en tu consulta.\""
 
-        # Si el usuario hace una pregunta de seguimiento ("¿y para qué sirve?", "¿qué causa?") sin repetir el sustantivo,
-        # recuperamos el sujeto activo de la memoria de corto plazo
+        # Recover active subject from short-term memory on noun-less follow-up questions
         if not known and self.active_topic and self.active_topic in self.vault:
             known = [self.active_topic]
 
@@ -1033,19 +1032,19 @@ class CGRMCompleteModel(nn.Module):
                 f"Puedes enseñarme qué es o qué produce en vivo escribiendo: '{unknown[0] if unknown else 'concepto'} => categoria_o_efecto'.\""
             )
 
-        # 4. Razonamiento sobre 2 o más conceptos (Combinación W_fast + Intersección + Rotores)
+        # 4. Reasoning over 2 or more concepts (W_fast binding + graph intersection + rotors)
         if len(known) >= 2:
             c1, c2 = known[0], known[1]
             self.active_topic = c1
             u, x = self.vec(c1), self.vec(c2)
 
-            # A) Verificar cadena causal en W_fast
+            # A) Check causal chain in W_fast
             phi_pair = self._causal_key(self.clifford_binding(u, x))
             v_pred = self.W_fast @ phi_pair
             if torch.norm(v_pred).item() > 0.50:
                 return self.deduce_chain(f"{c1} + {c2}")
 
-            # B) Verificar enlace directo o nodo puente común en la bóveda
+            # B) Check direct link or common bridge node in the vault
             edges_1 = dict([(t, r) for r, t in self.axioms_index.get(c1, [])])
             edges_2 = dict([(t, r) for r, t in self.axioms_index.get(c2, [])])
             common_nodes = (set(edges_1.keys()) & set(edges_2.keys())) - {c1, c2}
@@ -1069,7 +1068,7 @@ class CGRMCompleteModel(nn.Module):
                 )
                 bridge_info = f"Puente deductivo: '{best_bridge}'"
             else:
-                # Proyección puramente geométrica en Cl(128,0)
+                # Pure geometric projection in Cl(128,0)
                 v_mid = F.normalize(u + x, dim=0)
                 puente, sim_p = self.decode_vec(v_mid, exclude={c1, c2}, top_k=1)[0]
                 msg = (
@@ -1087,20 +1086,20 @@ class CGRMCompleteModel(nn.Module):
                 f"   └─ Síntesis         : {bridge_info}"
             )
 
-        # 5. Razonamiento sobre 1 concepto principal (Memoria Causal W_fast + Axiomas + Rotores)
+        # 5. Reasoning over 1 primary concept (W_fast causal memory + axioms + rotors)
         c = known[0]
         self.active_topic = c
         u = self.vec(c)
         self.context_vector = F.normalize(0.6 * self.context_vector + 0.4 * u, dim=0)
 
-        # ¿Tiene una cadena causal aprendida en W_fast?
+        # Check for a learned causal chain in W_fast
         v_wfast = self.W_fast @ self._causal_key(u)
         wfast_str = ""
         if torch.norm(v_wfast).item() > 0.50:
             eff_w, sim_w = self.decode_vec(v_wfast, top_k=1)[0]
             wfast_str = f" En memoria causal activa (W_fast), implica directamente '{eff_w}' ({sim_w*100:.1f}%)."
 
-        # Recuperar axiomas estructurados o deducir por Rotores si es un nodo nuevo
+        # Retrieve structured axioms or deduce via rotors if this is a new node
         raw_edges = self.axioms_index.get(c, [])
         sorted_edges = sorted(raw_edges, key=lambda x: REL_PRIORITY.get(x[0], 99))
 
@@ -1109,7 +1108,7 @@ class CGRMCompleteModel(nn.Module):
         for rel, target in sorted_edges:
             if target not in seen_t and target in self.vault:
                 cos_val = (u @ self.vec(target)).item()
-                # Filtro de pureza geométrica: descartar ruido ortogonal (cos cercano a 0)
+                # Geometric purity filter: discard orthogonal noise (cos near 0)
                 if rel == "Antonym" and cos_val > -0.25:
                     continue
                 if rel != "Antonym" and cos_val < 0.35:
@@ -1128,7 +1127,7 @@ class CGRMCompleteModel(nn.Module):
                 clauses.append(f"{self.op_syntax.get(rel, 'se relaciona con')} '{target}' (cos={cos_val:+.2f})")
             discurso = f"Respecto a '{c}': " + "; ".join(clauses) + "." + wfast_str
         else:
-            # Si el concepto no tenía enlaces explícitos, usamos los Rotores R_r para deducir su vecindad
+            # If the concept had no explicit edges, use rotors R_r to deduce its neighborhood
             R_isa = self.rotors.get("IsA", torch.eye(self.dim))
             ded_cat, sim_cat = self.decode_vec(R_isa @ u, exclude={c}, top_k=1)[0]
             discurso = (

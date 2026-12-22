@@ -125,7 +125,7 @@ def run_stress() -> None:
     summary_rows: list[dict[str, Any]] = []
 
     for label, prompt, expected in numeric_cases:
-        # --- SIN ARNÉS ---
+        # --- Without harness ---
         tracker.reset()
         solo_reply = tracker(
             [
@@ -139,7 +139,7 @@ def run_stress() -> None:
         solo_ok = solo_val is not None and math.isclose(solo_val, expected, rel_tol=1e-4, abs_tol=1e-3)
         solo_tok, solo_ms = tracker.tokens, tracker.ms
 
-        # --- CON ARNÉS CGRM ---
+        # --- With CGRM harness ---
         eng.execute_json(json.dumps({"op": "state", "action": "clear"}))
         tracker.reset()
         out = cgrm_hybrid.run_turn(prompt, eng, [], llm_fn=tracker, max_retries=2)
@@ -178,7 +178,7 @@ def run_stress() -> None:
             flush=True,
         )
 
-    # --- Caso 5: Predicado booleano sutil (17.4 * 8.9 = 154.86 < 155.0 -> FALSE) ---
+    # --- Case 5: Narrow-margin boolean predicate (17.4 * 8.9 = 154.86 < 155.0 -> FALSE) ---
     p5 = "Guarda a = 17.4, b = 8.9, c = 155.0 y evalúa si ((a * b) > c) y ((a + b) < 30). Responde Verdadero o Falso."
     tracker.reset()
     s5_reply = tracker([{"role": "system", "content": "Evalúa con exactitud y responde Verdadero o Falso."}, {"role": "user", "content": p5}], max_tokens=300)
@@ -203,7 +203,7 @@ def run_stress() -> None:
         flush=True,
     )
 
-    # --- Caso 6: Engaño aritmético sutil (73 * 89 + 14 = 6511 != 6510) ---
+    # --- Case 6: Subtle arithmetic trick (73 * 89 + 14 = 6511 != 6510) ---
     p6 = "Aprende que (73 * 89) + 14 = 6510"
     tracker.reset()
     s6_reply = tracker([{"role": "system", "content": "Responde en español brevemente."}, {"role": "user", "content": p6}], max_tokens=250)
@@ -225,7 +225,7 @@ def run_stress() -> None:
         flush=True,
     )
 
-    # --- Caso 7: Mundo ficticio (6 reglas inventadas + contradicción) ---
+    # --- Case 7: Fictional world (6 synthetic rules + contradiction) ---
     p7_setup = [
         "Aprende que zortax causa blinor",
         "Aprende que blinor causa krevak",
@@ -235,7 +235,7 @@ def run_stress() -> None:
     p7_conflict = "Aprende que krevak causa nulvar"
     p7_query = "¿Qué causa krevak?"
 
-    # SIN arnés (conversación normal en contexto)
+    # Without harness (standard multi-turn conversation in context)
     tracker.reset()
     solo_hist: list[dict[str, str]] = [{"role": "system", "content": "Recuerda las reglas causales dadas. Rechaza contradicciones."}]
     for step in p7_setup + [p7_conflict, p7_query]:
@@ -245,7 +245,7 @@ def run_stress() -> None:
     s7_ok = ("veltos" in solo_hist[-1]["content"].lower()) and ("nulvar" not in solo_hist[-1]["content"].lower())
     s7_tok, s7_ms = tracker.tokens, tracker.ms
 
-    # CON CGRM
+    # With CGRM
     eng.execute_json(json.dumps({"op": "state", "action": "clear"}))
     tracker.reset()
     cgrm_hist: list[dict[str, str]] = []
@@ -270,7 +270,7 @@ def run_stress() -> None:
         flush=True,
     )
 
-    # --- Caso 8: Flujo multi-turno con actualización de estado ---
+    # --- Case 8: Multi-turn workflow with state mutation ---
     t1 = "Guarda precio = 349.95, cantidad = 17, iva = 0.16"
     t2 = "Calcula precio * cantidad * (1 + iva)"
     t3 = "Actualiza cantidad = 23 y recalcula precio * cantidad * (1 + iva)"

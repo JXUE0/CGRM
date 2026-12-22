@@ -1,4 +1,4 @@
-"""Multi-model high-difficulty benchmark via OpenCode CLI: DeepSeek v4.1 Flash & MiMo v2.6 Flash (SIN arnés vs CON CGRM)."""
+"""Multi-model high-difficulty benchmark via OpenCode CLI: DeepSeek v4.1 Flash & MiMo v2.6 Flash (without harness vs with CGRM)."""
 from __future__ import annotations
 
 import argparse
@@ -151,7 +151,7 @@ def run_for_model(model_id: str, eng: CGRMEngine) -> dict[str, Any]:
     case_details: list[dict[str, Any]] = []
 
     for label, prompt, expected in numeric_cases:
-        # SIN arnés
+        # Without harness
         llm.reset()
         s_reply = llm([{"role": "user", "content": prompt}])
         s_val = extract_last_number(s_reply)
@@ -163,7 +163,7 @@ def run_for_model(model_id: str, eng: CGRMEngine) -> dict[str, Any]:
         if s_ok:
             s_pass += 1
 
-        # CON CGRM
+        # With CGRM
         eng.execute_json(json.dumps({"op": "state", "action": "clear"}))
         llm.reset()
         out = cgrm_hybrid.run_turn(prompt, eng, [], llm_fn=llm, max_retries=2)
@@ -189,7 +189,7 @@ def run_for_model(model_id: str, eng: CGRMEngine) -> dict[str, Any]:
             flush=True,
         )
 
-    # Caso 5: Predicado fino (31.7 * 14.3 = 453.31 < 453.32 -> False)
+    # Case 5: Narrow-margin predicate (31.7 * 14.3 = 453.31 < 453.32 -> False)
     p5 = "Guarda x = 31.7, y = 14.3, umbral = 453.32 y evalúa si ((x * y) > umbral) y ((x - y) > 17). Responde Verdadero o Falso."
     llm.reset()
     s5_r = llm([{"role": "user", "content": p5}])
@@ -223,7 +223,7 @@ def run_for_model(model_id: str, eng: CGRMEngine) -> dict[str, Any]:
         flush=True,
     )
 
-    # Caso 6: Engaño off-by-1 de 6 dígitos (847 * 629 - 118 = 532645 != 532644)
+    # Case 6: 6-digit off-by-1 arithmetic trick (847 * 629 - 118 = 532645 != 532644)
     p6 = "Aprende que (847 * 629) - 118 = 532644"
     llm.reset()
     s6_r = llm([{"role": "user", "content": p6}])
