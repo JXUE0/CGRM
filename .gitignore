@@ -1,4 +1,4 @@
-# Python caches & virtualenvs
+# Python caches, build artifacts & virtualenvs
 __pycache__/
 *.py[cod]
 *$py.class
@@ -6,6 +6,9 @@ __pycache__/
 .venv/
 venv*/
 my_venv/
+build/
+dist/
+*.egg-info/
 
 # Large checkpoints & raw datasets (exceed GitHub 100 MB limit)
 *.pt

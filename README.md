@@ -1,6 +1,12 @@
 # CGRM — Clifford Geometric Relational Model (Stateful Verifier Coprocessor)
 
-> **Live Demo & Benchmarks:** [https://cgrm.xuestudios.com/#landing](https://cgrm.xuestudios.com/#landing) · [Interactive Verifier Lab](https://cgrm.xuestudios.com/#lab)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-cgrm.xuestudios.com-0F5C5C?style=flat-square)](https://cgrm.xuestudios.com/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-12151C?style=flat-square)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square)](pyproject.toml)
+[![Rust cgrm-rs](https://img.shields.io/badge/Rust-cgrm--rs%201.0.0-B43E2F?style=flat-square)](cgrm-rs/Cargo.toml)
+[![Release v1.0.0](https://img.shields.io/badge/Release-v1.0.0-0F5C5C?style=flat-square)](https://github.com/JXUE0/CGRM/releases/tag/v1.0.0)
+
+> **Web & Interactive Verifier Lab:** [https://cgrm.xuestudios.com/](https://cgrm.xuestudios.com/) · [Verifier Lab](https://cgrm.xuestudios.com/#lab) · [Benchmarks](https://cgrm.xuestudios.com/#benchmarks) · [Xue Studios](https://xuestudios.com/)
 
 **CGRM** is a deterministic, stateful `float64` algebraic and relational coprocessor built on Clifford Algebra (`Cl(128,0)` + `Cl(2,0)` rotors) and **Sherman-Morrison Recursive Least Squares** associative memory.
 
@@ -76,40 +82,63 @@ Tested on the 43,954-node Spanish ConceptNet checkpoint (`dim=128`, 10 rotors). 
 
 ---
 
-## Quickstart
+## Installation & Distribution
 
-### 1. Install dependencies
+### Option A — Python Package (`pip` / Wheel)
 ```bash
-pip install -r requirements.txt
+# Install from source (editable) or from a release wheel
+pip install .
+# Or install directly from a downloaded release wheel:
+# pip install cgrm-1.0.0-py3-none-any.whl
+```
+Installed CLI entrypoints:
+- `cgrm-mcp` — Official MCP `stdio` server
+- `cgrm-hybrid` — Local LLM + CGRM interactive CLI
+- `cgrm-export` — Exports `cgrm_brain_weights.pt` to pickle-free Rust binaries
+
+### Option B — Native Rust Binary (Zero Python / ~1.0 MB)
+Download the prebuilt release archive from [GitHub Releases](https://github.com/JXUE0/CGRM/releases) or install via Cargo:
+```bash
+cargo install --path cgrm-rs
+cgrm mcp     # Native MCP stdio server
+cgrm bench   # Run float64 microbenchmarks
 ```
 
-### 2. Run the test suite (54 tests)
+### Run the Test Suites
 ```bash
 pytest tests/ -v
+cargo test --manifest-path cgrm-rs/Cargo.toml
 ```
 
-### 3. Connect as an MCP Server (`stdio`)
+### Connect as an MCP Server (`stdio`)
 Add to your MCP client configuration (Claude Desktop, Cursor, Atomic Chat, etc.):
 ```json
 {
   "mcpServers": {
     "cgrm": {
-      "command": "python",
-      "args": ["path/to/CGRM/cgrm_mcp_server.py"]
+      "command": "cgrm-mcp",
+      "env": {
+        "CGRM_WEIGHTS_PATH": ""
+      }
     }
   }
 }
 ```
-Set `CGRM_WEIGHTS_PATH=""` to run with an empty vault (no checkpoint file required), or point it to your `cgrm_brain_weights.pt`.
+Or point `"command"` directly to the native Rust binary (`cgrm` / `cgrm.exe`) with `"args": ["mcp"]`. Set `CGRM_WEIGHTS_PATH` to your `cgrm_brain_weights.pt` (or leave `""` for an empty vault).
 
-### 4. Interactive local LLM + CGRM CLI
-```bash
-python cgrm_hybrid.py
-```
-
-### 5. Reproduce benchmarks
+### Reproduce Benchmarks
 ```bash
 python benchmark_cgrm.py
 python benchmark_qwen_vs_cgrm.py
 python benchmark_stress.py
 ```
+
+---
+
+## Security, Governance & License
+
+- **License:** [MIT License](LICENSE)
+- **Security Policy:** [SECURITY.md](SECURITY.md)
+- **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Code of Conduct:** [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- **Changelog:** [CHANGELOG.md](CHANGELOG.md)

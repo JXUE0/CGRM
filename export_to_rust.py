@@ -73,10 +73,14 @@ def export_checkpoint(
     }
 
 
-if __name__ == "__main__":
+def main() -> None:
     info = export_checkpoint()
     print(
         f"Exported CGRM for Rust in {info['elapsed_ms']} ms: "
         f"vault={info['n_vocab']:,}x{info['dim']} ({info['bin_bytes']/1e6:.2f} MB), "
         f"rotors={info['n_rotors']}, meta={info['meta_bytes']/1e6:.2f} MB"
     )
+
+
+if __name__ == "__main__":
+    main()

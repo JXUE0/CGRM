@@ -1,0 +1,74 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cgrm"
+version = "1.0.0"
+description = "Clifford Geometric Relational Model (CGRM) — Deterministic float64 verifier coprocessor, Sherman-Morrison RLS memory, and MCP server"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [
+    { name = "Xue Studios (JXUE0)", email = "103237662+JXUE0@users.noreply.github.com" },
+]
+keywords = [
+    "clifford-algebra",
+    "neuro-symbolic",
+    "llm-verifier",
+    "mcp-server",
+    "sherman-morrison",
+    "float64",
+    "deterministic",
+    "gbnf",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+dependencies = [
+    "torch>=2.0",
+    "pydantic>=2.0",
+    "mcp>=1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.urls]
+Homepage = "https://cgrm.xuestudios.com/"
+Documentation = "https://cgrm.xuestudios.com/#lab"
+Repository = "https://github.com/JXUE0/CGRM"
+Issues = "https://github.com/JXUE0/CGRM/issues"
+Changelog = "https://github.com/JXUE0/CGRM/blob/main/CHANGELOG.md"
+
+[project.scripts]
+cgrm-mcp = "cgrm_mcp_server:main"
+cgrm-hybrid = "cgrm_hybrid:main"
+cgrm-export = "export_to_rust:main"
+
+[tool.setuptools]
+py-modules = [
+    "cgrm_schema",
+    "cgrm_model",
+    "cgrm_engine",
+    "cgrm_mcp_server",
+    "cgrm_hybrid",
+    "export_to_rust",
+    "run_crystallization",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v"

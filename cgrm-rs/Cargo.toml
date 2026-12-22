@@ -1,8 +1,15 @@
 [package]
 name = "cgrm"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
+authors = ["Xue Studios (JXUE0) <103237662+JXUE0@users.noreply.github.com>"]
+license = "MIT"
 description = "Clifford Geometric Relational Model (CGRM) - Native Rust float64 verifier coprocessor & MCP server"
+homepage = "https://cgrm.xuestudios.com/"
+repository = "https://github.com/JXUE0/CGRM"
+readme = "../README.md"
+keywords = ["clifford-algebra", "mcp", "llm-verifier", "sherman-morrison", "neuro-symbolic"]
+categories = ["mathematics", "science", "command-line-utilities"]
 
 [[bin]]
 name = "cgrm"

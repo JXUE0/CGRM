@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Live Demo & Interactive Verifier Lab
+    url: https://cgrm.xuestudios.com/
+    about: Test CGRM in the browser and inspect multi-model benchmarks
+  - name: Security Vulnerability Reporting
+    url: https://github.com/JXUE0/CGRM/security/policy
+    about: Please report security issues privately following SECURITY.md
