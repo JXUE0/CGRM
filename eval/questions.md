@@ -29,7 +29,9 @@ These came out of building the set. Each one has a case that exposes it.
 | 4 | `geo` stores `0.5 * (a bᵀ - b aᵀ)` as its bivector, so `geo(...).bivector_norm` is half of `wedge(...)` for the same pair, and `angle_deg` is not the angle between the vectors. The unit tests check `geo`'s scalar part only. | `cgrm_engine.py:372` | G2 |
 | 5 | A direct scalar `eval` skips the LLM's answer step and prints 6 decimals, so instructions about the answer's format (rounding, units) are dropped. Values beyond 2^53 are printed as "Resultado exacto (float64)" even when they are not exact. | `cgrm_hybrid.py:260` | A2, B1, B2 |
 
-Findings 1 and 4 were confirmed by re-running the same formulas in plain Python (for 4, two unit vectors at 60° give `geo` an angle of 40.9°). The test suite itself was not run for this PR (PyTorch was not installed in the environment that wrote it), so please confirm by running the cases.
+All five findings were confirmed by running the cases on Dec 22, 2026 (PyTorch 2.16 CPU, empty vault): 27 of 38 runnable cases pass and the 11 failures are exactly the ones marked **Current code** below. For L2 cases this run checked CGRM's half only, by sending the commands a correct compiler would emit; the LLM half still needs a model. F4 (needs the checkpoint) and C5 (needs an LLM) were not run.
+
+The same run found that `numpy` is missing from `requirements.txt`: without it, `state(verify)` fails with `RuntimeError: Numpy is not available` (`cgrm_model.py:666`). With numpy installed, the unit suite gives 53 passed and 1 skipped (the skip needs the checkpoint).
 
 Design questions that the set raises (not bugs, but behavior worth deciding on):
 
