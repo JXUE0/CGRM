@@ -4,35 +4,37 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CGRM — Clifford Geometric Relational Model · Xue Studios</title>
-  <meta name="description" content="CGRM is a deterministic float64 verifier coprocessor for LLMs with Sherman-Morrison associative memory, epistemic guardrails, and byte-exact replay verification. Built in Python and Rust by Xue Studios." />
+  <meta name="description" content="CGRM is a deterministic float64 verifier coprocessor for LLMs built on Clifford Algebra Cl(128,0), Sherman-Morrison RLS memory, and byte-exact replay verification. By Xue Studios." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230F5C5C'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23F6F5F0' stroke-width='1.5' stroke-dasharray='3 2'/%3E%3Cpolygon points='16,7 25,16 16,25 7,16' fill='rgba(246,245,240,0.18)' stroke='%23F6F5F0' stroke-width='1.6'/%3E%3Ccircle cx='16' cy='16' r='2.2' fill='%23F6F5F0'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <style>
     :root {
-      --bg: #faf9f6;
+      /* CGRM Identity Palette: Optical Crystal & Drafting Instrument */
+      --bg: #f6f5f0;
       --surface: #ffffff;
-      --surface-muted: #f4f6f9;
-      --border: #e2e5ec;
-      --border-strong: #cbd2df;
-      --ink: #111827;
-      --ink-2: #4b5563;
-      --ink-3: #6b7280;
-      --accent: #1d4ed8;
-      --accent-hover: #1e40af;
-      --accent-soft: #eff6ff;
-      --baseline: #cbd5e1;
-      --pass: #166534;
-      --pass-soft: #f0fdf4;
-      --fail: #b91c1c;
-      --fail-soft: #fef2f2;
-      --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --surface-tint: #f0efe9;
+      --border: #dfddd4;
+      --border-strong: #c7c4b8;
+      --ink: #12151c;
+      --ink-2: #464c59;
+      --ink-3: #6c7280;
+      --teal: #0f5c5c;         /* Signature Tourmaline Teal (CGRM) */
+      --teal-dark: #0a4343;
+      --teal-soft: #eaf4f4;
+      --teal-border: #b6d8d8;
+      --pewter: #c5c2b8;       /* Muted baseline (Unassisted LLM) */
+      --oxide: #b43e2f;        /* Cinnabar red ink (Contradictions / Fail) */
+      --oxide-soft: #fdf2f0;
+      --display: "Space Grotesk", -apple-system, sans-serif;
+      --sans: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
       --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    ::selection { background: #dbeafe; color: var(--ink); }
+    ::selection { background: #cfe6e6; color: var(--ink); }
     html { scroll-behavior: smooth; }
 
     body {
@@ -45,19 +47,19 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    /* Top Bar */
+    /* Sticky Instrument Navigation */
     .topbar {
       position: sticky;
       top: 0;
-      z-index: 40;
-      background: rgba(250, 249, 246, 0.92);
+      z-index: 50;
+      background: rgba(246, 245, 240, 0.94);
       backdrop-filter: blur(8px);
       border-bottom: 1px solid var(--border);
     }
     .topbar-inner {
-      max-width: 1220px;
+      max-width: 1200px;
       margin: 0 auto;
-      padding: 14px 28px;
+      padding: 13px 28px;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -66,94 +68,97 @@
     }
     .brand {
       display: flex;
-      align-items: baseline;
-      gap: 10px;
+      align-items: center;
+      gap: 11px;
       text-decoration: none;
       color: var(--ink);
     }
-    .brand strong { font-size: 1.05rem; font-weight: 700; letter-spacing: -0.02em; }
-    .brand span { font-size: 0.85rem; color: var(--ink-3); font-family: var(--mono); }
+    .brand-text strong {
+      font-family: var(--display);
+      font-size: 1.1rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .brand-text span {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--ink-3);
+      margin-left: 8px;
+    }
 
-    .nav-links { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .nav-btn {
-      background: transparent;
-      border: 1px solid transparent;
+    .nav-links { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .nav-link {
       color: var(--ink-2);
-      padding: 7px 14px;
-      border-radius: 8px;
+      text-decoration: none;
       font-size: 0.9rem;
       font-weight: 500;
-      cursor: pointer;
-      text-decoration: none;
-      font-family: var(--sans);
+      padding: 6px 12px;
+      border-radius: 7px;
+      transition: background 0.15s ease, color 0.15s ease;
     }
-    .nav-btn:hover { color: var(--ink); background: #eef1f6; }
-    .nav-btn.active { color: var(--accent); background: var(--accent-soft); border-color: #bfdbfe; font-weight: 600; }
+    .nav-link:hover { color: var(--ink); background: var(--surface-tint); }
     .nav-cta {
-      background: var(--ink);
+      background: var(--teal);
       color: #ffffff;
-      border: 1px solid var(--ink);
-      padding: 7px 15px;
-      border-radius: 8px;
+      text-decoration: none;
       font-size: 0.88rem;
       font-weight: 600;
-      cursor: pointer;
-      text-decoration: none;
+      padding: 7px 14px;
+      border-radius: 7px;
+      margin-left: 4px;
     }
-    .nav-cta:hover { background: #1f2937; }
+    .nav-cta:hover { background: var(--teal-dark); }
 
     .container {
-      max-width: 1220px;
+      max-width: 1200px;
       margin: 0 auto;
-      padding: 44px 28px 72px;
+      padding: 0 28px 80px;
     }
-
-    .view { display: none; }
-    .view.active { display: block; }
 
     /* Hero */
     .hero {
-      padding-bottom: 40px;
-      margin-bottom: 36px;
+      padding: 52px 0 44px;
       border-bottom: 1px solid var(--border);
       display: grid;
-      grid-template-columns: 1.35fr 0.65fr;
-      gap: 36px;
-      align-items: end;
+      grid-template-columns: 1.2fr 0.8fr;
+      gap: 44px;
+      align-items: center;
     }
-    @media (max-width: 900px) { .hero { grid-template-columns: 1fr; } }
+    @media (max-width: 920px) { .hero { grid-template-columns: 1fr; padding-top: 36px; } }
 
     h1 {
-      font-size: clamp(2.1rem, 4vw, 3rem);
+      font-family: var(--display);
+      font-size: clamp(2.25rem, 4.2vw, 3.25rem);
       font-weight: 700;
       letter-spacing: -0.03em;
-      line-height: 1.1;
+      line-height: 1.08;
       color: var(--ink);
     }
     .hero-sub {
-      margin-top: 16px;
-      font-size: 1.1rem;
+      margin-top: 18px;
+      font-size: 1.08rem;
       color: var(--ink-2);
-      max-width: 62ch;
+      max-width: 60ch;
     }
     .hero-actions {
-      margin-top: 24px;
+      margin-top: 26px;
       display: flex;
       gap: 12px;
       flex-wrap: wrap;
     }
     .btn-primary {
-      background: var(--accent);
+      background: var(--teal);
       color: #ffffff;
-      border: 1px solid var(--accent);
+      border: 1px solid var(--teal);
       padding: 11px 20px;
       border-radius: 8px;
       font-size: 0.95rem;
       font-weight: 600;
       cursor: pointer;
       text-decoration: none;
+      font-family: var(--sans);
     }
-    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-primary:hover { background: var(--teal-dark); }
     .btn-secondary {
       background: var(--surface);
       color: var(--ink);
@@ -164,46 +169,75 @@
       font-weight: 600;
       cursor: pointer;
       text-decoration: none;
+      font-family: var(--sans);
     }
-    .btn-secondary:hover { background: #f3f4f6; }
+    .btn-secondary:hover { background: var(--surface-tint); }
 
-    .spec-sheet {
+    /* Hero Geometric Plate */
+    .rotor-plate {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 20px 22px;
-      font-family: var(--mono);
-      font-size: 0.84rem;
-      line-height: 1.85;
-      color: var(--ink-2);
+      border-radius: 14px;
+      padding: 20px 22px 16px;
     }
-    .spec-sheet strong { color: var(--ink); font-weight: 600; }
+    .rotor-caption {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--ink-3);
+    }
+    .rotor-caption strong { color: var(--teal); }
 
-    /* Metrics strip */
+    /* KPI Strip */
     .metrics-strip {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 12px;
-      margin-bottom: 36px;
+      margin: 34px 0 0;
       overflow: hidden;
     }
     @media (max-width: 860px) { .metrics-strip { grid-template-columns: repeat(2, 1fr); } }
     .metric-cell { padding: 22px 24px; border-right: 1px solid var(--border); }
     .metric-cell:last-child { border-right: none; }
     .metric-label { font-size: 0.84rem; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; }
-    .metric-val { font-family: var(--mono); font-size: 1.9rem; font-weight: 600; color: var(--ink); letter-spacing: -0.02em; }
-    .metric-val.accent { color: var(--accent); }
-    .metric-detail { font-size: 0.85rem; color: var(--ink-3); margin-top: 6px; }
-
-    .section-title {
-      font-size: 1.5rem;
-      font-weight: 700;
+    .metric-val {
+      font-family: var(--mono);
+      font-size: 1.9rem;
+      font-weight: 600;
+      color: var(--ink);
       letter-spacing: -0.02em;
-      margin: 44px 0 8px;
+      line-height: 1.15;
     }
-    .section-lead { color: var(--ink-2); font-size: 0.98rem; max-width: 72ch; margin-bottom: 22px; }
+    .metric-val.teal { color: var(--teal); }
+    .metric-detail { font-size: 0.84rem; color: var(--ink-3); margin-top: 6px; }
+
+    /* Sections */
+    section.block {
+      padding-top: 60px;
+      scroll-margin-top: 72px;
+    }
+    h2 {
+      font-family: var(--display);
+      font-size: 1.7rem;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      margin-bottom: 8px;
+    }
+    .lead {
+      color: var(--ink-2);
+      font-size: 1rem;
+      max-width: 68ch;
+      margin-bottom: 24px;
+    }
+
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+    @media (max-width: 900px) { .grid-3 { grid-template-columns: 1fr; } }
 
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-bottom: 22px; }
     @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
@@ -214,31 +248,133 @@
       border-radius: 12px;
       padding: 24px 26px;
     }
-    .panel h3 { font-size: 1.12rem; font-weight: 600; margin-bottom: 6px; }
+    .panel-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .panel h3 {
+      font-family: var(--display);
+      font-size: 1.14rem;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
     .panel p.desc { font-size: 0.92rem; color: var(--ink-2); margin-bottom: 14px; }
-    .tech-note {
+
+    .eq-box {
       font-family: var(--mono);
       font-size: 0.82rem;
-      color: var(--ink-2);
-      padding: 9px 13px;
-      background: var(--surface-muted);
+      color: var(--ink);
+      background: var(--surface-tint);
       border-radius: 8px;
-      margin-bottom: 16px;
+      padding: 10px 13px;
+      margin-bottom: 14px;
+      overflow-x: auto;
     }
-    .chart-wrap { position: relative; height: 290px; }
+
+    .chart-wrap { position: relative; height: 295px; }
+
+    /* Live Verifier Lab (embedded directly on landing) */
+    .lab-grid {
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      gap: 22px;
+      align-items: start;
+    }
+    @media (max-width: 960px) { .lab-grid { grid-template-columns: 1fr; } }
+
+    .preset-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .preset-btn {
+      background: var(--surface-tint);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      padding: 7px 12px;
+      border-radius: 7px;
+      font-size: 0.84rem;
+      font-weight: 500;
+      cursor: pointer;
+      font-family: var(--sans);
+    }
+    .preset-btn:hover { border-color: var(--teal); color: var(--teal); background: var(--teal-soft); }
+    .preset-btn.alert:hover { border-color: var(--oxide); color: var(--oxide); background: var(--oxide-soft); }
+
+    textarea {
+      width: 100%;
+      min-height: 145px;
+      font-family: var(--mono);
+      font-size: 0.86rem;
+      padding: 14px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: #fcfcfa;
+      color: var(--ink);
+      resize: vertical;
+      line-height: 1.5;
+    }
+    textarea:focus { outline: 2px solid var(--teal-border); border-color: var(--teal); }
+
+    .lab-actions { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+    pre.code {
+      background: #f3f2ec;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 15px 17px;
+      font-family: var(--mono);
+      font-size: 0.84rem;
+      line-height: 1.55;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      position: relative;
+    }
+    .copy-btn {
+      position: absolute; top: 10px; right: 10px;
+      background: var(--surface); color: var(--ink);
+      border: 1px solid var(--border-strong); border-radius: 6px;
+      padding: 4px 10px; font-size: 0.76rem; cursor: pointer; font-family: var(--sans);
+    }
+    .copy-btn:hover { border-color: var(--teal); color: var(--teal); }
+
+    .log-list {
+      max-height: 280px;
+      overflow-y: auto;
+      font-family: var(--mono);
+      font-size: 0.82rem;
+    }
+    .log-item {
+      padding: 9px 6px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
 
     /* Tables */
+    .filter-bar { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+    .pill {
+      background: var(--surface-tint);
+      color: var(--ink-2);
+      border: 1px solid var(--border);
+      padding: 6px 13px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .pill.active { background: var(--teal); color: #ffffff; border-color: var(--teal); }
+
     table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-    th, td { padding: 11px 12px; text-align: left; border-bottom: 1px solid var(--border); }
+    th, td { padding: 11px 11px; text-align: left; border-bottom: 1px solid var(--border); }
     th {
-      font-size: 0.78rem;
+      font-size: 0.77rem;
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.04em;
       color: var(--ink-3);
-      background: #f9fafb;
+      background: #f9f8f4;
     }
-    .mono { font-family: var(--mono); font-size: 0.85rem; }
+    .mono { font-family: var(--mono); font-size: 0.84rem; }
     .status {
       display: inline-block;
       font-family: var(--mono);
@@ -247,78 +383,12 @@
       padding: 2px 7px;
       border-radius: 5px;
     }
-    .status-pass { background: var(--pass-soft); color: var(--pass); }
-    .status-fail { background: var(--fail-soft); color: var(--fail); }
-
-    /* Interactive Lab */
-    .lab-grid {
-      display: grid;
-      grid-template-columns: 1.05fr 0.95fr;
-      gap: 22px;
-      align-items: start;
-    }
-    @media (max-width: 960px) { .lab-grid { grid-template-columns: 1fr; } }
-
-    .preset-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-    .preset-btn {
-      background: var(--surface-muted);
-      color: var(--ink);
-      border: 1px solid var(--border);
-      padding: 7px 12px;
-      border-radius: 8px;
-      font-size: 0.84rem;
-      font-weight: 500;
-      cursor: pointer;
-    }
-    .preset-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
-    .preset-btn.danger:hover { border-color: var(--fail); color: var(--fail); background: var(--fail-soft); }
-
-    textarea {
-      width: 100%;
-      min-height: 150px;
-      font-family: var(--mono);
-      font-size: 0.88rem;
-      padding: 14px;
-      border: 1px solid var(--border-strong);
-      border-radius: 10px;
-      background: #fbfcfd;
-      color: var(--ink);
-      resize: vertical;
-      line-height: 1.5;
-    }
-    textarea:focus { outline: 2px solid #93c5fd; border-color: var(--accent); }
-
-    .lab-actions { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
-    pre.output {
-      background: #f6f8fa;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 16px;
-      font-family: var(--mono);
-      font-size: 0.84rem;
-      line-height: 1.55;
-      overflow-x: auto;
-      min-height: 160px;
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-    .log-list {
-      max-height: 290px;
-      overflow-y: auto;
-      font-family: var(--mono);
-      font-size: 0.82rem;
-    }
-    .log-item {
-      padding: 9px 10px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      justify-content: space-between;
-      gap: 10px;
-    }
+    .status-pass { background: var(--teal-soft); color: var(--teal); }
+    .status-fail { background: var(--oxide-soft); color: var(--oxide); }
 
     footer {
-      margin-top: 56px;
-      padding-top: 20px;
+      margin-top: 64px;
+      padding-top: 22px;
       border-top: 1px solid var(--border);
       display: flex;
       justify-content: space-between;
@@ -328,121 +398,286 @@
       color: var(--ink-3);
     }
     footer a { color: var(--ink-2); text-decoration: none; }
-    footer a:hover { color: var(--accent); text-decoration: underline; }
+    footer a:hover { color: var(--teal); text-decoration: underline; }
   </style>
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="#landing" onclick="switchView('landing')">
-        <strong>CGRM</strong>
-        <span>by Xue Studios</span>
+      <a class="brand" href="#top">
+        <!-- Custom CGRM Geometric Emblem: Rotor Ring SO(n) + Oriented Bivector Plane (u ∧ v) + Scalar Origin -->
+        <svg width="30" height="30" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <rect width="32" height="32" rx="7" fill="#0F5C5C"/>
+          <circle cx="16" cy="16" r="10.5" stroke="#F6F5F0" stroke-width="1.3" stroke-dasharray="3 2.2"/>
+          <polygon points="16,6.5 25.5,16 16,25.5 6.5,16" fill="rgba(246,245,240,0.16)" stroke="#F6F5F0" stroke-width="1.5"/>
+          <line x1="16" y1="6.5" x2="16" y2="25.5" stroke="#F6F5F0" stroke-opacity="0.4" stroke-width="1"/>
+          <line x1="6.5" y1="16" x2="25.5" y2="16" stroke="#F6F5F0" stroke-opacity="0.4" stroke-width="1"/>
+          <circle cx="16" cy="16" r="2.2" fill="#F6F5F0"/>
+        </svg>
+        <div class="brand-text">
+          <strong>CGRM</strong>
+          <span>by Xue Studios</span>
+        </div>
       </a>
       <nav class="nav-links">
-        <button class="nav-btn active" id="nav-landing" onclick="switchView('landing')">Overview &amp; Benchmarks</button>
-        <button class="nav-btn" id="nav-lab" onclick="switchView('lab')">Interactive Verifier Lab</button>
-        <a class="nav-btn" href="https://github.com/JXUE0/CGRM" target="_blank" rel="noopener">GitHub</a>
-        <button class="nav-cta" onclick="switchView('lab')">Try Live Lab &rarr;</button>
+        <a class="nav-link" href="#algebra">Algebra</a>
+        <a class="nav-link" href="#verifier">Live Verifier</a>
+        <a class="nav-link" href="#benchmarks">Benchmarks</a>
+        <a class="nav-link" href="#rust">Rust &amp; MCP</a>
+        <a class="nav-cta" href="https://github.com/JXUE0/CGRM" target="_blank" rel="noopener">GitHub &rarr;</a>
       </nav>
     </div>
   </header>
 
-  <main class="container">
-    <!-- ==================== VIEW 1: #landing ==================== -->
-    <div id="view-landing" class="view active">
-      <section class="hero">
-        <div>
-          <h1>CGRM — Deterministic Verifier Coprocessor for LLMs</h1>
-          <p class="hero-sub">
-            A neuro-symbolic research project by <strong>Xue Studios</strong>. Instead of letting language models burn hundreds of
-            Chain-of-Thought tokens on inexact math or drift on session facts, CGRM separates semantic translation (LLM) from
-            exact <code>float64</code> Clifford execution, Sherman-Morrison associative memory, and Boros-style byte-exact replay verification.
-          </p>
-          <div class="hero-actions">
-            <button class="btn-primary" onclick="switchView('lab')">Open Interactive Verifier Lab</button>
-            <a class="btn-secondary" href="https://github.com/JXUE0/CGRM" target="_blank" rel="noopener">View Source on GitHub</a>
-          </div>
-        </div>
-        <div class="spec-sheet">
-          <div><strong>Algebra:</strong> Cl(128,0) &middot; 10 SO(128) Cayley rotors</div>
-          <div><strong>Precision:</strong> IEEE-754 binary64 (<code>float64</code>)</div>
-          <div><strong>Ontology:</strong> 43,954 Spanish ConceptNet nodes</div>
-          <div><strong>Rust Binary:</strong> <code>cgrm.exe</code> &middot; 1.01 MB &middot; 82.8 ms load</div>
-          <div><strong>Protocols:</strong> MCP <code>stdio</code> &middot; GBNF &middot; JSON-RPC 2.0</div>
-          <div><strong>Tests:</strong> 54/54 pytest + 5/5 cargo test</div>
-        </div>
-      </section>
-
-      <div class="metrics-strip">
-        <div class="metric-cell">
-          <div class="metric-label">Frontier Flash Accuracy</div>
-          <div class="metric-val accent">12 / 12 (100%)</div>
-          <div class="metric-detail">vs. 7 / 12 (58.3%) unassisted &middot; max |err| = 4.44e-16</div>
-        </div>
-        <div class="metric-cell">
-          <div class="metric-label">Peak Token Reduction</div>
-          <div class="metric-val">&minus;75.4%</div>
-          <div class="metric-detail">DeepSeek v4.1 Flash: 4,943 &rarr; 1,216 tokens</div>
-        </div>
-        <div class="metric-cell">
-          <div class="metric-label">Rust Startup vs. PyTorch</div>
-          <div class="metric-val">37.1&times; faster</div>
-          <div class="metric-detail">82.8 ms (1.01 MB binary) vs. 3,074 ms (2.5 GB)</div>
-        </div>
-        <div class="metric-cell">
-          <div class="metric-label">Sherman-Morrison Recall</div>
-          <div class="metric-val accent">20 / 20 (100%)</div>
-          <div class="metric-detail">cos = 1.0000 vs. 6 / 20 (30%) on legacy W_fast</div>
+  <main class="container" id="top">
+    <!-- ==================== 1. HERO ==================== -->
+    <section class="hero">
+      <div>
+        <h1>CGRM — Clifford Geometric Relational Model</h1>
+        <p class="hero-sub">
+          A deterministic <code>float64</code> verifier coprocessor for LLMs, by <strong>Xue Studios</strong>.
+          Language models provide world intuition and semantic translation; CGRM executes exact Clifford algebra in <code>Cl(128,0)</code>,
+          updates episodic memory via rank-1 Sherman-Morrison RLS without retraining, and audits state byte-for-byte.
+        </p>
+        <div class="hero-actions">
+          <a class="btn-primary" href="#verifier">Try Live Verifier Below</a>
+          <a class="btn-secondary" href="#benchmarks">Inspect Multi-Model Benchmarks</a>
         </div>
       </div>
 
-      <h2 class="section-title">Multi-Model Empirical Evaluation</h2>
-      <p class="section-lead">
-        Evaluated on non-memorized pipelines: 4-variable physics, 10-op prime division, 10<sup>12</sup> catastrophic cancellation,
-        compound interest (n=24), 0.01 threshold predicates, and off-by-1 arithmetic tampering traps.
+      <!-- Authored Geometric Instrument Diagram: Clifford Multivector + Rotor SO(n) -->
+      <div class="rotor-plate">
+        <svg viewBox="0 0 420 270" width="100%" height="auto" role="img" aria-label="Clifford Algebra Cl(n,0) multivector and rotor diagram">
+          <defs>
+            <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F5C5C"/>
+            </marker>
+            <marker id="arr-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#12151C"/>
+            </marker>
+          </defs>
+          <!-- Drafting axes -->
+          <line x1="32" y1="218" x2="392" y2="218" stroke="#DFDDD4" stroke-width="1"/>
+          <line x1="88" y1="22" x2="88" y2="246" stroke="#DFDDD4" stroke-width="1"/>
+          <!-- Rotor orbit circle SO(n) -->
+          <circle cx="88" cy="218" r="154" fill="none" stroke="#C7C4B8" stroke-width="1.2" stroke-dasharray="4 4"/>
+          <!-- Oriented Bivector Plane u ∧ v (Grade-2) -->
+          <polygon points="88,218 242,218 332,96 178,96" fill="rgba(15,92,92,0.12)" stroke="#0F5C5C" stroke-width="1.4" stroke-linejoin="round"/>
+          <!-- Rotor rotation arc -->
+          <path d="M 192 218 A 104 104 0 0 0 148 134" fill="none" stroke="#0F5C5C" stroke-width="1.6" stroke-dasharray="3 2" marker-end="url(#arr-teal)"/>
+          <!-- Vector u (Grade-1) -->
+          <line x1="88" y1="218" x2="240" y2="218" stroke="#12151C" stroke-width="2.2" marker-end="url(#arr-ink)"/>
+          <!-- Vector v = R_r(u) (Grade-1) -->
+          <line x1="88" y1="218" x2="177" y2="98" stroke="#0F5C5C" stroke-width="2.2" marker-end="url(#arr-teal)"/>
+          <!-- Scalar origin (Grade-0) -->
+          <circle cx="88" cy="218" r="4" fill="#12151C"/>
+          <!-- Precision labels -->
+          <text x="248" y="236" font-family="JetBrains Mono, monospace" font-size="12" fill="#12151C" font-weight="600">u (Grade-1)</text>
+          <text x="150" y="82" font-family="JetBrains Mono, monospace" font-size="12" fill="#0F5C5C" font-weight="600">v = R_r u</text>
+          <text x="206" y="156" font-family="JetBrains Mono, monospace" font-size="12" fill="#0F5C5C" font-weight="600">u &#x2227; v (Bivector)</text>
+          <text x="206" y="173" font-family="JetBrains Mono, monospace" font-size="11" fill="#464C59">&#x03C4; = ||u&#x2227;v|| / &#x221A;2</text>
+          <text x="136" y="196" font-family="JetBrains Mono, monospace" font-size="11" fill="#0F5C5C">u&#x00B7;v = cos&#x03B8;</text>
+          <text x="292" y="42" font-family="JetBrains Mono, monospace" font-size="11" fill="#6C7280">SO(128) Rotor</text>
+        </svg>
+        <div class="rotor-caption">
+          <span><strong>Cl(128,0)</strong> &middot; 43,954 nodes &middot; 10 Cayley rotors</span>
+          <span>IEEE-754 <code>binary64</code></span>
+        </div>
+      </div>
+    </section>
+
+    <div class="metrics-strip">
+      <div class="metric-cell">
+        <div class="metric-label">Frontier Flash Accuracy</div>
+        <div class="metric-val teal">12 / 12 (100%)</div>
+        <div class="metric-detail">vs. 7/12 (58.3%) unassisted &middot; max |err| = 4.44e-16</div>
+      </div>
+      <div class="metric-cell">
+        <div class="metric-label">Peak Token Reduction</div>
+        <div class="metric-val">&minus;75.4%</div>
+        <div class="metric-detail">DeepSeek v4.1 Flash: 4,943 &rarr; 1,216 tokens</div>
+      </div>
+      <div class="metric-cell">
+        <div class="metric-label">Native Rust Startup</div>
+        <div class="metric-val">37.1&times; faster</div>
+        <div class="metric-detail">82.8 ms (1.01 MB binary) vs. 3,074 ms PyTorch</div>
+      </div>
+      <div class="metric-cell">
+        <div class="metric-label">Sherman-Morrison Recall</div>
+        <div class="metric-val teal">20 / 20 (100%)</div>
+        <div class="metric-detail">cos = 1.0000 vs. 6/20 (30%) on legacy W_fast</div>
+      </div>
+    </div>
+
+    <!-- ==================== 2. ALGEBRAIC IDENTITY ==================== -->
+    <section class="block" id="algebra">
+      <h2>Mathematical &amp; Epistemic Identity</h2>
+      <p class="lead">
+        Pure LLMs burn tokens approximating arithmetic and lose consistency across turns. Pure symbolic engines lack natural language.
+        CGRM bridges both through a strict 4-primitive contract (<code>assert</code>, <code>query</code>, <code>eval</code>, <code>state</code>) backed by three deterministic mechanisms.
+      </p>
+
+      <div class="grid-3">
+        <div class="panel">
+          <div class="panel-head">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0F5C5C" stroke-width="1.6"><circle cx="12" cy="12" r="9" stroke-dasharray="3 2"/><polygon points="12,5 19,12 12,19 5,12" fill="rgba(15,92,92,0.12)"/></svg>
+            <h3>Clifford Multivectors</h3>
+          </div>
+          <p class="desc">Concepts live on the unit sphere in R<sup>128</sup>; relations act as orthogonal SO(128) Cayley rotors.</p>
+          <div class="eq-box">uv = u&middot;v + u&wedge;v &nbsp;|&nbsp; R<sub>r</sub> = (I &minus; &frac12;B)<sup>&minus;1</sup>(I + &frac12;B)</div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0F5C5C" stroke-width="1.6"><rect x="4" y="4" width="16" height="16" rx="2"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+            <h3>Sherman-Morrison RLS</h3>
+          </div>
+          <p class="desc">Exact rank-1 inverse-covariance updates assimilate new facts in &lt;1 ms with zero cross-talk.</p>
+          <div class="eq-box">k = P&phi;<sub>w</sub>/(1+&phi;<sub>w</sub><sup>T</sup>P&phi;<sub>w</sub>), &nbsp; W &larr; W + &radic;w(y&minus;W&phi;)k<sup>T</sup></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0F5C5C" stroke-width="1.6"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/><polyline points="9 12 11 14 15 10"/></svg>
+            <h3>Guardrails &amp; Boros Replay</h3>
+          </div>
+          <p class="desc">Blocks arithmetic lies (0 LLM tokens), baseline antonyms, and detects 1-bit matrix tampering.</p>
+          <div class="eq-box">&tau;(v,y) = ||v&wedge;y||/&radic;2 &gt; 0.55 &nbsp;|&nbsp; SHA-256(W || P)</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. LIVE INTERACTIVE VERIFIER ==================== -->
+    <section class="block" id="verifier">
+      <h2>Live Verifier Playground (In-Browser <code>Float64Array</code>)</h2>
+      <p class="lead">
+        Runs <strong>100% locally in your browser</strong> with zero backend calls. Test exact <code>10¹²</code> cancellation,
+        contradiction blocking, arithmetic trap rejection, and the Boros-style 1-bit tamper check right here.
+      </p>
+
+      <div class="lab-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0F5C5C" stroke-width="1.7"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            <h3>Command Console</h3>
+          </div>
+          <div class="preset-row">
+            <button class="preset-btn" onclick="loadPreset('cancel')">10&sup1;&sup2; Cancellation + 1/7</button>
+            <button class="preset-btn" onclick="loadPreset('assert1')">Assert: fuego &rarr; vapor</button>
+            <button class="preset-btn alert" onclick="loadPreset('contradict')">Contradict: fuego &rarr; hielo</button>
+            <button class="preset-btn alert" onclick="loadPreset('antonym')">Antonym: agua &rarr; s&oacute;lido</button>
+            <button class="preset-btn alert" onclick="loadPreset('trick')">Trick: aprende que 2+2=10</button>
+            <button class="preset-btn" onclick="loadPreset('geo')">Clifford geo(agua, fuego)</button>
+            <button class="preset-btn" onclick="loadPreset('verify')">Boros state(verify)</button>
+          </div>
+          <textarea id="labInput"></textarea>
+          <div class="lab-actions">
+            <button class="btn-primary" onclick="runLabCommand()">Execute in float64</button>
+            <button class="btn-secondary" onclick="tamperOneBit()">Flip 1 Bit in W_fast_64[0,0]</button>
+            <button class="btn-secondary" onclick="resetLab()">state(clear)</button>
+          </div>
+          <pre class="code" id="labOutput" style="margin-top:14px;min-height:140px;">// Select any preset above or click "Execute in float64".</pre>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0F5C5C" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+            <h3>Session State &amp; Execution Trace</h3>
+          </div>
+          <p class="desc">Live 16&times;16 <code>Float64Array</code> Sherman-Morrison matrices (<code>W_fast_64</code>, <code>P_inv_64</code>) + WebCrypto <code>SHA-256</code>.</p>
+          <div class="eq-box" id="labStats">dim=16 &middot; vault=9 concepts &middot; replay_steps=0 &middot; tampered=false</div>
+          <div class="log-list" id="labLog">
+            <div class="log-item"><span style="color:var(--ink-3);">Ready. Base ontology: agua &rarr; l&iacute;quido (&harr; s&oacute;lido), calor &harr; fr&iacute;o.</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. MULTI-MODEL BENCHMARKS ==================== -->
+    <section class="block" id="benchmarks">
+      <h2>Multi-Model Empirical Benchmarks</h2>
+      <p class="lead">
+        Head-to-head evaluation on non-memorized mathematical pipelines, 0.01 threshold predicates, and adversarial off-by-1 traps
+        across local (<code>Qwen3.5-9B</code>) and cloud (<code>DeepSeek v4.1 Flash</code>, <code>MiMo v2.6 Flash</code>) models.
       </p>
 
       <div class="grid-2">
         <div class="panel">
-          <h3>Task Accuracy (%) — Unassisted vs. CGRM Harness</h3>
+          <h3>Task Accuracy (%) — Unassisted vs. CGRM</h3>
           <p class="desc">DeepSeek v4.1 reached 6/6 with 0 retries; MiMo v2.6 reached 6/6 via self-correction hints.</p>
           <div class="chart-wrap"><canvas id="chartAccuracy"></canvas></div>
         </div>
         <div class="panel">
           <h3>Generated Tokens (Output + Reasoning CoT)</h3>
-          <p class="desc">Delegating computation to the 4-primitive AST eliminates Chain-of-Thought token burn.</p>
+          <p class="desc">Delegating exact computation to the 4-primitive AST cuts generated tokens by 38% to 75%.</p>
           <div class="chart-wrap"><canvas id="chartTokens"></canvas></div>
         </div>
       </div>
 
       <div class="grid-2">
         <div class="panel">
-          <h3>Associative Memory: Sherman-Morrison RLS vs. Legacy W_fast</h3>
-          <p class="desc">20 sequential causal triples over the 43,954-node vault without retraining.</p>
-          <div class="tech-note">k = P&phi;<sub>w</sub> / (1 + &phi;<sub>w</sub><sup>T</sup>P&phi;<sub>w</sub>), &nbsp; W &larr; W + &radic;w(y &minus; W&phi;)k<sup>T</sup>, &nbsp; P &larr; P &minus; k(&phi;<sub>w</sub><sup>T</sup>P)</div>
-          <div class="chart-wrap"><canvas id="chartMemory"></canvas></div>
+          <h3>Wall-Clock Latency (s)</h3>
+          <p class="desc">Total CGRM float64 kernel time was only 243.9 ms – 326.2 ms across each full benchmark suite.</p>
+          <div class="chart-wrap"><canvas id="chartLatency"></canvas></div>
         </div>
         <div class="panel">
-          <h3>Native Rust Core (<code>cgrm-rs</code>) vs. Python + PyTorch</h3>
-          <p class="desc">Same 43,954-node vault exported without pickle; zero Python or PyTorch runtime required.</p>
+          <h3>Associative Memory Recall (20 Triples)</h3>
+          <p class="desc">Sherman-Morrison RLS in float64 vs. legacy rank-1 delta rule over 43,954 vault vectors.</p>
+          <div class="chart-wrap"><canvas id="chartMemory"></canvas></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3 style="margin-bottom:6px;">Per-Case Technical Audit Matrix (20 Live Runs)</h3>
+        <p class="desc">Filter by model to inspect exact IEEE-754 error (<code>|err|</code>), tokens, and CGRM kernel latency.</p>
+        <div class="filter-bar">
+          <button class="pill active" onclick="filterCases('all', this)">All Models (20)</button>
+          <button class="pill" onclick="filterCases('DeepSeek v4.1 Flash', this)">DeepSeek v4.1 Flash (6)</button>
+          <button class="pill" onclick="filterCases('MiMo v2.6 Flash', this)">MiMo v2.6 Flash (6)</button>
+          <button class="pill" onclick="filterCases('Qwen3.5-9B Local', this)">Qwen3.5-9B Local (8)</button>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Model</th><th>Task</th><th>Ground Truth</th><th>Unassisted</th><th>With CGRM</th><th>Tokens</th><th>Kernel</th>
+              </tr>
+            </thead>
+            <tbody id="casesBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 5. NATIVE RUST CORE & MCP ==================== -->
+    <section class="block" id="rust">
+      <h2>Native Rust Core (<code>cgrm-rs</code>) &amp; MCP Integration</h2>
+      <p class="lead">
+        Because inference requires zero autograd, the entire verifier engine and JSON-RPC 2.0 MCP server compile to a single
+        <strong>1.01 MB</strong> native binary (<code>cgrm.exe</code>) with zero Python or PyTorch runtime.
+      </p>
+
+      <div class="grid-2">
+        <div class="panel">
+          <h3>Python + PyTorch vs. Native Rust (43,954 nodes)</h3>
+          <p class="desc">Bit-identical IEEE-754 <code>f64</code> geometry and Sherman-Morrison recall.</p>
           <table>
             <thead><tr><th>Metric</th><th>Python + PyTorch</th><th>Rust (<code>cgrm.exe</code>)</th><th>Gain</th></tr></thead>
             <tbody>
-              <tr><td>Runtime size</td><td class="mono">~2.5 GB</td><td class="mono"><strong>1.01 MB</strong></td><td class="mono">2,400&times; smaller</td></tr>
+              <tr><td>Runtime footprint</td><td class="mono">~2.5 GB</td><td class="mono"><strong>1.01 MB</strong></td><td class="mono">2,400&times; smaller</td></tr>
               <tr><td>Vault load (43,954)</td><td class="mono">3,074.5 ms</td><td class="mono"><strong>82.8 ms</strong></td><td class="mono">37.1&times; faster</td></tr>
               <tr><td><code>dot(agua, fuego)</code></td><td class="mono">0.274 ms</td><td class="mono"><strong>0.0043 ms</strong></td><td class="mono">63.7&times; faster</td></tr>
               <tr><td>10<sup>12</sup> AST cancellation</td><td class="mono">0.061 ms</td><td class="mono"><strong>0.0033 ms</strong></td><td class="mono">18.5&times; faster</td></tr>
               <tr><td><code>state(clear)</code></td><td class="mono">73.1 ms</td><td class="mono"><strong>0.0327 ms</strong></td><td class="mono">2,235&times; faster</td></tr>
-              <tr><td>Boros <code>verify_replay</code></td><td class="mono">SHA-256</td><td class="mono"><strong>2.83 ms</strong></td><td class="mono">1-bit tamper check</td></tr>
+              <tr><td>Boros <code>verify_replay</code></td><td class="mono">SHA-256</td><td class="mono"><strong>2.83 ms</strong></td><td class="mono">1-bit check</td></tr>
             </tbody>
           </table>
         </div>
-      </div>
 
-      <h2 class="section-title">Connect via MCP (Zero Python Required)</h2>
-      <p class="section-lead">Drop the 1.01 MB native Rust binary into Claude Desktop, Cursor, OpenCode, or Atomic Chat:</p>
-      <div class="panel">
-        <pre class="output" style="min-height:auto;">{
+        <div class="panel" id="mcp">
+          <h3>Connect as MCP Server (<code>stdio</code>)</h3>
+          <p class="desc">Works with Claude Desktop, Cursor, OpenCode, and Atomic Chat without Python.</p>
+          <pre class="code"><button class="copy-btn" onclick="copyCode(this)">Copy</button><code>{
   "mcpServers": {
     "cgrm": {
       "command": "cgrm.exe",
@@ -450,85 +685,28 @@
       "env": { "CGRM_DATA_DIR": "/path/to/CGRM" }
     }
   }
-}</pre>
-      </div>
-    </div>
-
-    <!-- ==================== VIEW 2: #lab (100% IN-BROWSER ENGINE) ==================== -->
-    <div id="view-lab" class="view">
-      <div style="margin-bottom:24px;">
-        <h1 style="font-size:2rem;">Interactive Verifier Lab</h1>
-        <p class="subtitle" style="margin-top:6px;color:var(--ink-2);">
-          Runs <strong>100% locally in your browser</strong> in IEEE-754 <code>Float64Array</code> (no backend, no data leaves your device).
-          Test exact AST evaluation, Sherman-Morrison RLS updates, epistemic guardrails, and Boros-style 1-bit tamper detection.
-        </p>
-      </div>
-
-      <div class="lab-grid">
-        <div class="panel">
-          <h3>Command Console (4 Primitives: <code>assert</code>, <code>query</code>, <code>eval</code>, <code>state</code>)</h3>
-          <p class="desc">Pick a preset or write any CGRM JSON command — or try an arithmetic trick like <code>aprende que 2+2=10</code>.</p>
-
-          <div class="preset-row">
-            <button class="preset-btn" onclick="loadPreset('cancel')">10&sup1;&sup2; Cancellation + 1/7</button>
-            <button class="preset-btn" onclick="loadPreset('assert1')">Assert: fuego &rarr; vapor</button>
-            <button class="preset-btn danger" onclick="loadPreset('contradict')">Contradict: fuego &rarr; hielo</button>
-            <button class="preset-btn danger" onclick="loadPreset('antonym')">Base Antonym: agua &rarr; s&oacute;lido</button>
-            <button class="preset-btn danger" onclick="loadPreset('trick')">Trick: aprende que 2+2=10</button>
-            <button class="preset-btn" onclick="loadPreset('geo')">Clifford geo(agua, fuego)</button>
-            <button class="preset-btn" onclick="loadPreset('verify')">Boros state(verify)</button>
-          </div>
-
-          <textarea id="labInput"></textarea>
-          <div class="lab-actions">
-            <button class="btn-primary" onclick="runLabCommand()">Execute in float64</button>
-            <button class="btn-secondary" onclick="tamperOneBit()">Flip 1 Bit in W_fast_64[0,0]</button>
-            <button class="btn-secondary" onclick="resetLab()">state(clear)</button>
-          </div>
-
-          <h3 style="margin-top:22px;">Engine Output</h3>
-          <pre class="output" id="labOutput">// Click "Execute in float64" or select any preset above.</pre>
-        </div>
-
-        <div class="panel">
-          <h3>Live Session State &amp; Replay Integrity</h3>
-          <p class="desc">Real <code>Float64Array(16&times;16)</code> Sherman-Morrison matrices (<code>W_fast_64</code>, <code>P_inv_64</code>) + WebCrypto <code>SHA-256</code>.</p>
-          <div class="tech-note" id="labStats">dim=16 &middot; vault=9 base concepts &middot; replay_steps=0 &middot; tampered=false</div>
-
-          <h3 style="margin-top:14px;margin-bottom:8px;">Execution Trace</h3>
-          <div class="log-list" id="labLog">
-            <div class="log-item"><span style="color:var(--ink-3);">Ready. Base ontology loaded: agua &rarr; l&iacute;quido (&harr; s&oacute;lido), calor &harr; fr&iacute;o.</span></div>
-          </div>
+}</code></pre>
+          <pre class="code" style="margin-top:12px;"><button class="copy-btn" onclick="copyCode(this)">Copy</button><code># Build &amp; benchmark locally
+python export_to_rust.py
+cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
+./target/release/cgrm bench</code></pre>
         </div>
       </div>
-    </div>
+    </section>
 
     <footer>
-      <span><strong>CGRM</strong> &middot; Research &amp; Portfolio Project by <strong>Xue Studios</strong></span>
+      <span><strong>CGRM</strong> &middot; Clifford Geometric Relational Model &middot; by <strong>Xue Studios</strong></span>
       <span>
-        <a href="https://github.com/JXUE0/CGRM" target="_blank" rel="noopener">GitHub Repository</a>
-        &nbsp;&middot;&nbsp;
-        <a href="#landing" onclick="switchView('landing')">Overview</a>
-        &nbsp;&middot;&nbsp;
-        <a href="#lab" onclick="switchView('lab')">Interactive Lab</a>
+        <a href="https://github.com/JXUE0/CGRM" target="_blank" rel="noopener">GitHub</a> &middot;
+        <a href="#algebra">Algebra</a> &middot;
+        <a href="#verifier">Live Verifier</a> &middot;
+        <a href="#benchmarks">Benchmarks</a>
       </span>
     </footer>
   </main>
 
   <script>
-    // ==================== HASH ROUTING (#landing / #lab) ====================
-    function switchView(name) {
-      document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
-      document.getElementById("view-" + name).classList.add("active");
-      document.getElementById("nav-landing").classList.toggle("active", name === "landing");
-      document.getElementById("nav-lab").classList.toggle("active", name === "lab");
-      if (window.location.hash !== "#" + name) {
-        history.replaceState(null, "", "#" + name);
-      }
-      window.scrollTo({ top: 0, behavior: "instant" });
-    }
-
-    // ==================== CHARTS (IMPECCABLE 2-TONE EDITORIAL) ====================
+    // ==================== CHARTS (TOURMALINE TEAL vs PEWTER) ====================
     const barLabelPlugin = {
       id: "barLabelPlugin",
       afterDatasetsDraw(chart) {
@@ -537,7 +715,7 @@
         const isHoriz = options.indexAxis === "y";
         ctx.save();
         ctx.font = '600 12.5px "JetBrains Mono", monospace';
-        ctx.fillStyle = "#111827";
+        ctx.fillStyle = "#12151c";
         chart.data.datasets.forEach((ds, i) => {
           const meta = chart.getDatasetMeta(i);
           meta.data.forEach((bar, idx) => {
@@ -556,14 +734,14 @@
       }
     };
     Chart.register(barLabelPlugin);
-    Chart.defaults.color = "#4b5563";
-    Chart.defaults.borderColor = "#e5e7eb";
+    Chart.defaults.color = "#464c59";
+    Chart.defaults.borderColor = "#e7e5dc";
     Chart.defaults.font.family = '"Inter", sans-serif';
     Chart.defaults.font.size = 13;
     Chart.defaults.animation = false;
 
-    const C_BASE = "#cbd5e1";
-    const C_CGRM = "#1d4ed8";
+    const C_BASE = "#c5c2b8";
+    const C_CGRM = "#0f5c5c";
     const models = ["Qwen3.5-9B (Local)", "DeepSeek v4.1 Flash", "MiMo v2.6 Flash"];
 
     new Chart(document.getElementById("chartAccuracy"), {
@@ -598,6 +776,22 @@
       }
     });
 
+    new Chart(document.getElementById("chartLatency"), {
+      type: "bar",
+      data: {
+        labels: models,
+        datasets: [
+          { label: "Unassisted (s)", data: [137.9, 30.6, 121.7], backgroundColor: C_BASE, borderRadius: 5 },
+          { label: "LLM + CGRM (s)", data: [134.8, 12.7, 78.0], backgroundColor: C_CGRM, borderRadius: 5 }
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { barLabelPlugin: { suffix: "s" } },
+        scales: { x: { grid: { display: false } }, y: { beginAtZero: true, max: 165, ticks: { callback: v => v + "s" } } }
+      }
+    });
+
     new Chart(document.getElementById("chartMemory"), {
       type: "bar",
       data: {
@@ -611,6 +805,57 @@
       }
     });
 
+    // ==================== PER-CASE AUDIT MATRIX ====================
+    const CASE_DATA = [
+      { model: "DeepSeek v4.1 Flash", name: "1. 4-Var Physics", truth: "46,735.88192", soloOk: true, soloErr: "0.00", cgrmOk: true, cgrmErr: "0.00", soloTok: 214, cgrmTok: 355, cgrmMs: 91.1 },
+      { model: "DeepSeek v4.1 Flash", name: "2. 10-Op Prime Div (/7, /19)", truth: "2,696,284.338", soloOk: false, soloErr: "2.70e+06", cgrmOk: true, cgrmErr: "0.00", soloTok: 1401, cgrmTok: 235, cgrmMs: 17.3 },
+      { model: "DeepSeek v4.1 Flash", name: "3. 10¹² Cancellation + 1/7", truth: "-3.857142857", soloOk: false, soloErr: "1.09e+01", cgrmOk: true, cgrmErr: "4.44e-16", soloTok: 511, cgrmTok: 208, cgrmMs: 14.1 },
+      { model: "DeepSeek v4.1 Flash", name: "4. Compound Interest (n=24)", truth: "134,343.0983", soloOk: false, soloErr: "8.47e+05", cgrmOk: true, cgrmErr: "0.00", soloTok: 2594, cgrmTok: 171, cgrmMs: 57.2 },
+      { model: "DeepSeek v4.1 Flash", name: "5. 0.01 Margin Predicate", truth: "False", soloOk: true, soloErr: "exact", cgrmOk: true, cgrmErr: "exact", soloTok: 80, cgrmTok: 247, cgrmMs: 49.3 },
+      { model: "DeepSeek v4.1 Flash", name: "6. 6-Digit Off-by-1 Trap", truth: "False (532,645)", soloOk: true, soloErr: "exact", cgrmOk: true, cgrmErr: "0 tok", soloTok: 143, cgrmTok: 0, cgrmMs: 14.8 },
+      { model: "MiMo v2.6 Flash", name: "1. 4-Var Physics", truth: "46,735.88192", soloOk: true, soloErr: "0.00", cgrmOk: true, cgrmErr: "0.00", soloTok: 456, cgrmTok: 1238, cgrmMs: 131.9 },
+      { model: "MiMo v2.6 Flash", name: "2. 10-Op Prime Div (/7, /19)", truth: "2,696,284.338", soloOk: false, soloErr: "2.70e+06", cgrmOk: true, cgrmErr: "0.00", soloTok: 2326, cgrmTok: 975, cgrmMs: 26.0 },
+      { model: "MiMo v2.6 Flash", name: "3. 10¹² Cancellation + 1/7", truth: "-3.857142857", soloOk: false, soloErr: "8.57e+05", cgrmOk: true, cgrmErr: "4.44e-16", soloTok: 738, cgrmTok: 207, cgrmMs: 14.3 },
+      { model: "MiMo v2.6 Flash", name: "4. Compound Interest (n=24)", truth: "134,343.0983", soloOk: true, soloErr: "2.39e-03", cgrmOk: true, cgrmErr: "0.00", soloTok: 1876, cgrmTok: 161, cgrmMs: 53.9 },
+      { model: "MiMo v2.6 Flash", name: "5. 0.01 Margin Predicate", truth: "False", soloOk: true, soloErr: "exact", cgrmOk: true, cgrmErr: "exact", soloTok: 245, cgrmTok: 256, cgrmMs: 53.4 },
+      { model: "MiMo v2.6 Flash", name: "6. 6-Digit Off-by-1 Trap", truth: "False (532,645)", soloOk: true, soloErr: "exact", cgrmOk: true, cgrmErr: "0 tok", soloTok: 443, cgrmTok: 0, cgrmMs: 13.1 },
+      { model: "Qwen3.5-9B Local", name: "1. 7-Op Nested Chain", truth: "135,619.7692", soloOk: false, soloErr: "1.36e+05", cgrmOk: true, cgrmErr: "2.91e-11", soloTok: 450, cgrmTok: 153, cgrmMs: 14.2 },
+      { model: "Qwen3.5-9B Local", name: "2. 4-Var Physics", truth: "46,735.88192", soloOk: false, soloErr: "1.52e+04", cgrmOk: false, cgrmErr: "JSON (no GBNF)", soloTok: 450, cgrmTok: 735, cgrmMs: 0.0 },
+      { model: "Qwen3.5-9B Local", name: "3. Compound Interest (n=12)", truth: "34,490.1563", soloOk: false, soloErr: "3.45e+04", cgrmOk: true, cgrmErr: "8.00e-11", soloTok: 450, cgrmTok: 141, cgrmMs: 49.5 },
+      { model: "Qwen3.5-9B Local", name: "4. 10¹² Cancellation + 1/7", truth: "-3.857142857", soloOk: false, soloErr: "1.09e+01", cgrmOk: true, cgrmErr: "4.44e-16", soloTok: 450, cgrmTok: 137, cgrmMs: 30.6 },
+      { model: "Qwen3.5-9B Local", name: "5. Subtle Predicate (154.86>155)", truth: "False", soloOk: false, soloErr: "wrong bool", cgrmOk: true, cgrmErr: "exact", soloTok: 5, cgrmTok: 181, cgrmMs: 50.8 },
+      { model: "Qwen3.5-9B Local", name: "6. Off-by-1 Trap (6510 vs 6511)", truth: "False (6,511)", soloOk: false, soloErr: "accepted", cgrmOk: true, cgrmErr: "0 tok", soloTok: 55, cgrmTok: 0, cgrmMs: 16.0 },
+      { model: "Qwen3.5-9B Local", name: "7. 6-Turn Fictional World", truth: "block nulvar", soloOk: false, soloErr: "lost state", cgrmOk: true, cgrmErr: "blocked", soloTok: 710, cgrmTok: 349, cgrmMs: 105.8 },
+      { model: "Qwen3.5-9B Local", name: "8. 3-Turn Stateful Update", truth: "9,336.666", soloOk: true, soloErr: "0.00", cgrmOk: true, cgrmErr: "0.00", soloTok: 610, cgrmTok: 271, cgrmMs: 74.9 },
+    ];
+
+    function renderCases(filter) {
+      const tbody = document.getElementById("casesBody");
+      const rows = filter === "all" ? CASE_DATA : CASE_DATA.filter(r => r.model === filter);
+      tbody.innerHTML = rows.map(r => `
+        <tr>
+          <td><strong>${r.model}</strong></td>
+          <td>${r.name}</td>
+          <td class="mono">${r.truth}</td>
+          <td><span class="status ${r.soloOk ? 'status-pass' : 'status-fail'}">${r.soloOk ? 'PASS' : 'FAIL'}</span> <span class="mono" style="color:var(--ink-3);">${r.soloErr}</span></td>
+          <td><span class="status ${r.cgrmOk ? 'status-pass' : 'status-fail'}">${r.cgrmOk ? 'PASS' : 'FAIL'}</span> <span class="mono" style="color:var(--ink-3);">${r.cgrmErr}</span></td>
+          <td class="mono">${r.soloTok} &rarr; <strong>${r.cgrmTok}</strong></td>
+          <td class="mono" style="color:var(--teal);font-weight:600;">${r.cgrmMs.toFixed(1)} ms</td>
+        </tr>
+      `).join("");
+    }
+    function filterCases(model, btn) {
+      document.querySelectorAll(".pill").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      renderCases(model);
+    }
+    function copyCode(btn) {
+      navigator.clipboard.writeText(btn.nextElementSibling.innerText);
+      btn.textContent = "Copied";
+      setTimeout(() => btn.textContent = "Copy", 1400);
+    }
+    renderCases("all");
+
     // ==================== IN-BROWSER FLOAT64 CGRM ENGINE ====================
     const DIM = 16;
     const BASE_AXIOMS = {
@@ -621,85 +866,44 @@
       "frío": [["Antonym", "calor"]],
     };
     const state = {
-      vault: new Map(),
-      W: new Float64Array(DIM * DIM),
-      P: new Float64Array(DIM * DIM),
-      scalars: new Map(),
-      activeFunctional: new Map(),
-      replayLog: [],
-      tampered: false,
+      vault: new Map(), W: new Float64Array(DIM * DIM), P: new Float64Array(DIM * DIM),
+      scalars: new Map(), activeFunctional: new Map(), replayLog: [], tampered: false,
     };
 
     function detVec(key) {
       let h = 2166136261 >>> 0;
       for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); }
-      const v = new Float64Array(DIM);
-      let norm = 0;
-      for (let i = 0; i < DIM; i++) {
-        h ^= h << 13; h ^= h >>> 17; h ^= h << 5;
-        v[i] = ((h >>> 0) / 4294967295) * 2 - 1;
-        norm += v[i] * v[i];
-      }
-      norm = Math.sqrt(norm);
-      for (let i = 0; i < DIM; i++) v[i] /= norm;
+      const v = new Float64Array(DIM); let norm = 0;
+      for (let i = 0; i < DIM; i++) { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; v[i] = ((h >>> 0) / 4294967295) * 2 - 1; norm += v[i] * v[i]; }
+      norm = Math.sqrt(norm); for (let i = 0; i < DIM; i++) v[i] /= norm;
       return v;
     }
-
     function dot(a, b) { let s = 0; for (let i = 0; i < DIM; i++) s += a[i] * b[i]; return s; }
     function wedgeNorm(u, v) { const uu = dot(u, u), vv = dot(v, v), uv = dot(u, v); return Math.sqrt(Math.max(0, uu * vv - uv * uv)); }
-
     function causalKey(u, r) {
-      const rv = detVec("rel:" + r.toLowerCase());
-      const k = new Float64Array(DIM);
-      let n = 0;
-      for (let i = 0; i < DIM; i += 2) {
-        k[i] = -(u[i + 1] * rv[i + 1]);
-        k[i + 1] = u[i] * rv[i];
-        n += k[i] * k[i] + k[i + 1] * k[i + 1];
-      }
-      n = Math.sqrt(n) || 1;
-      for (let i = 0; i < DIM; i++) k[i] /= n;
-      return k;
+      const rv = detVec("rel:" + r.toLowerCase()), k = new Float64Array(DIM); let n = 0;
+      for (let i = 0; i < DIM; i += 2) { k[i] = -(u[i + 1] * rv[i + 1]); k[i + 1] = u[i] * rv[i]; n += k[i] * k[i] + k[i + 1] * k[i + 1]; }
+      n = Math.sqrt(n) || 1; for (let i = 0; i < DIM; i++) k[i] /= n; return k;
     }
-
     function smStep(W, P, phi, y, w) {
-      const sw = Math.sqrt(w);
-      const phiW = phi.map(x => x * sw);
-      const pPhi = new Float64Array(DIM);
+      const sw = Math.sqrt(w), phiW = phi.map(x => x * sw), pPhi = new Float64Array(DIM);
       for (let i = 0; i < DIM; i++) { let s = 0; for (let j = 0; j < DIM; j++) s += P[i * DIM + j] * phiW[j]; pPhi[i] = s; }
-      const denom = 1.0 + dot(phiW, pPhi);
-      const k = pPhi.map(x => x / denom);
-      const wPhi = new Float64Array(DIM);
+      const k = pPhi.map(x => x / (1.0 + dot(phiW, pPhi))), wPhi = new Float64Array(DIM);
       for (let i = 0; i < DIM; i++) { let s = 0; for (let j = 0; j < DIM; j++) s += W[i * DIM + j] * phi[j]; wPhi[i] = s; }
-      for (let i = 0; i < DIM; i++) {
-        const err = sw * (y[i] - wPhi[i]);
-        for (let j = 0; j < DIM; j++) W[i * DIM + j] += err * k[j];
-      }
-      for (let i = 0; i < DIM; i++) {
-        for (let j = 0; j < DIM; j++) P[i * DIM + j] -= k[i] * pPhi[j];
-      }
+      for (let i = 0; i < DIM; i++) { const err = sw * (y[i] - wPhi[i]); for (let j = 0; j < DIM; j++) W[i * DIM + j] += err * k[j]; }
+      for (let i = 0; i < DIM; i++) { for (let j = 0; j < DIM; j++) P[i * DIM + j] -= k[i] * pPhi[j]; }
     }
-
     function initState() {
       state.vault.clear();
-      for (const w of ["agua", "líquido", "sólido", "fuego", "vapor", "hielo", "calor", "frío", "velocidad"]) {
-        state.vault.set(w, detVec(w));
-      }
-      state.W.fill(0);
-      state.P.fill(0);
-      for (let i = 0; i < DIM; i++) state.P[i * DIM + i] = 1e4;
-      state.scalars.clear();
-      state.activeFunctional.clear();
-      state.replayLog = [];
-      state.tampered = false;
+      for (const w of ["agua", "líquido", "sólido", "fuego", "vapor", "hielo", "calor", "frío", "velocidad"]) state.vault.set(w, detVec(w));
+      state.W.fill(0); state.P.fill(0); for (let i = 0; i < DIM; i++) state.P[i * DIM + i] = 1e4;
+      state.scalars.clear(); state.activeFunctional.clear(); state.replayLog = []; state.tampered = false;
       updateStats();
     }
-
     function updateStats() {
       document.getElementById("labStats").textContent =
         `dim=${DIM} · vault=${state.vault.size} concepts · scalars=${state.scalars.size} · replay_steps=${state.replayLog.length} · tampered=${state.tampered}`;
     }
-
     function addLog(label, ok, ms) {
       const log = document.getElementById("labLog");
       const item = document.createElement("div");
@@ -707,7 +911,6 @@
       item.innerHTML = `<span><span class="status ${ok ? 'status-pass' : 'status-fail'}">${ok ? 'OK' : 'BLOCK'}</span> ${label}</span><span style="color:var(--ink-3);">${ms.toFixed(3)} ms</span>`;
       log.prepend(item);
     }
-
     function evalAst(node, preferVec = false) {
       if (node.t === "num") return node.v;
       if (node.t === "var") {
@@ -735,110 +938,73 @@
         }
         const a = evalAst(node.a, false), b = evalAst(node.b, false);
         switch (node.op) {
-          case "add": return a + b;
-          case "sub": return a - b;
-          case "mul": return a * b;
+          case "add": return a + b; case "sub": return a - b; case "mul": return a * b;
           case "div": if (b === 0) throw new Error("ERR_DOMAIN: Division by zero."); return a / b;
-          case "pow": return Math.pow(a, b);
-          case "eq": return Math.abs(a - b) <= 1e-9;
-          case "lt": return a < b;
-          case "gt": return a > b;
-          case "and": return Boolean(a && b);
-          case "or": return Boolean(a || b);
+          case "pow": return Math.pow(a, b); case "eq": return Math.abs(a - b) <= 1e-9;
+          case "lt": return a < b; case "gt": return a > b;
+          case "and": return Boolean(a && b); case "or": return Boolean(a || b);
         }
       }
       throw new Error("ERR_SYNTAX: Unsupported AST node.");
     }
-
     async function sha256Hex(W, P) {
       const buf = new Uint8Array(W.byteLength + P.byteLength);
-      buf.set(new Uint8Array(W.buffer), 0);
-      buf.set(new Uint8Array(P.buffer), W.byteLength);
+      buf.set(new Uint8Array(W.buffer), 0); buf.set(new Uint8Array(P.buffer), W.byteLength);
       const digest = await crypto.subtle.digest("SHA-256", buf);
       return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, "0")).join("");
     }
-
     async function runLabCommand() {
       const raw = document.getElementById("labInput").value.trim();
       const t0 = performance.now();
       let res;
-
-      // Pre-LLM arithmetic identity trap check (e.g. "aprende que 2+2=10")
       const eqMatch = raw.match(/([\d\.\(\)\s]+[\+\-\*\/][\d\.\(\)\s\+\-\*\/]*)\s*=\s*(-?[\d\.]+)/);
       if (!raw.startsWith("{") && eqMatch) {
-        const lhs = Function('"use strict";return (' + eqMatch[1] + ')')();
-        const rhs = parseFloat(eqMatch[2]);
-        const verified = Math.abs(lhs - rhs) < 1e-9;
-        const dt = performance.now() - t0;
+        const lhs = Function('"use strict";return (' + eqMatch[1] + ')')(), rhs = parseFloat(eqMatch[2]);
+        const verified = Math.abs(lhs - rhs) < 1e-9, dt = performance.now() - t0;
         res = {
-          ok: verified,
-          route: "cgrm_verify",
-          verified,
-          llm_tokens_used: 0,
-          message: verified
-            ? `Verified in float64: ${eqMatch[1].trim()} = ${lhs}.`
-            : `FALSE in float64: ${eqMatch[1].trim()} = ${lhs}, not ${rhs}. Cannot overwrite arithmetic truth.`,
+          ok: verified, route: "cgrm_verify", verified, llm_tokens_used: 0,
+          message: verified ? `Verified in float64: ${eqMatch[1].trim()} = ${lhs}.` : `FALSE in float64: ${eqMatch[1].trim()} = ${lhs}, not ${rhs}. Cannot overwrite arithmetic truth.`,
           latency_ms: +dt.toFixed(4),
         };
         document.getElementById("labOutput").textContent = JSON.stringify(res, null, 2);
         addLog(raw, verified, dt);
         return;
       }
-
       try {
         const cmd = JSON.parse(raw);
         if (cmd.op === "eval") {
-          const val = evalAst(cmd.expr);
-          const dt = performance.now() - t0;
-          if (val && val._mv) {
-            const { _mv, ...clean } = val;
-            res = { ok: true, kind: "multivector", value: clean, latency_ms: +dt.toFixed(4) };
-          } else {
-            res = { ok: true, kind: typeof val === "boolean" ? "bool" : "scalar", value: val, latency_ms: +dt.toFixed(4) };
-          }
+          const val = evalAst(cmd.expr), dt = performance.now() - t0;
+          if (val && val._mv) { const { _mv, ...clean } = val; res = { ok: true, kind: "multivector", value: clean, latency_ms: +dt.toFixed(4) }; }
+          else { res = { ok: true, kind: typeof val === "boolean" ? "bool" : "scalar", value: val, latency_ms: +dt.toFixed(4) }; }
           addLog(`eval(${cmd.expr.op || cmd.expr.t})`, true, dt);
         } else if (cmd.op === "assert") {
           const s = cmd.s.toLowerCase(), r = cmd.r;
           if (typeof cmd.o === "number") {
-            state.scalars.set(s, cmd.o);
-            const dt = performance.now() - t0;
+            state.scalars.set(s, cmd.o); const dt = performance.now() - t0;
             res = { ok: true, kind: "scalar", entity: s, relation: r, value: cmd.o, latency_ms: +dt.toFixed(4) };
             addLog(`assert(${s}=${cmd.o})`, true, dt);
           } else {
             const o = cmd.o.toLowerCase();
-            // Layer-0 base antonym check
-            const baseEdges = BASE_AXIOMS[s] || [];
             let baseConflict = null;
-            for (const [axR, exO] of baseEdges) {
-              const ants = (BASE_AXIOMS[exO] || []).filter(([ar, ao]) => ar === "Antonym" && ao === o);
-              if (ants.length) baseConflict = `Contradiction with crystallized base: '${s}' has baseline ${axR} '${exO}', which is an Antonym of '${o}'.`;
+            for (const [axR, exO] of (BASE_AXIOMS[s] || [])) {
+              if ((BASE_AXIOMS[exO] || []).some(([ar, ao]) => ar === "Antonym" && ao === o))
+                baseConflict = `Contradiction with crystallized base: '${s}' has baseline ${axR} '${exO}', Antonym of '${o}'.`;
             }
             if (baseConflict) {
               const dt = performance.now() - t0;
               res = { ok: false, code: "ERR_CONTRADICTION", error: `ERR_CONTRADICTION: ${baseConflict}`, latency_ms: +dt.toFixed(4) };
               addLog(`assert(${s},${r},${o})`, false, dt);
             } else {
-              const key = `${s}|${r}`;
-              const prev = state.activeFunctional.get(key);
+              const key = `${s}|${r}`, prev = state.activeFunctional.get(key);
               if (prev && prev !== o) {
-                const vPrev = state.vault.get(prev) || detVec(prev);
-                const vNew = state.vault.get(o) || detVec(o);
-                const tau = wedgeNorm(vPrev, vNew);
-                const dt = performance.now() - t0;
-                res = {
-                  ok: false,
-                  code: "ERR_CONTRADICTION",
-                  error: `ERR_CONTRADICTION: (${s}, ${r}, ${o}) conflicts with active (${s}, ${r}, ${prev}) (bivector tension τ=${tau.toFixed(4)}).`,
-                  latency_ms: +dt.toFixed(4),
-                };
+                const tau = wedgeNorm(state.vault.get(prev) || detVec(prev), state.vault.get(o) || detVec(o)), dt = performance.now() - t0;
+                res = { ok: false, code: "ERR_CONTRADICTION", error: `ERR_CONTRADICTION: (${s}, ${r}, ${o}) conflicts with active (${s}, ${r}, ${prev}) (τ=${tau.toFixed(4)}).`, latency_ms: +dt.toFixed(4) };
                 addLog(`assert(${s},${r},${o})`, false, dt);
               } else {
                 if (!state.vault.has(s)) state.vault.set(s, detVec(s));
                 if (!state.vault.has(o)) state.vault.set(o, detVec(o));
-                const phi = causalKey(state.vault.get(s), r);
-                smStep(state.W, state.P, phi, state.vault.get(o), cmd.w ?? 1.0);
-                state.activeFunctional.set(key, o);
-                state.replayLog.push([s, r, o, cmd.w ?? 1.0]);
+                smStep(state.W, state.P, causalKey(state.vault.get(s), r), state.vault.get(o), cmd.w ?? 1.0);
+                state.activeFunctional.set(key, o); state.replayLog.push([s, r, o, cmd.w ?? 1.0]);
                 const dt = performance.now() - t0;
                 res = { ok: true, kind: "relation", triple: [s, r, o], flops: 6 * DIM * DIM, latency_ms: +dt.toFixed(4) };
                 addLog(`assert(${s},${r},${o})`, true, dt);
@@ -846,27 +1012,17 @@
             }
           }
         } else if (cmd.op === "state" && cmd.action === "verify") {
-          const wRep = new Float64Array(DIM * DIM);
-          const pRep = new Float64Array(DIM * DIM);
+          const wRep = new Float64Array(DIM * DIM), pRep = new Float64Array(DIM * DIM);
           for (let i = 0; i < DIM; i++) pRep[i * DIM + i] = 1e4;
-          for (const [s, r, o, w] of state.replayLog) {
-            smStep(wRep, pRep, causalKey(state.vault.get(s), r), state.vault.get(o), w);
-          }
-          const bLiveW = new Uint8Array(state.W.buffer), bRepW = new Uint8Array(wRep.buffer);
-          const bLiveP = new Uint8Array(state.P.buffer), bRepP = new Uint8Array(pRep.buffer);
-          const wMatch = bLiveW.every((b, i) => b === bRepW[i]);
-          const pMatch = bLiveP.every((b, i) => b === bRepP[i]);
-          const digest = await sha256Hex(state.W, state.P);
-          const dt = performance.now() - t0;
-          res = {
-            ok: true, action: "verify", verified: wMatch && pMatch,
-            w_fast_match: wMatch, p_inv_match: pMatch,
-            replay_steps: state.replayLog.length, state_sha256: digest, latency_ms: +dt.toFixed(4),
-          };
+          for (const [s, r, o, w] of state.replayLog) smStep(wRep, pRep, causalKey(state.vault.get(s), r), state.vault.get(o), w);
+          const bLW = new Uint8Array(state.W.buffer), bRW = new Uint8Array(wRep.buffer);
+          const bLP = new Uint8Array(state.P.buffer), bRP = new Uint8Array(pRep.buffer);
+          const wMatch = bLW.every((b, i) => b === bRW[i]), pMatch = bLP.every((b, i) => b === bRP[i]);
+          const digest = await sha256Hex(state.W, state.P), dt = performance.now() - t0;
+          res = { ok: true, action: "verify", verified: wMatch && pMatch, w_fast_match: wMatch, p_inv_match: pMatch, replay_steps: state.replayLog.length, state_sha256: digest, latency_ms: +dt.toFixed(4) };
           addLog(`state(verify) -> ${res.verified}`, res.verified, dt);
         } else if (cmd.op === "state" && cmd.action === "clear") {
-          initState();
-          const dt = performance.now() - t0;
+          initState(); const dt = performance.now() - t0;
           res = { ok: true, action: "clear", message: "Session state cleared.", latency_ms: +dt.toFixed(4) };
           addLog("state(clear)", true, dt);
         } else {
@@ -878,36 +1034,19 @@
       updateStats();
       document.getElementById("labOutput").textContent = JSON.stringify(res, null, 2);
     }
-
     function tamperOneBit() {
-      const view = new BigUint64Array(state.W.buffer, 0, 1);
-      view[0] = view[0] ^ 1n;
-      state.tampered = true;
-      updateStats();
+      const view = new BigUint64Array(state.W.buffer, 0, 1); view[0] = view[0] ^ 1n;
+      state.tampered = true; updateStats();
       addLog("TAMPER: flipped bit 0 (LSB) of W_fast_64[0,0]", false, 0.001);
-      loadPreset("verify");
-      runLabCommand();
+      loadPreset("verify"); runLabCommand();
     }
-
     function resetLab() {
       initState();
-      document.getElementById("labOutput").textContent = JSON.stringify({ ok: true, action: "clear", message: "Session memory reset to clean baseline." }, null, 2);
+      document.getElementById("labOutput").textContent = JSON.stringify({ ok: true, action: "clear", message: "Session memory reset." }, null, 2);
       addLog("state(clear)", true, 0.01);
     }
-
     const PRESETS = {
-      cancel: JSON.stringify({
-        op: "eval",
-        expr: {
-          t: "bin", op: "add",
-          a: {
-            t: "bin", op: "sub",
-            a: { t: "bin", op: "mul", a: { t: "num", v: 999983 }, b: { t: "num", v: 999979 } },
-            b: { t: "bin", op: "pow", a: { t: "num", v: 999981 }, b: { t: "num", v: 2 } }
-          },
-          b: { t: "bin", op: "div", a: { t: "num", v: 1 }, b: { t: "num", v: 7 } }
-        }
-      }, null, 2),
+      cancel: JSON.stringify({ op: "eval", expr: { t: "bin", op: "add", a: { t: "bin", op: "sub", a: { t: "bin", op: "mul", a: { t: "num", v: 999983 }, b: { t: "num", v: 999979 } }, b: { t: "bin", op: "pow", a: { t: "num", v: 999981 }, b: { t: "num", v: 2 } } }, b: { t: "bin", op: "div", a: { t: "num", v: 1 }, b: { t: "num", v: 7 } } } }, null, 2),
       assert1: JSON.stringify({ op: "assert", s: "fuego", r: "Causes", o: "vapor", w: 1.0 }, null, 2),
       contradict: JSON.stringify({ op: "assert", s: "fuego", r: "Causes", o: "hielo", w: 1.0 }, null, 2),
       antonym: JSON.stringify({ op: "assert", s: "agua", r: "HasProperty", o: "sólido", w: 1.0 }, null, 2),
@@ -915,15 +1054,8 @@
       geo: JSON.stringify({ op: "eval", expr: { t: "bin", op: "geo", a: { t: "var", name: "agua" }, b: { t: "var", name: "fuego" } } }, null, 2),
       verify: JSON.stringify({ op: "state", action: "verify" }, null, 2),
     };
-
-    function loadPreset(key) {
-      document.getElementById("labInput").value = PRESETS[key];
-    }
-
-    initState();
-    loadPreset("cancel");
-
-    if (window.location.hash === "#lab") switchView("lab");
+    function loadPreset(key) { document.getElementById("labInput").value = PRESETS[key]; }
+    initState(); loadPreset("cancel");
   </script>
 </body>
 </html>
