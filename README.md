@@ -1,5 +1,7 @@
 # CGRM — Clifford Geometric Relational Model (Stateful Verifier Coprocessor)
 
+> **Live Demo & Benchmarks:** [https://cgrm.xuestudios.com/#landing](https://cgrm.xuestudios.com/#landing) · [Interactive Verifier Lab](https://cgrm.xuestudios.com/#lab)
+
 **CGRM** is a deterministic, stateful `float64` algebraic and relational coprocessor built on Clifford Algebra (`Cl(128,0)` + `Cl(2,0)` rotors) and **Sherman-Morrison Recursive Least Squares** associative memory.
 
 Instead of forcing an LLM to burn hundreds of Chain-of-Thought tokens on exact math, state tracking, or contradiction detection, CGRM splits the work:
