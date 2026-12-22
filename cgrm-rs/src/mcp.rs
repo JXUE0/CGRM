@@ -1,0 +1,182 @@
+//! Native JSON-RPC 2.0 MCP server over stdio (zero external async runtime required).
+
+use std::io::{self, BufRead, Write};
+
+use serde_json::{json, Value};
+
+use crate::engine::CgrmEngine;
+
+fn format_tool_result(res: &Value) -> String {
+    if !res["ok"].as_bool().unwrap_or(false) {
+        return res["error"]
+            .as_str()
+            .unwrap_or("ERR_DOMAIN: Unknown execution failure.")
+            .to_string();
+    }
+    res.to_string()
+}
+
+fn tools_schema() -> Value {
+    json!([
+        {
+            "name": "cgrm_assert",
+            "description": "Assert a relational triple (s, r, o) into float64 Sherman-Morrison memory, or bind a float64 scalar when o is numeric.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "s": { "type": "string" },
+                    "r": { "type": "string" },
+                    "o": { "oneOf": [{ "type": "string" }, { "type": "number" }] },
+                    "w": { "type": "number", "default": 1.0 }
+                },
+                "required": ["s", "r", "o"]
+            }
+        },
+        {
+            "name": "cgrm_query",
+            "description": "Query CGRM memory (axioms, scalars, Sherman-Morrison, Clifford rotors). Use '?' for 1 or 2 unknown terms.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "s": { "type": "string" },
+                    "r": { "type": "string" },
+                    "o": { "type": "string" },
+                    "top_k": { "type": "integer", "default": 3, "minimum": 1, "maximum": 10 }
+                },
+                "required": ["s", "r", "o"]
+            }
+        },
+        {
+            "name": "cgrm_eval",
+            "description": "Evaluate an exact float64 AST expression. Use scalar ops (add, sub, mul, div, pow) for numbers/scalars; Clifford ops (dot, wedge, geo, rev) for concept vectors.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "expr": { "type": "object" }
+                },
+                "required": ["expr"]
+            }
+        },
+        {
+            "name": "cgrm_state",
+            "description": "Inspect CGRM memory stats/entities, verify byte-exact Sherman-Morrison replay (verify), or clear dynamic session state.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["list_entities", "clear", "stats", "verify"] }
+                },
+                "required": ["action"]
+            }
+        }
+    ])
+}
+
+pub fn handle_rpc_request(engine: &mut CgrmEngine, req: &Value) -> Option<Value> {
+    let method = req.get("method")?.as_str()?;
+    let id = req.get("id").cloned();
+
+    // JSON-RPC notifications have no id and expect no response
+    if method.starts_with("notifications/") || id.is_none() {
+        return None;
+    }
+    let id = id.unwrap();
+
+    let result = match method {
+        "initialize" => json!({
+            "protocolVersion": "2024-11-05",
+            "capabilities": { "tools": {} },
+            "serverInfo": { "name": "cgrm-rs", "version": env!("CARGO_PKG_VERSION") }
+        }),
+        "ping" => json!({}),
+        "tools/list" => json!({ "tools": tools_schema() }),
+        "tools/call" => {
+            let params = req.get("params").cloned().unwrap_or(json!({}));
+            let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let args = params.get("arguments").cloned().unwrap_or(json!({}));
+
+            let payload = match name {
+                "cgrm_assert" => json!({
+                    "op": "assert",
+                    "s": args.get("s").cloned().unwrap_or(Value::Null),
+                    "r": args.get("r").cloned().unwrap_or(Value::Null),
+                    "o": args.get("o").cloned().unwrap_or(Value::Null),
+                    "w": args.get("w").cloned().unwrap_or(json!(1.0))
+                }),
+                "cgrm_query" => json!({
+                    "op": "query",
+                    "s": args.get("s").cloned().unwrap_or(Value::Null),
+                    "r": args.get("r").cloned().unwrap_or(Value::Null),
+                    "o": args.get("o").cloned().unwrap_or(Value::Null),
+                    "top_k": args.get("top_k").cloned().unwrap_or(json!(3))
+                }),
+                "cgrm_eval" => json!({
+                    "op": "eval",
+                    "expr": args.get("expr").cloned().unwrap_or(Value::Null)
+                }),
+                "cgrm_state" => json!({
+                    "op": "state",
+                    "action": args.get("action").cloned().unwrap_or(Value::Null)
+                }),
+                _ => {
+                    return Some(json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "error": { "code": -32601, "message": format!("Unknown tool: {name}") }
+                    }));
+                }
+            };
+
+            let exec_res = engine.execute_json(&payload.to_string());
+            let text = format_tool_result(&exec_res);
+            json!({
+                "content": [{ "type": "text", "text": text }],
+                "isError": false
+            })
+        }
+        _ => {
+            return Some(json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": { "code": -32601, "message": format!("Method not found: {method}") }
+            }));
+        }
+    };
+
+    Some(json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": result
+    }))
+}
+
+pub fn run_stdio_server(engine: &mut CgrmEngine) -> io::Result<()> {
+    let stdin = io::stdin();
+    let stdout = io::stdout();
+    let mut out = io::BufWriter::new(stdout.lock());
+
+    for line in stdin.lock().lines() {
+        let line = line?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let req: Value = match serde_json::from_str(trimmed) {
+            Ok(v) => v,
+            Err(e) => {
+                let err = json!({
+                    "jsonrpc": "2.0",
+                    "id": Value::Null,
+                    "error": { "code": -32700, "message": format!("Parse error: {e}") }
+                });
+                writeln!(out, "{err}")?;
+                out.flush()?;
+                continue;
+            }
+        };
+        if let Some(resp) = handle_rpc_request(engine, &req) {
+            writeln!(out, "{resp}")?;
+            out.flush()?;
+        }
+    }
+    Ok(())
+}

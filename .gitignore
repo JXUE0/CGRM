@@ -12,6 +12,11 @@ my_venv/
 *.pth
 *.gguf
 *.csv.gz
+cgrm_vault.bin
+cgrm_meta.json
+
+# Rust build artifacts
+cgrm-rs/target/
 
 # Editor / OS / local scratch
 .DS_Store

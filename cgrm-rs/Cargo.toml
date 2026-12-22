@@ -1,0 +1,22 @@
+[package]
+name = "cgrm"
+version = "0.1.0"
+edition = "2021"
+description = "Clifford Geometric Relational Model (CGRM) - Native Rust float64 verifier coprocessor & MCP server"
+
+[[bin]]
+name = "cgrm"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+strsim = "0.11"
+unicode-normalization = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

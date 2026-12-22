@@ -1,0 +1,745 @@
+//! Core Cl(128,0) vault, SO(128) rotors, float64 Sherman-Morrison RLS memory,
+//! crystallized antonym guardrails, and Boros-style byte-exact replay verification.
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::Path;
+use std::time::Instant;
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+use crate::schema::{normalize_identifier, strip_accents};
+
+pub const OPERATORS: &[&str] = &[
+    "IsA",
+    "Causes",
+    "HasProperty",
+    "UsedFor",
+    "CapableOf",
+    "PartOf",
+    "Antonym",
+    "SimilarTo",
+    "AtLocation",
+    "RelatedTo",
+];
+
+pub const MULTI_VALUED_RELATIONS: &[&str] = &[
+    "HasProperty",
+    "RelatedTo",
+    "UsedFor",
+    "CapableOf",
+    "PartOf",
+    "SimilarTo",
+    "Inverse_HasProperty",
+    "Inverse_PartOf",
+    "Inverse_UsedFor",
+    "Inverse_CapableOf",
+    "Inverse_IsA",
+];
+
+#[derive(Deserialize)]
+struct ExportMeta {
+    dim: usize,
+    vocab: Vec<String>,
+    rotor_names: Vec<String>,
+    axioms_index: HashMap<String, Vec<(String, String)>>,
+}
+
+pub struct CgrmModel {
+    pub dim: usize,
+    pub vocab: Vec<String>,
+    pub vocab_index: HashMap<String, usize>,
+    pub vault_data: Vec<f64>, // flat row-major: vocab.len() * dim
+    pub unaccented_map: HashMap<String, String>,
+    pub rotors: HashMap<String, Vec<f64>>, // dim * dim row-major
+    pub axioms_index: HashMap<String, Vec<(String, String)>>,
+
+    pub w_fast_64: Vec<f64>, // dim * dim
+    pub p_inv_64: Vec<f64>,  // dim * dim
+    pub scalar_store: HashMap<String, (String, f64)>,
+    pub dynamic_triples: Vec<(String, String, String, f64)>,
+    pub replay_log: Vec<(String, String, String, f64)>,
+
+    base_vocab_len: usize,
+    session_added_edges: HashSet<(String, String, String)>,
+    active_functional: HashMap<(String, String), String>,
+    known_relations_cache: Option<HashSet<String>>,
+}
+
+impl CgrmModel {
+    pub fn new(dim: usize) -> Self {
+        let mut p_inv = vec![0.0; dim * dim];
+        for i in 0..dim {
+            p_inv[i * dim + i] = 1.0 / 1e-4;
+        }
+        Self {
+            dim,
+            vocab: Vec::new(),
+            vocab_index: HashMap::new(),
+            vault_data: Vec::new(),
+            unaccented_map: HashMap::new(),
+            rotors: HashMap::new(),
+            axioms_index: HashMap::new(),
+            w_fast_64: vec![0.0; dim * dim],
+            p_inv_64: p_inv,
+            scalar_store: HashMap::new(),
+            dynamic_triples: Vec::new(),
+            replay_log: Vec::new(),
+            base_vocab_len: 0,
+            session_added_edges: HashSet::new(),
+            active_functional: HashMap::new(),
+            known_relations_cache: None,
+        }
+    }
+
+    pub fn load_exported(bin_path: &Path, meta_path: &Path) -> Result<Self, String> {
+        let meta_str = fs::read_to_string(meta_path)
+            .map_err(|e| format!("Failed to read meta {}: {e}", meta_path.display()))?;
+        let meta: ExportMeta = serde_json::from_str(&meta_str)
+            .map_err(|e| format!("Failed to parse meta JSON: {e}"))?;
+
+        let raw = fs::read(bin_path)
+            .map_err(|e| format!("Failed to read binary {}: {e}", bin_path.display()))?;
+        if raw.len() < 20 || &raw[0..4] != b"CGRM" {
+            return Err("Invalid CGRM binary header.".into());
+        }
+        let version = u32::from_le_bytes(raw[4..8].try_into().unwrap());
+        let dim = u32::from_le_bytes(raw[8..12].try_into().unwrap()) as usize;
+        let n_vocab = u32::from_le_bytes(raw[12..16].try_into().unwrap()) as usize;
+        let n_rot = u32::from_le_bytes(raw[16..20].try_into().unwrap()) as usize;
+        if version != 1 || dim != meta.dim || n_vocab != meta.vocab.len() || n_rot != meta.rotor_names.len() {
+            return Err("Binary header does not match metadata.".into());
+        }
+
+        let vault_floats = n_vocab * dim;
+        let vault_bytes = vault_floats * 4;
+        let rotor_floats = n_rot * dim * dim;
+        let rotor_bytes = rotor_floats * 8;
+        if raw.len() < 20 + vault_bytes + rotor_bytes {
+            return Err("Truncated CGRM binary file.".into());
+        }
+
+        let mut vault_data = Vec::with_capacity(vault_floats);
+        let v_slice = &raw[20..20 + vault_bytes];
+        for chunk in v_slice.chunks_exact(4) {
+            vault_data.push(f32::from_le_bytes(chunk.try_into().unwrap()) as f64);
+        }
+
+        let mut rotors = HashMap::with_capacity(n_rot);
+        let r_start = 20 + vault_bytes;
+        for (ri, rname) in meta.rotor_names.iter().enumerate() {
+            let offset = r_start + ri * dim * dim * 8;
+            let mut mat = Vec::with_capacity(dim * dim);
+            for chunk in raw[offset..offset + dim * dim * 8].chunks_exact(8) {
+                mat.push(f64::from_le_bytes(chunk.try_into().unwrap()));
+            }
+            rotors.insert(rname.clone(), mat);
+        }
+
+        let mut model = Self::new(dim);
+        model.vocab = meta.vocab;
+        model.vault_data = vault_data;
+        model.rotors = rotors;
+        model.axioms_index = meta.axioms_index;
+        model.base_vocab_len = model.vocab.len();
+        model.rebuild_indices();
+        Ok(model)
+    }
+
+    pub fn rebuild_indices(&mut self) {
+        self.vocab_index.clear();
+        self.unaccented_map.clear();
+        for (i, w) in self.vocab.iter().enumerate() {
+            self.vocab_index.insert(w.clone(), i);
+            self.unaccented_map.insert(strip_accents(w), w.clone());
+        }
+        self.known_relations_cache = None;
+    }
+
+    #[cfg(test)]
+    pub fn add_base_concept(&mut self, word: &str, vec: Vec<f64>) {
+        assert_eq!(vec.len(), self.dim);
+        let w = normalize_identifier(word).to_lowercase();
+        let idx = self.vocab.len();
+        self.vocab.push(w.clone());
+        self.vault_data.extend_from_slice(&vec);
+        self.vocab_index.insert(w.clone(), idx);
+        self.unaccented_map.insert(strip_accents(&w), w);
+        self.base_vocab_len = self.vocab.len();
+    }
+
+    pub fn resolve_word(&self, word: &str) -> Option<String> {
+        let w = normalize_identifier(word).to_lowercase();
+        if self.vocab_index.contains_key(&w) {
+            return Some(w);
+        }
+        self.unaccented_map.get(&strip_accents(&w)).cloned()
+    }
+
+    pub fn resolve_scalar_key(&self, word: &str) -> Option<String> {
+        let w = normalize_identifier(word).to_lowercase();
+        if self.scalar_store.contains_key(&w) {
+            return Some(w);
+        }
+        let w_no = strip_accents(&w);
+        for k in self.scalar_store.keys() {
+            if strip_accents(k) == w_no {
+                return Some(k.clone());
+            }
+        }
+        None
+    }
+
+    pub fn vec_slice(&self, word: &str) -> Option<&[f64]> {
+        let real = self.resolve_word(word)?;
+        let idx = *self.vocab_index.get(&real)?;
+        let start = idx * self.dim;
+        Some(&self.vault_data[start..start + self.dim])
+    }
+
+    /// Deterministic unit vector in R^dim seeded via SHA-256(key) + SplitMix64 Box-Muller.
+    pub fn deterministic_vec(&self, key: &str) -> Vec<f64> {
+        let hash = Sha256::digest(key.as_bytes());
+        let mut state = u64::from_le_bytes(hash[0..8].try_into().unwrap());
+        let mut next_u64 = || -> u64 {
+            state = state.wrapping_add(0x9e3779b97f4a7c15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+            z ^ (z >> 31)
+        };
+        let mut next_f64 = || -> f64 {
+            let v = (next_u64() >> 11) as f64 / ((1u64 << 53) as f64);
+            v.clamp(1e-12, 1.0 - 1e-12)
+        };
+
+        let mut out = Vec::with_capacity(self.dim);
+        while out.len() < self.dim {
+            let u1 = next_f64();
+            let u2 = next_f64();
+            let r = (-2.0 * u1.ln()).sqrt();
+            let theta = 2.0 * std::f64::consts::PI * u2;
+            out.push(r * theta.cos());
+            if out.len() < self.dim {
+                out.push(r * theta.sin());
+            }
+        }
+        normalize_vec(&mut out);
+        out
+    }
+
+    pub fn force_vec(&mut self, word: &str) -> Vec<f64> {
+        if let Some(real) = self.resolve_word(word) {
+            let idx = self.vocab_index[&real];
+            return self.vault_data[idx * self.dim..(idx + 1) * self.dim].to_vec();
+        }
+        let w = normalize_identifier(word).to_lowercase();
+        let v = self.deterministic_vec(&w);
+        let idx = self.vocab.len();
+        self.vocab.push(w.clone());
+        self.vault_data.extend_from_slice(&v);
+        self.vocab_index.insert(w.clone(), idx);
+        self.unaccented_map.insert(strip_accents(&w), w);
+        v
+    }
+
+    pub fn known_relations(&mut self) -> HashSet<String> {
+        if let Some(ref c) = self.known_relations_cache {
+            return c.clone();
+        }
+        let mut rels: HashSet<String> = OPERATORS.iter().map(|s| s.to_string()).collect();
+        for r in self.rotors.keys() {
+            rels.insert(r.clone());
+        }
+        for edges in self.axioms_index.values() {
+            for (r, _) in edges {
+                rels.insert(r.clone());
+            }
+        }
+        for (r, _) in self.scalar_store.values() {
+            rels.insert(r.clone());
+        }
+        for (_, r, _, _) in &self.dynamic_triples {
+            rels.insert(r.clone());
+        }
+        self.known_relations_cache = Some(rels.clone());
+        rels
+    }
+
+    fn causal_key(&self, u: &[f64]) -> Vec<f64> {
+        let mut k = vec![0.0; self.dim];
+        let mut i = 0;
+        while i + 1 < self.dim {
+            k[i] = -u[i + 1];
+            k[i + 1] = u[i];
+            i += 2;
+        }
+        if self.dim % 2 == 1 {
+            k[self.dim - 1] = u[self.dim - 1];
+        }
+        normalize_vec(&mut k);
+        k
+    }
+
+    pub fn relation_key_64(&self, s_vec: &[f64], r: &str) -> Vec<f64> {
+        let mut key = if let Some(mat) = self.rotors.get(r) {
+            mat_vec_mul(mat, s_vec, self.dim)
+        } else {
+            let r_vec = self.deterministic_vec(&format!("rel:{}", r.to_lowercase()));
+            let mut bound: Vec<f64> = s_vec.iter().zip(&r_vec).map(|(a, b)| a * b).collect();
+            normalize_vec(&mut bound);
+            self.causal_key(&bound)
+        };
+        normalize_vec(&mut key);
+        key
+    }
+
+    pub fn decode_vec_64(&self, v: &[f64], exclude: Option<&str>, top_k: usize) -> Vec<(String, f64)> {
+        if self.vocab.is_empty() || top_k == 0 {
+            return Vec::new();
+        }
+        let mut v_norm = v.to_vec();
+        normalize_vec(&mut v_norm);
+
+        let ex_idx = exclude.and_then(|e| self.vocab_index.get(e).copied());
+        let d = self.dim;
+        let mut best: Vec<(usize, f64)> = Vec::with_capacity(top_k + 1);
+
+        for (i, row) in self.vault_data.chunks_exact(d).enumerate() {
+            if Some(i) == ex_idx {
+                continue;
+            }
+            let sim = dot_slice(row, &v_norm);
+            if best.len() < top_k {
+                best.push((i, sim));
+                if best.len() == top_k {
+                    best.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+                }
+            } else if sim > best[top_k - 1].1 {
+                best[top_k - 1] = (i, sim);
+                best.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+            }
+        }
+        best.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        best.into_iter()
+            .map(|(i, sim)| (self.vocab[i].clone(), sim))
+            .collect()
+    }
+
+    fn is_base_antonym(&self, a: &str, b: &str) -> bool {
+        if let Some(edges) = self.axioms_index.get(a) {
+            for (rel, target) in edges {
+                if rel == "Antonym"
+                    && target == b
+                    && !self
+                        .session_added_edges
+                        .contains(&(a.to_string(), rel.clone(), target.clone()))
+                {
+                    return true;
+                }
+            }
+        }
+        if let Some(edges) = self.axioms_index.get(b) {
+            for (rel, target) in edges {
+                if rel == "Antonym"
+                    && target == a
+                    && !self
+                        .session_added_edges
+                        .contains(&(b.to_string(), rel.clone(), target.clone()))
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn base_antonym_conflict(&self, canon_s: &str, r: &str, canon_o: &str) -> Option<String> {
+        if r != "Antonym" && self.is_base_antonym(canon_s, canon_o) {
+            return Some(format!(
+                "Contradiction with crystallized base: '{canon_s}' and '{canon_o}' are Antonyms; cannot assert ({canon_s}, {r}, {canon_o})."
+            ));
+        }
+        if matches!(r, "HasProperty" | "IsA" | "SimilarTo" | "Causes") {
+            if let Some(edges) = self.axioms_index.get(canon_s) {
+                for (ax_r, existing_o) in edges {
+                    if self.session_added_edges.contains(&(
+                        canon_s.to_string(),
+                        ax_r.clone(),
+                        existing_o.clone(),
+                    )) {
+                        continue;
+                    }
+                    if (matches!(ax_r.as_str(), "HasProperty" | "IsA" | "SimilarTo") || ax_r == r)
+                        && self.is_base_antonym(existing_o, canon_o)
+                    {
+                        return Some(format!(
+                            "Contradiction with crystallized base: '{canon_s}' has baseline {ax_r} '{existing_o}', which is an Antonym of '{canon_o}'."
+                        ));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    pub fn assert_scalar(&mut self, s: &str, r: &str, value: f64) -> Value {
+        let t0 = Instant::now();
+        let canon_s = self
+            .resolve_word(s)
+            .or_else(|| self.resolve_scalar_key(s))
+            .unwrap_or_else(|| normalize_identifier(s).to_lowercase());
+        if !value.is_finite() {
+            return json!({
+                "ok": false,
+                "code": "ERR_DOMAIN",
+                "message": format!("Non-finite scalar value for '{canon_s}'."),
+                "hint": "Provide a finite float64 number."
+            });
+        }
+        self.scalar_store.insert(canon_s.clone(), (r.to_string(), value));
+        self.known_relations_cache = None;
+        json!({
+            "ok": true,
+            "kind": "scalar",
+            "entity": canon_s,
+            "relation": r,
+            "value": value,
+            "latency_ms": round4(t0.elapsed().as_secs_f64() * 1000.0)
+        })
+    }
+
+    pub fn assert_relation_64(&mut self, s: &str, r: &str, o: &str, w: f64) -> Value {
+        let t0 = Instant::now();
+        let norm_s = normalize_identifier(s).to_lowercase();
+        let norm_o = normalize_identifier(o).to_lowercase();
+        let canon_s = self.resolve_word(&norm_s).unwrap_or(norm_s);
+        let canon_o = self.resolve_word(&norm_o).unwrap_or(norm_o);
+
+        // 1. Immutable Layer-0 crystallized antonym check
+        if let Some(msg) = self.base_antonym_conflict(&canon_s, r, &canon_o) {
+            return json!({
+                "ok": false,
+                "code": "ERR_CONTRADICTION",
+                "message": msg,
+                "hint": "Crystallized baseline facts cannot be overwritten with antonyms; specify a conditional context instead.",
+                "latency_ms": round4(t0.elapsed().as_secs_f64() * 1000.0)
+            });
+        }
+
+        // Compute candidate vectors BEFORE mutating vault
+        let u_s_cand = self
+            .vec_slice(&canon_s)
+            .map(|sl| sl.to_vec())
+            .unwrap_or_else(|| self.deterministic_vec(&canon_s));
+        let mut y = self
+            .vec_slice(&canon_o)
+            .map(|sl| sl.to_vec())
+            .unwrap_or_else(|| self.deterministic_vec(&canon_o));
+        normalize_vec(&mut y);
+        let phi = self.relation_key_64(&u_s_cand, r);
+
+        let is_multi = MULTI_VALUED_RELATIONS.contains(&r);
+        if !is_multi {
+            if let Some(prev_o) = self.active_functional.get(&(canon_s.clone(), r.to_string())) {
+                if prev_o != &canon_o {
+                    let mut v_prev = self
+                        .vec_slice(prev_o)
+                        .map(|sl| sl.to_vec())
+                        .unwrap_or_else(|| self.deterministic_vec(prev_o));
+                    normalize_vec(&mut v_prev);
+                    let tension = wedge_norm(&v_prev, &y);
+                    if tension > 0.55 {
+                        return json!({
+                            "ok": false,
+                            "code": "ERR_CONTRADICTION",
+                            "message": format!(
+                                "Contradiction: ({canon_s}, {r}, {canon_o}) conflicts with active ({canon_s}, {r}, {prev_o}) (tension={tension:.4})."
+                            ),
+                            "hint": "Call state(clear) to reset session memory or use a distinct subject/relation.",
+                            "latency_ms": round4(t0.elapsed().as_secs_f64() * 1000.0)
+                        });
+                    }
+                }
+            }
+        }
+
+        if w <= 0.0 {
+            return json!({
+                "ok": true,
+                "kind": "relation",
+                "triple": [canon_s, r, canon_o],
+                "weight": w,
+                "stored": false,
+                "flops": 0,
+                "latency_ms": round4(t0.elapsed().as_secs_f64() * 1000.0)
+            });
+        }
+
+        // Commit vectors into vault
+        self.force_vec(&canon_s);
+        self.force_vec(&canon_o);
+
+        // Sherman-Morrison rank-1 RLS update in float64
+        if !is_multi {
+            sherman_morrison_step(&mut self.w_fast_64, &mut self.p_inv_64, &phi, &y, w, self.dim);
+            self.active_functional
+                .insert((canon_s.clone(), r.to_string()), canon_o.clone());
+            self.replay_log
+                .push((canon_s.clone(), r.to_string(), canon_o.clone(), w));
+        }
+
+        let edges = self.axioms_index.entry(canon_s.clone()).or_default();
+        let edge = (r.to_string(), canon_o.clone());
+        if !edges.contains(&edge) {
+            edges.push(edge);
+            self.session_added_edges
+                .insert((canon_s.clone(), r.to_string(), canon_o.clone()));
+        }
+
+        let mut updated = false;
+        for item in &mut self.dynamic_triples {
+            if item.0 == canon_s && item.1 == r && item.2 == canon_o {
+                item.3 = w;
+                updated = true;
+                break;
+            }
+        }
+        if !updated {
+            self.dynamic_triples
+                .push((canon_s.clone(), r.to_string(), canon_o.clone(), w));
+        }
+        self.known_relations_cache = None;
+
+        json!({
+            "ok": true,
+            "kind": "relation",
+            "triple": [canon_s, r, canon_o],
+            "weight": w,
+            "flops": 6 * self.dim * self.dim,
+            "latency_ms": round4(t0.elapsed().as_secs_f64() * 1000.0)
+        })
+    }
+
+    pub fn recall_64(&self, s: &str, r: &str, top_k: usize) -> Vec<(String, f64)> {
+        let Some(u_s) = self.vec_slice(s) else {
+            return Vec::new();
+        };
+        let phi = self.relation_key_64(u_s, r);
+        let pred = mat_vec_mul(&self.w_fast_64, &phi, self.dim);
+        if vec_norm(&pred) < 0.50 {
+            return Vec::new();
+        }
+        let canon_s = self.resolve_word(s);
+        self.decode_vec_64(&pred, canon_s.as_deref(), top_k)
+            .into_iter()
+            .filter(|(_, sim)| *sim > 0.60)
+            .collect()
+    }
+
+    /// Boros-style byte-exact replay verification of W_fast_64 and P_inv_64.
+    pub fn verify_replay(&self) -> Value {
+        let t0 = Instant::now();
+        let d = self.dim;
+        let mut w_rep = vec![0.0; d * d];
+        let mut p_rep = vec![0.0; d * d];
+        for i in 0..d {
+            p_rep[i * d + i] = 1.0 / 1e-4;
+        }
+
+        for (canon_s, r, canon_o, w) in &self.replay_log {
+            let u_s = self.vec_slice(canon_s).unwrap();
+            let mut y = self.vec_slice(canon_o).unwrap().to_vec();
+            normalize_vec(&mut y);
+            let phi = self.relation_key_64(u_s, r);
+            sherman_morrison_step(&mut w_rep, &mut p_rep, &phi, &y, *w, d);
+        }
+
+        let w_match = self
+            .w_fast_64
+            .iter()
+            .zip(&w_rep)
+            .all(|(a, b)| a.to_bits() == b.to_bits());
+        let p_match = self
+            .p_inv_64
+            .iter()
+            .zip(&p_rep)
+            .all(|(a, b)| a.to_bits() == b.to_bits());
+
+        let mut hasher = Sha256::new();
+        for x in &self.w_fast_64 {
+            hasher.update(x.to_le_bytes());
+        }
+        for x in &self.p_inv_64 {
+            hasher.update(x.to_le_bytes());
+        }
+        let digest = format!("{:x}", hasher.finalize());
+
+        json!({
+            "ok": true,
+            "action": "verify",
+            "verified": w_match && p_match,
+            "w_fast_match": w_match,
+            "p_inv_match": p_match,
+            "replay_steps": self.replay_log.len(),
+            "state_sha256": digest,
+            "latency_ms": round4(t0.elapsed().as_secs_f64() * 1000.0)
+        })
+    }
+
+    pub fn clear_dynamic_memory(&mut self) {
+        self.w_fast_64.fill(0.0);
+        self.p_inv_64.fill(0.0);
+        for i in 0..self.dim {
+            self.p_inv_64[i * self.dim + i] = 1.0 / 1e-4;
+        }
+        self.scalar_store.clear();
+        self.active_functional.clear();
+        self.replay_log.clear();
+        self.dynamic_triples.clear();
+
+        for (s, r, o) in self.session_added_edges.drain() {
+            if let Some(edges) = self.axioms_index.get_mut(&s) {
+                edges.retain(|e| !(e.0 == r && e.1 == o));
+                if edges.is_empty() {
+                    self.axioms_index.remove(&s);
+                }
+            }
+        }
+
+        if self.vocab.len() > self.base_vocab_len {
+            for removed in self.vocab.drain(self.base_vocab_len..) {
+                self.vocab_index.remove(&removed);
+                let unacc = strip_accents(&removed);
+                if self.unaccented_map.get(&unacc).map(|s| s.as_str()) == Some(removed.as_str()) {
+                    self.unaccented_map.remove(&unacc);
+                }
+            }
+            self.vault_data.truncate(self.base_vocab_len * self.dim);
+        }
+        self.known_relations_cache = None;
+    }
+
+    pub fn session_entities(&self) -> Vec<String> {
+        let mut ents: Vec<String> = self.vocab[self.base_vocab_len..].to_vec();
+        ents.sort();
+        ents
+    }
+}
+
+// =====================================================================
+// PURE f64 LINEAR ALGEBRA KERNELS (auto-vectorizable by LLVM)
+// =====================================================================
+
+pub fn dot_slice(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+pub fn vec_norm(v: &[f64]) -> f64 {
+    dot_slice(v, v).sqrt()
+}
+
+pub fn normalize_vec(v: &mut [f64]) {
+    let n = vec_norm(v);
+    if n > 0.0 && n.is_finite() {
+        let inv = 1.0 / n;
+        for x in v.iter_mut() {
+            *x *= inv;
+        }
+    }
+}
+
+pub fn mat_vec_mul(mat: &[f64], v: &[f64], dim: usize) -> Vec<f64> {
+    let mut out = vec![0.0; dim];
+    for (i, row) in mat.chunks_exact(dim).enumerate() {
+        out[i] = dot_slice(row, v);
+    }
+    out
+}
+
+pub fn mat_t_vec_mul(mat: &[f64], v: &[f64], dim: usize) -> Vec<f64> {
+    let mut out = vec![0.0; dim];
+    for (i, row) in mat.chunks_exact(dim).enumerate() {
+        let vi = v[i];
+        for (o, &m) in out.iter_mut().zip(row) {
+            *o += m * vi;
+        }
+    }
+    out
+}
+
+/// ||u ∧ v||_F / sqrt(2) = sqrt(max(0, ||u||^2 ||v||^2 - (u·v)^2))
+pub fn wedge_norm(u: &[f64], v: &[f64]) -> f64 {
+    let uu = dot_slice(u, u);
+    let vv = dot_slice(v, v);
+    let uv = dot_slice(u, v);
+    (uu * vv - uv * uv).max(0.0).sqrt()
+}
+
+pub fn rotor_add_sub(a: f64, b: f64, sub: bool) -> Result<f64, String> {
+    if !a.is_finite() || !b.is_finite() {
+        return Err("Non-finite operand in addition/subtraction.".into());
+    }
+    let direct = if sub { a - b } else { a + b };
+    if !direct.is_finite() {
+        return Err("Float64 addition/subtraction overflowed.".into());
+    }
+    let max_mag = a.abs().max(b.abs()).max(1.0);
+    if max_mag > 1e6 || direct.abs() < 1e-3 * max_mag {
+        return Ok(direct);
+    }
+    let scale = 0.25 / max_mag;
+    let ta = a * scale;
+    let tb = if sub { -b * scale } else { b * scale };
+    let (sa, ca) = ta.sin_cos();
+    let (sb, cb) = tb.sin_cos();
+    let r0 = ca * cb - sa * sb;
+    let r1 = ca * sb + sa * cb;
+    let res = r1.atan2(r0) / scale;
+    if !res.is_finite() {
+        return Err("Rotor addition/subtraction overflowed float64.".into());
+    }
+    Ok(res)
+}
+
+fn sherman_morrison_step(
+    w_mat: &mut [f64],
+    p_inv: &mut [f64],
+    phi: &[f64],
+    y: &[f64],
+    weight: f64,
+    dim: usize,
+) {
+    let sw = weight.sqrt();
+    let phi_w: Vec<f64> = phi.iter().map(|&x| sw * x).collect();
+    let p_phi = mat_vec_mul(p_inv, &phi_w, dim);
+    let denom = 1.0 + dot_slice(&phi_w, &p_phi);
+    let inv_denom = 1.0 / denom;
+    let k_gain: Vec<f64> = p_phi.iter().map(|&x| x * inv_denom).collect();
+
+    let w_phi = mat_vec_mul(w_mat, phi, dim);
+    for i in 0..dim {
+        let scale_err = sw * (y[i] - w_phi[i]);
+        let row = &mut w_mat[i * dim..(i + 1) * dim];
+        for j in 0..dim {
+            row[j] += scale_err * k_gain[j];
+        }
+    }
+    for i in 0..dim {
+        let ki = k_gain[i];
+        let row = &mut p_inv[i * dim..(i + 1) * dim];
+        for j in 0..dim {
+            row[j] -= ki * p_phi[j];
+        }
+    }
+}
+
+pub fn round4(x: f64) -> f64 {
+    (x * 10000.0).round() / 10000.0
+}
+
+pub fn round6(x: f64) -> f64 {
+    (x * 1_000_000.0).round() / 1_000_000.0
+}

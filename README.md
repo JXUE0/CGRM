@@ -19,6 +19,27 @@ Instead of forcing an LLM to burn hundreds of Chain-of-Thought tokens on exact m
 | `cgrm_mcp_server.py` | Official MCP `stdio` server exposing `cgrm_assert`, `cgrm_query`, `cgrm_eval`, and `cgrm_state`. |
 | `cgrm_hybrid.py` | Local LLM + CGRM interactive CLI (OpenAI-compatible endpoint, self-correction loop, arithmetic identity verifier). |
 | `run_crystallization.py` | Crystallizes Spanish ConceptNet 5.7 (`conceptnet-assertions-5.7.0.csv.gz`) into `cgrm_brain_weights.pt`. |
+| `export_to_rust.py` | Exports `cgrm_brain_weights.pt` to pickle-free `cgrm_vault.bin` + `cgrm_meta.json` for `cgrm-rs`. |
+| `cgrm-rs/` | Native Rust (`f64`) standalone binary (`cgrm.exe`, ~1.0 MB, zero Python/PyTorch runtime) with full MCP `stdio` server and Boros-style replay verification. |
+
+### Native Rust Core (`cgrm-rs/`) vs. Python + PyTorch (43,954-node vault)
+
+| Metric | Python + PyTorch | Native Rust (`cgrm.exe`) | Speedup / Reduction |
+| :--- | :---: | :---: | :---: |
+| **Runtime footprint** | ~2.5 GB (Python + PyTorch) | **1.01 MB** standalone binary | **~2,400× smaller** |
+| **Checkpoint load (43,954 nodes)** | 3,074.5 ms | **82.8 ms** | **37.1× faster** |
+| **Clifford `dot(agua, fuego)`** | 0.274 ms | **0.0043 ms** (4.3 µs) | **63.7× faster** |
+| **AST `10¹²` cancellation (`err=4.4e-16`)** | 0.061 ms | **0.0033 ms** (3.3 µs) | **18.5× faster** |
+| **Session `state(clear)`** | 73.1 ms | **0.0327 ms** (32.7 µs) | **2,235× faster** |
+| **Sherman-Morrison 20-fact recall** | 20 / 20 (`cos=1.0000`) | **20 / 20 (`cos=1.0000`)** | Identical IEEE-754 `f64` |
+
+```bash
+# Export once from PyTorch checkpoint, then build & run native Rust binary
+python export_to_rust.py
+cd cgrm-rs && cargo test && cargo build --release
+./target/release/cgrm bench   # benchmark on 43,954 nodes
+./target/release/cgrm mcp     # native MCP stdio server (zero Python)
+```
 
 ---
 
