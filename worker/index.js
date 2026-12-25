@@ -485,16 +485,29 @@ export default {
     const modelKey = body.model in ALLOWED_MODELS ? body.model : "qwen-2.5-coder";
     const modelId = ALLOWED_MODELS[modelKey];
 
-    // Optional Turnstile enforcement when secret is configured
+    // Canonical Cloudflare Turnstile verification (fail closed)
     if (env.TURNSTILE_SECRET_KEY) {
-      const token = String(body.turnstile_token || "");
+      const token = typeof body.turnstile_token === "string" ? body.turnstile_token : "";
+      if (!token || token.length > 2048) {
+        return jsonResp({ ok: false, error: "Please complete the Cloudflare Turnstile verification first." }, 403, origin);
+      }
       const ip = request.headers.get("CF-Connecting-IP") || "";
-      const vr = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ secret: env.TURNSTILE_SECRET_KEY, response: token, remoteip: ip }),
-      }).then((r) => r.json());
-      if (!vr.success) return jsonResp({ ok: false, error: "Turnstile verification failed." }, 403, origin);
+      let vr;
+      try {
+        const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          signal: AbortSignal.timeout(10000),
+          body: new URLSearchParams({ secret: env.TURNSTILE_SECRET_KEY, response: token, remoteip: ip }),
+        });
+        if (!res.ok) throw new Error(`siteverify ${res.status}`);
+        vr = await res.json();
+      } catch {
+        return jsonResp({ ok: false, error: "Cloudflare Turnstile verification failed (upstream error)." }, 403, origin);
+      }
+      if (!vr.success || vr.action !== "arena" || vr.hostname !== "cgrm.xuestudios.com") {
+        return jsonResp({ ok: false, error: "Cloudflare Turnstile verification rejected." }, 403, origin);
+      }
     }
 
     const ip = request.headers.get("CF-Connecting-IP") || "local";

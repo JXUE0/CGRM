@@ -35,6 +35,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
   <style>
     :root {
       /* CGRM Identity Palette: Optical Crystal & Drafting Instrument */
@@ -424,6 +425,128 @@
     }
     footer a { color: var(--ink-2); text-decoration: none; }
     footer a:hover { color: var(--teal); text-decoration: underline; }
+
+    /* Arena.ai-inspired battle layout */
+    .arena-composer {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      box-shadow: 0 2px 10px rgba(18, 21, 28, 0.04);
+      margin-bottom: 18px;
+    }
+    .arena-textarea {
+      width: 100%;
+      min-height: 68px;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-family: var(--sans);
+      font-size: 0.96rem;
+      line-height: 1.5;
+      background: #fdfcf9;
+      color: var(--ink);
+      resize: vertical;
+      outline: none;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .arena-textarea:focus { border-color: var(--teal); background: #ffffff; }
+    .arena-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .arena-summary {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: var(--teal-soft);
+      border: 1px solid rgba(15, 92, 92, 0.22);
+      border-radius: 10px;
+      padding: 11px 16px;
+      margin-bottom: 16px;
+      font-size: 0.88rem;
+      color: var(--ink);
+    }
+    .arena-summary.show { display: flex; }
+    .arena-prose {
+      background: #faf9f5;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      min-height: 210px;
+      max-height: 380px;
+      overflow-y: auto;
+      font-family: var(--sans);
+      font-size: 0.92rem;
+      line-height: 1.62;
+      color: var(--ink-2);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .arena-answer-hero {
+      background: var(--teal-soft);
+      border: 1px solid rgba(15, 92, 92, 0.22);
+      border-radius: 10px;
+      padding: 16px 18px;
+      margin-bottom: 12px;
+    }
+    .arena-answer-label {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--teal);
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .arena-answer-value {
+      font-family: var(--mono);
+      font-size: 1.32rem;
+      font-weight: 600;
+      color: var(--ink);
+      word-break: break-all;
+    }
+    .arena-answer-meta {
+      margin-top: 8px;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--ink-2);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .arena-details {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      margin-top: 8px;
+      background: #faf9f5;
+    }
+    .arena-details summary {
+      cursor: pointer;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--ink-2);
+      font-weight: 500;
+    }
+    .arena-details pre {
+      margin: 8px 0 0;
+      font-family: var(--mono);
+      font-size: 0.79rem;
+      color: var(--ink);
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 220px;
+      overflow-y: auto;
+    }
   </style>
 </head>
 <body>
@@ -623,30 +746,33 @@
     <section class="block" id="arena">
       <h2>Live Cloud Arena — Unassisted LLM vs. LLM + CGRM</h2>
       <p class="lead">
-        Compare a live open-weights model on <strong>Cloudflare Workers AI</strong> side-by-side: raw Chain-of-Thought vs.
-        semantic compilation into CGRM's safe compact DSL (<code>Cl(0,0,1)</code> dual error theory + <code>u32</code> bitwise).
-        Origin-locked, rate-limited (12 runs/hr per IP), and isolated per request.
+        Side-by-side live battle on <strong>Cloudflare Workers AI</strong>: raw Chain-of-Thought on the left vs.
+        exact deterministic execution in CGRM's compact DSL (<code>Cl(0,0,1)</code> dual error theory + <code>u32</code> bitwise) on the right.
+        Protected by <strong>Cloudflare Turnstile</strong>, strict origin lock, and per-IP rate limiting (12 runs/hr).
       </p>
 
-      <div class="panel" style="margin-bottom:20px;">
+      <div class="arena-composer">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
           <div class="preset-bar" style="margin-bottom:0;">
-            <button class="preset-btn" onclick="setArenaPreset('pendulum')">Pendulum Error Theory</button>
-            <button class="preset-btn" onclick="setArenaPreset('cancel')">10&#xB9;&#x2074; Cancellation + sqrt/log</button>
-            <button class="preset-btn" onclick="setArenaPreset('decay')">Radioactive Decay RSS</button>
-            <button class="preset-btn" onclick="setArenaPreset('bitwise')">SHA-256 Sigma1 Bitwise</button>
+            <button class="preset-btn" onclick="setArenaPreset('pendulum')">Pendulum ± Error</button>
+            <button class="preset-btn" onclick="setArenaPreset('cancel')">10&#xB9;&#x2074; Cancellation</button>
+            <button class="preset-btn" onclick="setArenaPreset('decay')">Radioactive Decay</button>
+            <button class="preset-btn" onclick="setArenaPreset('bitwise')">SHA-256 Sigma1</button>
           </div>
           <span id="arenaCharCount" class="mono" style="color:var(--ink-3);font-size:0.78rem;">0 / 400</span>
         </div>
 
-        <textarea id="arenaPrompt" rows="2" maxlength="400" oninput="updateArenaCount()" onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){runArena();}" style="width:100%;min-height:68px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;font-family:var(--sans);font-size:0.95rem;line-height:1.5;background:#ffffff;color:var(--ink);resize:vertical;outline:none;transition:border-color 0.15s;" onfocus="this.style.borderColor='var(--teal)'" onblur="this.style.borderColor='var(--border)'" placeholder="Type a math, physics (± error), or 32-bit bitwise problem — or click an example chip above..."></textarea>
+        <textarea id="arenaPrompt" class="arena-textarea" rows="2" maxlength="400" oninput="updateArenaCount()" onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){runArena();}" placeholder="Ask a math, physics (± uncertainty), or 32-bit bitwise problem — or pick an example chip above..."></textarea>
 
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;">
-          <div id="arenaStatus" style="font-family:var(--mono);font-size:0.8rem;color:var(--ink-3);">Ready · 12 runs/hr per IP · Zero eval() · Isolated ephemeral kernel.</div>
+        <div class="arena-toolbar">
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div class="cf-turnstile" data-sitekey="0x4AAAAAAHBrdBd_GXNh2Ym3" data-action="arena" data-theme="light" data-callback="onTurnstileOk" data-expired-callback="onTurnstileExpired"></div>
+            <div id="arenaStatus" class="mono" style="font-size:0.79rem;color:var(--ink-3);">Verify with Cloudflare Turnstile · 12 runs/hr per IP.</div>
+          </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <select id="arenaModel" aria-label="Workers AI Model" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-family:var(--mono);font-size:0.82rem;background:#ffffff;color:var(--ink);">
-              <option value="qwen-2.5-coder">Qwen 2.5 Coder 32B (Workers AI)</option>
-              <option value="llama-3.1-8b">Llama 3.1 8B Fast (Workers AI)</option>
+              <option value="qwen-2.5-coder">Qwen 2.5 Coder 32B</option>
+              <option value="llama-3.1-8b">Llama 3.1 8B Fast</option>
             </select>
             <button class="btn-secondary" type="button" onclick="clearArena()" style="padding:9px 13px;font-size:0.86rem;">Clear</button>
             <button class="btn-primary" id="arenaRunBtn" onclick="runArena()" style="padding:9px 18px;font-size:0.88rem;">Run Arena Battle</button>
@@ -654,22 +780,28 @@
         </div>
       </div>
 
+      <div id="arenaSummary" class="arena-summary">
+        <strong id="arenaVerdict">Battle Complete</strong>
+        <span id="arenaDelta" class="mono" style="font-size:0.82rem;color:var(--teal);"></span>
+      </div>
+
       <div class="grid-2">
         <div class="panel">
-          <div class="panel-head" style="margin-bottom:10px;">
-            <span class="status" style="background:var(--surface-tint);color:var(--ink-2);">RAW CoT</span>
-            <h3 style="margin:0;">Unassisted LLM</h3>
+          <div class="panel-head" style="margin-bottom:12px;">
+            <span class="status" style="background:var(--surface-tint);color:var(--ink-2);">Model A · Unassisted</span>
             <span id="arenaSoloMeta" class="mono" style="margin-left:auto;color:var(--ink-3);">—</span>
           </div>
-          <pre class="code" id="arenaSoloOut" style="min-height:190px;max-height:360px;overflow-y:auto;white-space:pre-wrap;margin:0;">// Enter a problem above (or click a preset) and run the Arena.</pre>
+          <div class="arena-prose" id="arenaSoloOut">Enter a problem above (or click an example) to see raw unassisted LLM output here.</div>
         </div>
+
         <div class="panel">
-          <div class="panel-head" style="margin-bottom:10px;">
-            <span class="status status-pass">CGRM f64 + DSL</span>
-            <h3 style="margin:0;">Same LLM + CGRM</h3>
+          <div class="panel-head" style="margin-bottom:12px;">
+            <span class="status status-pass">Model B · + CGRM Verifier</span>
             <span id="arenaCgrmMeta" class="mono" style="margin-left:auto;color:var(--teal);">—</span>
           </div>
-          <pre class="code" id="arenaCgrmOut" style="min-height:190px;max-height:360px;overflow-y:auto;white-space:pre-wrap;margin:0;">// Compiled compact DSL and exact float64 / Cl(0,0,1) results appear here.</pre>
+          <div id="arenaCgrmCard">
+            <div class="arena-prose" style="color:var(--ink-3);">Verified float64 / Cl(0,0,1) answer, error budget, and compiled compact DSL appear here.</div>
+          </div>
         </div>
       </div>
     </section>
@@ -1182,6 +1314,89 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
       decay: "Radioactive decay N0 = 2500 +/- 15, lam = 0.087 +/- 0.0025, t = 14.3 +/- 0.08. Compute N = N0 * exp(-(lam * t)) and its RSS error.",
       bitwise: "For e = 0x510e527f, compute SHA-256 Sigma1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25) in 32-bit hex."
     };
+    let turnstileToken = "";
+    function onTurnstileOk(token) {
+      turnstileToken = token;
+      document.getElementById("arenaStatus").textContent = "Cloudflare Turnstile verified · Ready to run.";
+    }
+    function onTurnstileExpired() {
+      turnstileToken = "";
+      document.getElementById("arenaStatus").textContent = "Turnstile token expired — please re-verify.";
+    }
+    function cleanLatexForDisplay(txt) {
+      return String(txt || "")
+        .replace(/\\\[|\\\]|\\\(|\\\)/g, "")
+        .replace(/\\times/g, "×").replace(/\\pm/g, "±").replace(/\\approx/g, "≈")
+        .replace(/\\pi/g, "π").replace(/\\sqrt\{([^}]+)\}/g, "√($1)")
+        .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, "($1) / ($2)")
+        .replace(/\\text\{([^}]+)\}/g, "$1")
+        .trim();
+    }
+    function renderCgrmCard(cgrm) {
+      const container = document.getElementById("arenaCgrmCard");
+      container.textContent = "";
+      const results = cgrm.results || [];
+      const last = [...results].reverse().find((r) => r && r.ok && (r.kind === "dual" || r.kind === "scalar" || r.kind === "bool")) || results[results.length - 1];
+
+      const hero = document.createElement("div");
+      hero.className = "arena-answer-hero";
+      const lbl = document.createElement("div");
+      lbl.className = "arena-answer-label";
+      const valEl = document.createElement("div");
+      valEl.className = "arena-answer-value";
+      const metaEl = document.createElement("div");
+      metaEl.className = "arena-answer-meta";
+
+      if (!last || !last.ok) {
+        lbl.textContent = "CGRM Status";
+        valEl.textContent = last ? (last.error || "No executable commands") : "No mathematical commands emitted";
+      } else if (last.kind === "dual") {
+        lbl.textContent = "Exact Verified Result · Cl(0,0,1) Dual Error Theory";
+        valEl.textContent = `${Number(last.value).toPrecision(10)} ± ${Number(last.err_rss).toPrecision(6)}`;
+        const items = [];
+        if (last.rel_err !== null && last.rel_err !== undefined) items.push(`Rel. err: ${(last.rel_err * 100).toFixed(4)}%`);
+        if (last.err_max !== undefined) items.push(`Max bound: ±${Number(last.err_max).toPrecision(5)}`);
+        if (last.error_budget && Object.keys(last.error_budget).length) {
+          const dom = Object.entries(last.error_budget).sort((a, b) => b[1] - a[1])[0];
+          items.push(`Dominant source: ${dom[0]} (±${Number(dom[1]).toPrecision(4)})`);
+        }
+        items.forEach((txt) => { const s = document.createElement("span"); s.textContent = txt; metaEl.appendChild(s); });
+      } else if (last.hex) {
+        lbl.textContent = "Exact Verified Result · 32-Bit Unsigned Bitwise";
+        valEl.textContent = last.hex;
+        const s = document.createElement("span");
+        s.textContent = `uint32: ${Math.trunc(last.value)}`;
+        metaEl.appendChild(s);
+      } else {
+        lbl.textContent = "Exact Verified Result · IEEE-754 float64";
+        valEl.textContent = typeof last.value === "number" ? Number(last.value).toPrecision(12).replace(/\.?0+$/, "") : String(last.value);
+      }
+      hero.appendChild(lbl); hero.appendChild(valEl);
+      if (metaEl.childNodes.length) hero.appendChild(metaEl);
+      container.appendChild(hero);
+
+      const dslCmds = (cgrm.commands || []).filter((c) => c.op === "eval" && c.code).map((c) => c.code);
+      const asserts = (cgrm.commands || []).filter((c) => c.op === "assert").map((c) => `${c.s} = ${c.o}${c.err ? " ± " + c.err : ""}`);
+      const d1 = document.createElement("details");
+      d1.className = "arena-details";
+      d1.open = true;
+      const s1 = document.createElement("summary");
+      s1.textContent = `Compiled Compact DSL (${(cgrm.commands || []).length} cmd${(cgrm.commands || []).length === 1 ? "" : "s"})`;
+      const p1 = document.createElement("pre");
+      p1.textContent = [...asserts, ...dslCmds].join("\n") || JSON.stringify(cgrm.commands, null, 2);
+      d1.appendChild(s1); d1.appendChild(p1);
+      container.appendChild(d1);
+
+      const d2 = document.createElement("details");
+      d2.className = "arena-details";
+      const s2 = document.createElement("summary");
+      s2.textContent = "Inspect Full JSON Audit & Partial Derivatives";
+      const p2 = document.createElement("pre");
+      p2.textContent = JSON.stringify({ commands: cgrm.commands, results: cgrm.results }, null, 2);
+      d2.appendChild(s2); d2.appendChild(p2);
+      container.appendChild(d2);
+    }
+
     function updateArenaCount() {
       const len = document.getElementById("arenaPrompt").value.length;
       document.getElementById("arenaCharCount").textContent = `${len} / 400`;
@@ -1193,11 +1408,18 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
     function clearArena() {
       document.getElementById("arenaPrompt").value = "";
       updateArenaCount();
+      document.getElementById("arenaSummary").classList.remove("show");
       document.getElementById("arenaSoloMeta").textContent = "—";
       document.getElementById("arenaCgrmMeta").textContent = "—";
-      document.getElementById("arenaSoloOut").textContent = "// Enter a problem above (or click a preset) and run the Arena.";
-      document.getElementById("arenaCgrmOut").textContent = "// Compiled compact DSL and exact float64 / Cl(0,0,1) results appear here.";
-      document.getElementById("arenaStatus").textContent = "Ready · 12 runs/hr per IP · Zero eval() · Isolated ephemeral kernel.";
+      document.getElementById("arenaSoloOut").textContent = "Enter a problem above (or click an example) to see raw unassisted LLM output here.";
+      const card = document.getElementById("arenaCgrmCard");
+      card.textContent = "";
+      const ph = document.createElement("div");
+      ph.className = "arena-prose";
+      ph.style.color = "var(--ink-3)";
+      ph.textContent = "Verified float64 / Cl(0,0,1) answer, error budget, and compiled compact DSL appear here.";
+      card.appendChild(ph);
+      document.getElementById("arenaStatus").textContent = "Ready · 12 runs/hr per IP.";
     }
     updateArenaCount();
 
@@ -1206,32 +1428,42 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
       const model = document.getElementById("arenaModel").value;
       const btn = document.getElementById("arenaRunBtn");
       const status = document.getElementById("arenaStatus");
-      if (!prompt) return;
+      if (!prompt) { status.textContent = "Enter a problem or click an example chip first."; return; }
+      if (!turnstileToken) { status.textContent = "Waiting for Cloudflare Turnstile verification check..."; return; }
       btn.disabled = true; btn.textContent = "Running...";
-      status.textContent = "Calling Workers AI (Unassisted vs. CGRM Compiler) in parallel...";
-      document.getElementById("arenaSoloOut").textContent = "Thinking...";
-      document.getElementById("arenaCgrmOut").textContent = "Compiling to CGRM DSL & executing in float64...";
+      document.getElementById("arenaSummary").classList.remove("show");
+      status.textContent = "Running Unassisted LLM vs. LLM + CGRM in parallel on Workers AI...";
+      document.getElementById("arenaSoloOut").textContent = "Generating unassisted Chain-of-Thought...";
+      const card = document.getElementById("arenaCgrmCard");
+      card.textContent = "";
+      const loading = document.createElement("div");
+      loading.className = "arena-prose";
+      loading.textContent = "Compiling to CGRM compact DSL and verifying in float64...";
+      card.appendChild(loading);
       try {
         const resp = await fetch("/api/arena", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt, model })
+          body: JSON.stringify({ prompt, model, turnstile_token: turnstileToken })
         });
         const data = await resp.json();
+        if (window.turnstile) { window.turnstile.reset(); turnstileToken = ""; }
         if (!resp.ok || !data.ok) {
-          status.textContent = `Error (${resp.status}): ${data.error || "Request blocked"}`;
+          status.textContent = `Blocked (${resp.status}): ${data.error || "Request rejected"}`;
           document.getElementById("arenaSoloOut").textContent = data.error || "Error";
-          document.getElementById("arenaCgrmOut").textContent = "";
           return;
         }
-        status.textContent = `Model: ${data.model} · Remaining quota this hour: ${data.remaining_quota}/12`;
-        document.getElementById("arenaSoloMeta").textContent = `${data.solo.latency_ms} ms`;
-        document.getElementById("arenaSoloOut").textContent = data.solo.reply || "(empty response)";
-        document.getElementById("arenaCgrmMeta").textContent = `LLM ${data.cgrm.llm_ms} ms · CGRM ${data.cgrm.cgrm_ms} ms`;
-        document.getElementById("arenaCgrmOut").textContent = JSON.stringify({
-          compiled_commands: data.cgrm.commands,
-          cgrm_exact_results: data.cgrm.results
-        }, null, 2);
+        status.textContent = `${data.model} · Remaining quota: ${data.remaining_quota}/12 this hour`;
+        document.getElementById("arenaSoloMeta").textContent = `${(data.solo.latency_ms / 1000).toFixed(2)} s`;
+        document.getElementById("arenaSoloOut").textContent = cleanLatexForDisplay(data.solo.reply) || "(empty response)";
+        const cgrmTotal = data.cgrm.llm_ms + data.cgrm.cgrm_ms;
+        document.getElementById("arenaCgrmMeta").textContent = `${(cgrmTotal / 1000).toFixed(2)} s (kernel ${data.cgrm.cgrm_ms} ms)`;
+        renderCgrmCard(data.cgrm);
+
+        const speedup = cgrmTotal > 0 ? (data.solo.latency_ms / cgrmTotal).toFixed(2) : "—";
+        document.getElementById("arenaVerdict").textContent = `Side-by-Side Verified · ${data.model.split("/").pop()}`;
+        document.getElementById("arenaDelta").textContent = `Unassisted ${(data.solo.latency_ms / 1000).toFixed(2)} s vs. CGRM ${(cgrmTotal / 1000).toFixed(2)} s (${speedup}×) · Kernel ${data.cgrm.cgrm_ms} ms`;
+        document.getElementById("arenaSummary").classList.add("show");
       } catch (err) {
         status.textContent = `Network error: ${err.message}`;
       } finally {
