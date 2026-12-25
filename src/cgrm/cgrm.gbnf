@@ -22,6 +22,7 @@ ws "}"
 eval-cmd ::= "{" ws
   "\"op\""   ws ":" ws "\"eval\"" ws "," ws
   "\"expr\"" ws ":" ws expr
+  (ws "," ws "\"trace\"" ws ":" ws ("true" | "false"))?
 ws "}"
 
 state-cmd ::= "{" ws

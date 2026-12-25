@@ -4,6 +4,14 @@ All notable changes to **CGRM** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Clifford Dual Numbers $Cl(0,0,1)$ & Error Theory (`src/cgrm/dual.py`):** First-order multi-variable forward-mode automatic differentiation and exact `float64` uncertainty propagation (`err` field on numeric `assert`), returning exact analytical `partials`, quadrature `err_rss`, worst-case linear `err_max`, `rel_err`, and per-variable `error_budget`.
+- **Elementary Transcendental Unary Operators:** Added `sqrt`, `sin`, `cos`, `exp`, and `log` to the canonical AST schema (`src/cgrm/schema.py`, `src/cgrm/cgrm.gbnf`, `src/cgrm/engine.py`, `src/cgrm/mcp_server.py`) for both exact `float64` scalars and dual numbers.
+- **Optional Step-by-Step AST Trace (`trace: true` on `eval`):** Emits an ordered post-order execution trace recording each sub-expression, intermediate value/uncertainty, and selected numerical path (`rotor_cl20`, `ieee754_f64_fallback`, `dual_cl001`, or `clifford_cl128`).
+- **Error Theory Tests & Benchmark:** Added `tests/test_dual_error_theory.py` and `benchmarks/benchmark_error_theory.py`.
+
 ## [1.0.0] - 2026-12-21
 
 ### Added

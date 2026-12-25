@@ -180,9 +180,41 @@ def test_mcp_dual_error_roundtrip():
             "t": "bin", "op": "mul",
             "a": {"t": "bin", "op": "mul", "a": {"t": "num", "v": 0.5}, "b": {"t": "var", "name": "m"}},
             "b": {"t": "bin", "op": "pow", "a": {"t": "var", "name": "v"}, "b": {"t": "num", "v": 2}},
-        }
+        },
+        "trace": True,
     })
     assert e_res["ok"] and e_res["kind"] == "dual"
     assert math.isclose(e_res["value"], 100.0, rel_tol=1e-14)
     # dE/dm = 50, dE/dv = 20 -> sigma_E = sqrt((50*0.01)^2 + (20*0.2)^2) = sqrt(0.25 + 16)
     assert math.isclose(e_res["err_rss"], math.sqrt(16.25), rel_tol=1e-14)
+    assert "trace" in e_res and len(e_res["trace"]) == 5
+    assert e_res["trace"][-1]["path"] == "dual_cl001"
+
+
+def test_eval_step_by_step_trace_and_numerical_path_selection():
+    eng = _make_engine()
+    # Default trace=False omits trace key
+    no_trace = eng.execute_json(json.dumps({
+        "op": "eval",
+        "expr": {"t": "bin", "op": "add", "a": {"t": "num", "v": 10}, "b": {"t": "num", "v": 5}},
+    }))
+    assert no_trace["ok"] and "trace" not in no_trace
+
+    # Moderate magnitude uses Cl(2,0) rotor path
+    rotor_res = eng.execute_json(json.dumps({
+        "op": "eval",
+        "trace": True,
+        "expr": {"t": "bin", "op": "add", "a": {"t": "num", "v": 10}, "b": {"t": "num", "v": 5}},
+    }))
+    assert rotor_res["ok"] and len(rotor_res["trace"]) == 1
+    assert rotor_res["trace"][0]["path"] == "rotor_cl20"
+    assert rotor_res["trace"][0]["expr"] == "(10 + 5)"
+
+    # Large-magnitude cancellation triggers IEEE-754 float64 fallback path
+    fallback_res = eng.execute_json(json.dumps({
+        "op": "eval",
+        "trace": True,
+        "expr": {"t": "bin", "op": "sub", "a": {"t": "num", "v": 1e12}, "b": {"t": "num", "v": 999999999996.0}},
+    }))
+    assert fallback_res["ok"] and fallback_res["value"] == 4.0
+    assert fallback_res["trace"][0]["path"] == "ieee754_f64_fallback"

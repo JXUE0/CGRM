@@ -223,25 +223,27 @@ class CGRMEngine:
     @torch.no_grad()
     def _exec_eval(self, cmd: EvalCmd) -> dict[str, Any]:
         t0 = time.perf_counter()
+        trace_log: list[dict[str, Any]] | None = [] if cmd.trace else None
         try:
-            val = self._eval_node(cmd.expr, prefer_vector=False)
+            val = self._eval_node(cmd.expr, prefer_vector=False, trace_log=trace_log)
         except _DomainError as exc:
             return _err_response(CGRMError(code="ERR_DOMAIN", message=exc.message, hint=exc.hint))
         except (ZeroDivisionError, OverflowError, ValueError) as exc:
             return _err_response(CGRMError(code="ERR_DOMAIN", message=f"Arithmetic domain error: {exc}"))
 
         dt_ms = (time.perf_counter() - t0) * 1000.0
+        extra: dict[str, Any] = {"trace": trace_log} if trace_log is not None else {}
         if isinstance(val, bool):
-            return {"ok": True, "kind": "bool", "value": val, "latency_ms": round(dt_ms, 4)}
+            return {"ok": True, "kind": "bool", "value": val, **extra, "latency_ms": round(dt_ms, 4)}
         if isinstance(val, DualNumber):
             prop = val.propagate_uncertainty(self.model.scalar_err_store)
-            return {"ok": True, "kind": "dual", **prop, "latency_ms": round(dt_ms, 4)}
+            return {"ok": True, "kind": "dual", **prop, **extra, "latency_ms": round(dt_ms, 4)}
         if isinstance(val, float):
             if not math.isfinite(val):
                 return _err_response(
                     CGRMError(code="ERR_DOMAIN", message="Evaluation produced a non-finite float64 result.")
                 )
-            return {"ok": True, "kind": "scalar", "value": val, "latency_ms": round(dt_ms, 4)}
+            return {"ok": True, "kind": "scalar", "value": val, **extra, "latency_ms": round(dt_ms, 4)}
         if isinstance(val, Multivector):
             mv_dict = val.to_dict()
             if not (
@@ -252,7 +254,7 @@ class CGRMEngine:
                 return _err_response(
                     CGRMError(code="ERR_DOMAIN", message="Evaluation produced a non-finite multivector result.")
                 )
-            return {"ok": True, "kind": "multivector", "value": mv_dict, "latency_ms": round(dt_ms, 4)}
+            return {"ok": True, "kind": "multivector", "value": mv_dict, **extra, "latency_ms": round(dt_ms, 4)}
         if isinstance(val, torch.Tensor):
             if not bool(torch.isfinite(val).all().item()):
                 return _err_response(
@@ -271,6 +273,7 @@ class CGRMEngine:
                 "ok": True,
                 "kind": "vector",
                 "value": {"norm": round(norm, 6), "top_k": top},
+                **extra,
                 "latency_ms": round(dt_ms, 4),
             }
         return _err_response(CGRMError(code="ERR_DOMAIN", message="Unexpected evaluation result type."))
@@ -304,120 +307,202 @@ class CGRMEngine:
     def _is_scalar_or_dual(val: EvalValue) -> bool:
         return isinstance(val, DualNumber) or (isinstance(val, (int, float)) and not isinstance(val, bool))
 
-    def _eval_node(self, node: ASTExpr, prefer_vector: bool = False) -> EvalValue:
+    @staticmethod
+    def _format_expr(node: ASTExpr) -> str:
+        if isinstance(node, ConstNode):
+            return f"{node.v:g}"
+        if isinstance(node, VarNode):
+            return node.name
+        if isinstance(node, UnaryNode):
+            return f"{node.op}({CGRMEngine._format_expr(node.a)})"
+        if isinstance(node, BinaryNode):
+            sym = {
+                "add": "+", "sub": "-", "mul": "*", "div": "/", "pow": "^",
+                "and": "and", "or": "or", "eq": "==", "lt": "<", "gt": ">",
+            }.get(node.op)
+            if sym:
+                return f"({CGRMEngine._format_expr(node.a)} {sym} {CGRMEngine._format_expr(node.b)})"
+            return f"{node.op}({CGRMEngine._format_expr(node.a)}, {CGRMEngine._format_expr(node.b)})"
+        return "?"
+
+    def _record_trace(
+        self,
+        trace_log: list[dict[str, Any]] | None,
+        op: str,
+        node: ASTExpr,
+        result: EvalValue,
+        path: str,
+    ) -> None:
+        if trace_log is None:
+            return
+        if isinstance(result, DualNumber):
+            prop = result.propagate_uncertainty(self.model.scalar_err_store)
+            val_repr: Any = {"value": prop["value"], "err_rss": prop["err_rss"], "partials": prop["partials"]}
+        elif isinstance(result, Multivector):
+            val_repr = result.to_dict()
+        elif isinstance(result, torch.Tensor):
+            val_repr = {"vector_norm": round(float(torch.norm(result).item()), 6)}
+        else:
+            val_repr = result
+        trace_log.append({
+            "step": len(trace_log) + 1,
+            "op": op,
+            "expr": self._format_expr(node),
+            "result": val_repr,
+            "path": path,
+        })
+
+    def _eval_node(
+        self,
+        node: ASTExpr,
+        prefer_vector: bool = False,
+        trace_log: list[dict[str, Any]] | None = None,
+    ) -> EvalValue:
         if isinstance(node, ConstNode):
             return float(node.v)
         if isinstance(node, VarNode):
-            return self._lookup_var(node.name, prefer_vector=prefer_vector)
+            res = self._lookup_var(node.name, prefer_vector=prefer_vector)
+            path = "dual_cl001" if isinstance(res, DualNumber) else ("clifford_cl128" if isinstance(res, torch.Tensor) else "scalar_f64")
+            self._record_trace(trace_log, "var", node, res, path)
+            return res
         if isinstance(node, UnaryNode):
-            return self._eval_unary(node, prefer_vector=prefer_vector)
+            return self._eval_unary(node, prefer_vector=prefer_vector, trace_log=trace_log)
         if isinstance(node, BinaryNode):
-            return self._eval_binary(node, prefer_vector=prefer_vector)
+            return self._eval_binary(node, prefer_vector=prefer_vector, trace_log=trace_log)
         raise _DomainError(f"Unsupported AST node: {type(node).__name__}")
 
-    def _eval_unary(self, node: UnaryNode, prefer_vector: bool = False) -> EvalValue:
+    def _eval_unary(
+        self,
+        node: UnaryNode,
+        prefer_vector: bool = False,
+        trace_log: list[dict[str, Any]] | None = None,
+    ) -> EvalValue:
         op = node.op
         child_pref = prefer_vector and op in ("neg", "inv", "rev")
-        a = self._eval_node(node.a, prefer_vector=child_pref)
+        a = self._eval_node(node.a, prefer_vector=child_pref, trace_log=trace_log)
+        res: EvalValue
+        path = "dual_cl001" if isinstance(a, DualNumber) else ("clifford_cl128" if isinstance(a, (torch.Tensor, Multivector)) else "scalar_f64")
         if op == "neg":
             if isinstance(a, DualNumber):
-                return a.neg()
-            if self._is_scalar(a):
-                return -float(a)
-            if isinstance(a, torch.Tensor):
-                return -a
-            raise _DomainError("Operator 'neg' requires a scalar or vector.")
-        if op == "abs":
+                res = a.neg()
+            elif self._is_scalar(a):
+                res = -float(a)
+            elif isinstance(a, torch.Tensor):
+                res = -a
+            else:
+                raise _DomainError("Operator 'neg' requires a scalar or vector.")
+        elif op == "abs":
             if isinstance(a, DualNumber):
-                return a.abs()
-            if self._is_scalar(a):
-                return abs(float(a))
-            if isinstance(a, torch.Tensor):
-                return float(torch.norm(a).item())
-            raise _DomainError("Operator 'abs' requires a scalar or vector.")
-        if op == "not":
+                res = a.abs()
+            elif self._is_scalar(a):
+                res = abs(float(a))
+            elif isinstance(a, torch.Tensor):
+                res = float(torch.norm(a).item())
+            else:
+                raise _DomainError("Operator 'abs' requires a scalar or vector.")
+        elif op == "not":
             if isinstance(a, bool):
-                return not a
-            if isinstance(a, DualNumber):
-                return not bool(a.val)
-            if isinstance(a, float):
+                res = not a
+            elif isinstance(a, DualNumber):
+                res = not bool(a.val)
+            elif isinstance(a, float):
                 if not math.isfinite(a):
                     raise _DomainError("Operator 'not' received a non-finite scalar.")
-                return not bool(a)
-            raise _DomainError("Operator 'not' requires a boolean or scalar.")
-        if op == "inv":
+                res = not bool(a)
+            else:
+                raise _DomainError("Operator 'not' requires a boolean or scalar.")
+        elif op == "inv":
             if isinstance(a, DualNumber):
-                return a.inv()
-            if self._is_scalar(a):
+                res = a.inv()
+            elif self._is_scalar(a):
                 if float(a) == 0.0:
                     raise _DomainError("Division by zero in 'inv(0)'.", hint="Operand must be non-zero.")
-                return 1.0 / float(a)
-            if isinstance(a, torch.Tensor):
+                res = 1.0 / float(a)
+            elif isinstance(a, torch.Tensor):
                 norm_sq = float((a @ a).item())
                 if norm_sq == 0.0 or not math.isfinite(norm_sq):
                     raise _DomainError("Zero-norm or non-finite vector cannot be inverted.")
-                return a / norm_sq
-            raise _DomainError("Operator 'inv' requires a scalar or vector.")
-        if op == "rev":
+                res = a / norm_sq
+            else:
+                raise _DomainError("Operator 'inv' requires a scalar or vector.")
+        elif op == "rev":
             if isinstance(a, Multivector):
-                return Multivector(scalar=a.scalar, bivector=-a.bivector, reversed=not a.reversed)
-            if self._is_scalar_or_dual(a) or isinstance(a, torch.Tensor):
-                return a
-            raise _DomainError("Operator 'rev' requires a scalar, vector, or multivector.")
-        if op in ("sqrt", "sin", "cos", "exp", "log"):
+                res = Multivector(scalar=a.scalar, bivector=-a.bivector, reversed=not a.reversed)
+            elif self._is_scalar_or_dual(a) or isinstance(a, torch.Tensor):
+                res = a
+            else:
+                raise _DomainError("Operator 'rev' requires a scalar, vector, or multivector.")
+        elif op in ("sqrt", "sin", "cos", "exp", "log"):
             if isinstance(a, DualNumber):
-                return getattr(a, op)()
-            if self._is_scalar(a):
+                res = getattr(a, op)()
+            elif self._is_scalar(a):
                 fa = float(a)
                 if op == "sqrt":
                     if fa < 0.0:
                         raise _DomainError("sqrt() requires a non-negative operand.")
-                    return math.sqrt(fa)
-                if op == "log":
+                    res = math.sqrt(fa)
+                elif op == "log":
                     if fa <= 0.0:
                         raise _DomainError("log() requires a strictly positive operand.")
-                    return math.log(fa)
-                res = getattr(math, op)(fa)
-                if not math.isfinite(res):
-                    raise _DomainError(f"Operator '{op}' overflowed float64.")
-                return res
-            raise _DomainError(f"Operator '{op}' requires a scalar operand.")
-        raise _DomainError(f"Unknown unary operator '{op}'.")
+                    res = math.log(fa)
+                else:
+                    res = getattr(math, op)(fa)
+                    if not math.isfinite(res):
+                        raise _DomainError(f"Operator '{op}' overflowed float64.")
+            else:
+                raise _DomainError(f"Operator '{op}' requires a scalar operand.")
+        else:
+            raise _DomainError(f"Unknown unary operator '{op}'.")
+        self._record_trace(trace_log, op, node, res, path)
+        return res
 
-    def _eval_binary(self, node: BinaryNode, prefer_vector: bool = False) -> EvalValue:
+    def _eval_binary(
+        self,
+        node: BinaryNode,
+        prefer_vector: bool = False,
+        trace_log: list[dict[str, Any]] | None = None,
+    ) -> EvalValue:
         op = node.op
         if op in ("dot", "wedge", "geo"):
-            a = self._eval_node(node.a, prefer_vector=True)
-            b = self._eval_node(node.b, prefer_vector=True)
+            a = self._eval_node(node.a, prefer_vector=True, trace_log=trace_log)
+            b = self._eval_node(node.b, prefer_vector=True, trace_log=trace_log)
             if not (isinstance(a, torch.Tensor) and isinstance(b, torch.Tensor)):
                 raise _DomainError(f"Operator '{op}' requires two Clifford vectors.")
             if not (bool(torch.isfinite(a).all().item()) and bool(torch.isfinite(b).all().item())):
                 raise _DomainError(f"Operator '{op}' received a non-finite vector.")
             if op == "dot":
-                res = float((a @ b).item())
-                if not math.isfinite(res):
+                res_dot = float((a @ b).item())
+                if not math.isfinite(res_dot):
                     raise _DomainError("Dot product overflowed float64.")
-                return res
+                self._record_trace(trace_log, op, node, res_dot, "clifford_cl128")
+                return res_dot
             biv = torch.outer(a, b) - torch.outer(b, a)
             if not bool(torch.isfinite(biv).all().item()):
                 raise _DomainError(f"Operator '{op}' bivector overflowed float64.")
             if op == "wedge":
-                res = float(torch.norm(biv).item() / math.sqrt(2.0))
-                if not math.isfinite(res):
+                res_w = float(torch.norm(biv).item() / math.sqrt(2.0))
+                if not math.isfinite(res_w):
                     raise _DomainError("Wedge product norm overflowed float64.")
-                return res
-            return Multivector(scalar=float((a @ b).item()), bivector=0.5 * biv, reversed=False)
+                self._record_trace(trace_log, op, node, res_w, "clifford_cl128")
+                return res_w
+            res_mv = Multivector(scalar=float((a @ b).item()), bivector=0.5 * biv, reversed=False)
+            self._record_trace(trace_log, op, node, res_mv, "clifford_cl128")
+            return res_mv
 
         if op in ("add", "sub"):
-            a = self._eval_node(node.a, prefer_vector=prefer_vector)
-            b = self._eval_node(node.b, prefer_vector=prefer_vector)
+            a = self._eval_node(node.a, prefer_vector=prefer_vector, trace_log=trace_log)
+            b = self._eval_node(node.b, prefer_vector=prefer_vector, trace_log=trace_log)
         elif op == "mul" and prefer_vector:
             # In vector context, allow scalar * vector where scalar may be ConstNode or scalar-only var
-            a = self._eval_node(node.a, prefer_vector=isinstance(node.a, VarNode) and self.model.vec(node.a.name) is not None and not isinstance(node.b, VarNode))
-            b = self._eval_node(node.b, prefer_vector=not isinstance(a, torch.Tensor))
+            a = self._eval_node(
+                node.a,
+                prefer_vector=isinstance(node.a, VarNode) and self.model.vec(node.a.name) is not None and not isinstance(node.b, VarNode),
+                trace_log=trace_log,
+            )
+            b = self._eval_node(node.b, prefer_vector=not isinstance(a, torch.Tensor), trace_log=trace_log)
         else:
-            a = self._eval_node(node.a, prefer_vector=False)
-            b = self._eval_node(node.b, prefer_vector=False)
+            a = self._eval_node(node.a, prefer_vector=False, trace_log=trace_log)
+            b = self._eval_node(node.b, prefer_vector=False, trace_log=trace_log)
 
         if isinstance(a, Multivector) or isinstance(b, Multivector):
             raise _DomainError(
@@ -425,82 +510,100 @@ class CGRMEngine:
                 hint="Only 'rev' can wrap a 'geo' multivector, or use 'dot'/'wedge' for scalar results.",
             )
 
+        res: EvalValue
+        path = "scalar_f64"
         if op in ("add", "sub"):
             if self._is_scalar_or_dual(a) and self._is_scalar_or_dual(b):
                 if isinstance(a, DualNumber) or isinstance(b, DualNumber):
                     da, db = DualNumber.lift(a), DualNumber.lift(b)
-                    return da.sub(db) if op == "sub" else da.add(db)
-                return self.model._rotor_add_sub(float(a), float(b), sub=(op == "sub"))
-            if isinstance(a, torch.Tensor) and isinstance(b, torch.Tensor):
-                return a + b if op == "add" else a - b
-            raise _DomainError(f"Operator '{op}' requires matching scalar or vector operands.")
-
-        if op == "mul":
+                    res = da.sub(db) if op == "sub" else da.add(db)
+                    path = "dual_cl001"
+                else:
+                    fa, fb = float(a), float(b)
+                    direct = fa - fb if op == "sub" else fa + fb
+                    max_mag = max(abs(fa), abs(fb), 1.0)
+                    path = "ieee754_f64_fallback" if (max_mag > 1e6 or abs(direct) < 1e-3 * max_mag) else "rotor_cl20"
+                    res = self.model._rotor_add_sub(fa, fb, sub=(op == "sub"))
+            elif isinstance(a, torch.Tensor) and isinstance(b, torch.Tensor):
+                res = a + b if op == "add" else a - b
+                path = "clifford_cl128"
+            else:
+                raise _DomainError(f"Operator '{op}' requires matching scalar or vector operands.")
+        elif op == "mul":
             if self._is_scalar_or_dual(a) and self._is_scalar_or_dual(b):
                 if isinstance(a, DualNumber) or isinstance(b, DualNumber):
-                    return DualNumber.lift(a).mul(b)
-                res = float(a) * float(b)
-                if not math.isfinite(res):
-                    raise _DomainError("Multiplication overflowed float64.")
-                return res
-            if self._is_scalar(a) and isinstance(b, torch.Tensor):
+                    res = DualNumber.lift(a).mul(b)
+                    path = "dual_cl001"
+                else:
+                    res = float(a) * float(b)
+                    if not math.isfinite(res):
+                        raise _DomainError("Multiplication overflowed float64.")
+            elif self._is_scalar(a) and isinstance(b, torch.Tensor):
                 res = float(a) * b
                 if not bool(torch.isfinite(res).all().item()):
                     raise _DomainError("Scalar-vector multiplication overflowed float64.")
-                return res
-            if isinstance(a, torch.Tensor) and self._is_scalar(b):
+                path = "clifford_cl128"
+            elif isinstance(a, torch.Tensor) and self._is_scalar(b):
                 res = a * float(b)
                 if not bool(torch.isfinite(res).all().item()):
                     raise _DomainError("Vector-scalar multiplication overflowed float64.")
-                return res
-            raise _DomainError("Operator 'mul' requires scalars or scalar × vector.")
-
-        if op == "div":
+                path = "clifford_cl128"
+            else:
+                raise _DomainError("Operator 'mul' requires scalars or scalar × vector.")
+        elif op == "div":
             if self._is_scalar_or_dual(a) and self._is_scalar_or_dual(b):
                 if isinstance(a, DualNumber) or isinstance(b, DualNumber):
-                    return DualNumber.lift(a).div(b)
-                if float(b) == 0.0:
-                    raise _DomainError("Division by zero.", hint="Ensure divisor is non-zero.")
-                res = float(a) / float(b)
-                if not math.isfinite(res):
-                    raise _DomainError("Division overflowed float64.")
-                return res
-            raise _DomainError("Operator 'div' requires two scalars.")
-
-        if op == "pow":
+                    res = DualNumber.lift(a).div(b)
+                    path = "dual_cl001"
+                else:
+                    if float(b) == 0.0:
+                        raise _DomainError("Division by zero.", hint="Ensure divisor is non-zero.")
+                    res = float(a) / float(b)
+                    if not math.isfinite(res):
+                        raise _DomainError("Division overflowed float64.")
+            else:
+                raise _DomainError("Operator 'div' requires two scalars.")
+        elif op == "pow":
             if self._is_scalar_or_dual(a) and self._is_scalar_or_dual(b):
                 if isinstance(a, DualNumber) or isinstance(b, DualNumber):
-                    return DualNumber.lift(a).pow(b)
-                try:
-                    res = float(a) ** float(b)
-                except (ValueError, OverflowError, ZeroDivisionError) as exc:
-                    raise _DomainError(f"Invalid power operation: {exc}") from exc
-                if isinstance(res, complex) or not math.isfinite(res):
-                    raise _DomainError("Power operation produced a complex or non-finite value.")
-                return float(res)
-            raise _DomainError("Operator 'pow' requires two scalars.")
-
-        if op in ("and", "or"):
+                    res = DualNumber.lift(a).pow(b)
+                    path = "dual_cl001"
+                else:
+                    try:
+                        res_p = float(a) ** float(b)
+                    except (ValueError, OverflowError, ZeroDivisionError) as exc:
+                        raise _DomainError(f"Invalid power operation: {exc}") from exc
+                    if isinstance(res_p, complex) or not math.isfinite(res_p):
+                        raise _DomainError("Power operation produced a complex or non-finite value.")
+                    res = float(res_p)
+            else:
+                raise _DomainError("Operator 'pow' requires two scalars.")
+        elif op in ("and", "or"):
             if isinstance(a, (bool, float, DualNumber)) and isinstance(b, (bool, float, DualNumber)):
                 va = a.val if isinstance(a, DualNumber) else a
                 vb = b.val if isinstance(b, DualNumber) else b
                 if (isinstance(va, float) and not math.isfinite(va)) or (isinstance(vb, float) and not math.isfinite(vb)):
                     raise _DomainError(f"Operator '{op}' received a non-finite scalar.")
-                return (bool(va) and bool(vb)) if op == "and" else (bool(va) or bool(vb))
-            raise _DomainError(f"Operator '{op}' requires boolean or scalar operands.")
-
-        if op in ("eq", "lt", "gt"):
+                res = (bool(va) and bool(vb)) if op == "and" else (bool(va) or bool(vb))
+            else:
+                raise _DomainError(f"Operator '{op}' requires boolean or scalar operands.")
+        elif op in ("eq", "lt", "gt"):
             if self._is_scalar_or_dual(a) and self._is_scalar_or_dual(b):
                 fa = a.val if isinstance(a, DualNumber) else float(a)
                 fb = b.val if isinstance(b, DualNumber) else float(b)
                 if not (math.isfinite(fa) and math.isfinite(fb)):
                     raise _DomainError(f"Operator '{op}' received a non-finite scalar.")
                 if op == "eq":
-                    return math.isclose(fa, fb, rel_tol=1e-9, abs_tol=1e-12)
-                return fa < fb if op == "lt" else fa > fb
-            raise _DomainError(f"Operator '{op}' requires two scalars.")
+                    res = math.isclose(fa, fb, rel_tol=1e-9, abs_tol=1e-12)
+                else:
+                    res = fa < fb if op == "lt" else fa > fb
+            else:
+                raise _DomainError(f"Operator '{op}' requires two scalars.")
+        else:
+            raise _DomainError(f"Unknown binary operator '{op}'.")
 
-        raise _DomainError(f"Unknown binary operator '{op}'.")
+        self._record_trace(trace_log, op, node, res, path)
+        return res
 
     # -----------------------------------------------------------------
     # 4. STATE

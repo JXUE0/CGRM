@@ -13,6 +13,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    StrictBool,
     StrictFloat,
     StrictInt,
     StringConstraints,
@@ -184,11 +185,12 @@ class QueryCmd(BaseModel):
 
 
 class EvalCmd(BaseModel):
-    """Exact float64 scalar/logical/Clifford AST evaluation."""
+    """Exact float64 scalar/logical/Clifford/dual AST evaluation (with optional step-by-step trace)."""
 
     model_config = ConfigDict(extra="forbid")
     op: Literal["eval"] = "eval"
     expr: ASTExpr
+    trace: StrictBool = False
 
 
 class StateCmd(BaseModel):
