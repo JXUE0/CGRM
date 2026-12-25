@@ -6,7 +6,7 @@ import math
 import re
 import unicodedata
 from collections.abc import Callable, Iterable
-from typing import Annotated, Any, Literal, Union
+from typing import Annotated, Any, Literal, Optional, Union
 
 from pydantic import (
     BaseModel,
@@ -98,7 +98,7 @@ class VarNode(BaseModel):
 class UnaryNode(BaseModel):
     model_config = ConfigDict(extra="forbid")
     t: Literal["un"] = "un"
-    op: Literal["neg", "not", "abs", "inv", "rev"]
+    op: Literal["neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "exp", "log"]
     a: ASTExpr
 
 
@@ -139,7 +139,7 @@ BinaryNode.model_rebuild()
 
 
 class AssertCmd(BaseModel):
-    """Stores a relational triple (Sherman-Morrison) or a float64 scalar binding."""
+    """Stores a relational triple (Sherman-Morrison) or a float64 scalar binding (with optional uncertainty err)."""
 
     model_config = ConfigDict(extra="forbid")
     op: Literal["assert"] = "assert"
@@ -147,6 +147,7 @@ class AssertCmd(BaseModel):
     r: Identifier
     o: Union[Annotated[StrictFloat, Field(allow_inf_nan=False)], Identifier]
     w: float = Field(default=1.0, ge=0.0, le=1.0, allow_inf_nan=False)
+    err: Optional[Annotated[StrictFloat, Field(ge=0.0, allow_inf_nan=False)]] = None
 
     @field_validator("o", mode="before")
     @classmethod
@@ -157,6 +158,17 @@ class AssertCmd(BaseModel):
             return float(val)
         if isinstance(val, float) and not math.isfinite(val):
             raise ValueError("Field 'o' must be a finite number.")
+        return val
+
+    @field_validator("err", mode="before")
+    @classmethod
+    def _validate_err_type(cls, val: Any) -> Any:
+        if val is None:
+            return None
+        if isinstance(val, bool) or isinstance(val, str):
+            raise ValueError("Field 'err' must be a non-negative finite number.")
+        if isinstance(val, int):
+            return float(val)
         return val
 
 
@@ -244,7 +256,7 @@ def _entity_exists(
     return False
 
 
-_UNARY_OPS = {"neg", "not", "abs", "inv", "rev"}
+_UNARY_OPS = {"neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "exp", "log"}
 _BINARY_OPS = {"add", "sub", "mul", "div", "pow", "geo", "wedge", "dot", "and", "or", "eq", "lt", "gt"}
 
 
@@ -273,6 +285,14 @@ def validate_command(
             message=f"Invalid field '{loc}': {err['msg']}",
             hint=hint,
         )
+
+    if isinstance(cmd, AssertCmd):
+        if cmd.err is not None and not isinstance(cmd.o, float):
+            return CGRMError(
+                code="ERR_DOMAIN",
+                message="Uncertainty field 'err' is only valid for numeric scalar assertions.",
+                hint="Pass a numeric 'o' value when specifying 'err', or omit 'err' for relational triples.",
+            )
 
     if isinstance(cmd, QueryCmd):
         wildcards = sum(1 for t in (cmd.s, cmd.r, cmd.o) if t == "?")

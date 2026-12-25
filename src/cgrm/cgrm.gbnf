@@ -8,6 +8,7 @@ assert-cmd ::= "{" ws
   "\"r\""  ws ":" ws ident-str ws "," ws
   "\"o\""  ws ":" ws (ident-str | number)
   (ws "," ws "\"w\"" ws ":" ws number)?
+  (ws "," ws "\"err\"" ws ":" ws number)?
 ws "}"
 
 query-cmd ::= "{" ws
@@ -55,6 +56,7 @@ binary-node ::= "{" ws
 ws "}"
 
 unary-op  ::= "\"neg\"" | "\"not\"" | "\"abs\"" | "\"inv\"" | "\"rev\""
+            | "\"sqrt\"" | "\"sin\"" | "\"cos\"" | "\"exp\"" | "\"log\""
 binary-op ::= "\"add\"" | "\"sub\"" | "\"mul\"" | "\"div\"" | "\"pow\""
             | "\"geo\"" | "\"wedge\"" | "\"dot\""
             | "\"and\"" | "\"or\"" | "\"eq\"" | "\"lt\"" | "\"gt\""

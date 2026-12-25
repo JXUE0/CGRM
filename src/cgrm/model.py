@@ -300,6 +300,7 @@ class CGRMCompleteModel(nn.Module):
         self.active_topic: str | None = None
         self.dynamic_facts_count: int = 0
         self.scalar_store: dict[str, tuple[str, float]] = {}
+        self.scalar_err_store: dict[str, float] = {}
         self.dynamic_triples: list[tuple[str, str, str, float]] = []
         self._replay_log: list[tuple[str, str, str, float]] = []
         self._session_added_edges: set[tuple[str, str, str]] = set()
@@ -349,6 +350,7 @@ class CGRMCompleteModel(nn.Module):
         else:
             self.P_inv_64.copy_((1.0 / 1e-4) * torch.eye(self.dim, dtype=torch.float64))
         self.scalar_store = dict(checkpoint.get("scalar_store", {}))
+        self.scalar_err_store = dict(checkpoint.get("scalar_err_store", {}))
         self.dynamic_triples = []
         self._replay_log = []
         self._session_added_edges = set()
@@ -474,7 +476,7 @@ class CGRMCompleteModel(nn.Module):
         return None
 
     @torch.no_grad()
-    def assert_scalar(self, s: str, r: str, value: float) -> dict:
+    def assert_scalar(self, s: str, r: str, value: float, err: float | None = None) -> dict:
         t0 = time.perf_counter()
         canon_s = (
             self.resolve_word(s)
@@ -489,10 +491,24 @@ class CGRMCompleteModel(nn.Module):
                 "message": f"Non-finite scalar value for '{canon_s}'.",
                 "hint": "Provide a finite float64 number.",
             }
+        err_f: float | None = None
+        if err is not None:
+            err_f = float(err)
+            if not math.isfinite(err_f) or err_f < 0.0:
+                return {
+                    "ok": False,
+                    "code": "ERR_DOMAIN",
+                    "message": f"Uncertainty 'err' for '{canon_s}' must be finite and >= 0.",
+                    "hint": "Provide a non-negative finite float64 uncertainty.",
+                }
         self.scalar_store[canon_s] = (r, val_f)
+        if err_f is not None and err_f > 0.0:
+            self.scalar_err_store[canon_s] = err_f
+        else:
+            self.scalar_err_store.pop(canon_s, None)
         self._known_relations_cache = None
         dt_ms = (time.perf_counter() - t0) * 1000.0
-        return {
+        out = {
             "ok": True,
             "kind": "scalar",
             "entity": canon_s,
@@ -500,6 +516,9 @@ class CGRMCompleteModel(nn.Module):
             "value": val_f,
             "latency_ms": round(dt_ms, 4),
         }
+        if err_f is not None and err_f > 0.0:
+            out["err"] = err_f
+        return out
 
     def _is_base_antonym(self, a: str, b: str) -> bool:
         for rel, target in self.axioms_index.get(a, []):
@@ -690,6 +709,7 @@ class CGRMCompleteModel(nn.Module):
         self.P_inv_64.copy_((1.0 / 1e-4) * torch.eye(self.dim, dtype=torch.float64))
         self.context_vector.zero_()
         self.scalar_store.clear()
+        self.scalar_err_store.clear()
         self.active_topic = None
         self.dynamic_facts_count = 0
 

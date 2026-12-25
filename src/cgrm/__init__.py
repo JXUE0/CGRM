@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from cgrm.dual import DualNumber
 from cgrm.engine import CGRMEngine
 from cgrm.mcp_server import create_server, resolve_weights_path
 from cgrm.model import CGRMCompleteModel, strip_accents
@@ -27,6 +28,7 @@ __all__ = [
     "CGRMCompleteModel",
     "CGRMEngine",
     "CGRMError",
+    "DualNumber",
     "EvalCmd",
     "QueryCmd",
     "StateCmd",

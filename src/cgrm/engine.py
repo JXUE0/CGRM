@@ -11,6 +11,7 @@ from typing import Any, Union
 import torch
 import torch.nn.functional as F
 
+from cgrm.dual import DualNumber
 from cgrm.model import CGRMCompleteModel, strip_accents
 from cgrm.schema import (
     ASTExpr,
@@ -57,7 +58,7 @@ class Multivector:
         }
 
 
-EvalValue = Union[float, bool, torch.Tensor, Multivector]
+EvalValue = Union[float, bool, DualNumber, torch.Tensor, Multivector]
 
 
 def _err_response(err: CGRMError) -> dict[str, Any]:
@@ -129,7 +130,7 @@ class CGRMEngine:
     # -----------------------------------------------------------------
     def _exec_assert(self, cmd: AssertCmd) -> dict[str, Any]:
         if isinstance(cmd.o, float):
-            res = self.model.assert_scalar(cmd.s, cmd.r, cmd.o)
+            res = self.model.assert_scalar(cmd.s, cmd.r, cmd.o, err=cmd.err)
             if not res["ok"]:
                 return _err_response(
                     CGRMError(code=res["code"], message=res["message"], hint=res.get("hint"))
@@ -232,6 +233,9 @@ class CGRMEngine:
         dt_ms = (time.perf_counter() - t0) * 1000.0
         if isinstance(val, bool):
             return {"ok": True, "kind": "bool", "value": val, "latency_ms": round(dt_ms, 4)}
+        if isinstance(val, DualNumber):
+            prop = val.propagate_uncertainty(self.model.scalar_err_store)
+            return {"ok": True, "kind": "dual", **prop, "latency_ms": round(dt_ms, 4)}
         if isinstance(val, float):
             if not math.isfinite(val):
                 return _err_response(
@@ -283,7 +287,10 @@ class CGRMEngine:
             )
 
         if canon in self.model.scalar_store:
-            return float(self.model.scalar_store[canon][1])
+            val = float(self.model.scalar_store[canon][1])
+            if canon in self.model.scalar_err_store:
+                return DualNumber.variable(canon, val)
+            return val
         v = self.model.vec(canon)
         if v is not None:
             return v.to(dtype=torch.float64)
@@ -292,6 +299,10 @@ class CGRMEngine:
     @staticmethod
     def _is_scalar(val: EvalValue) -> bool:
         return isinstance(val, (int, float)) and not isinstance(val, bool)
+
+    @staticmethod
+    def _is_scalar_or_dual(val: EvalValue) -> bool:
+        return isinstance(val, DualNumber) or (isinstance(val, (int, float)) and not isinstance(val, bool))
 
     def _eval_node(self, node: ASTExpr, prefer_vector: bool = False) -> EvalValue:
         if isinstance(node, ConstNode):
@@ -309,12 +320,16 @@ class CGRMEngine:
         child_pref = prefer_vector and op in ("neg", "inv", "rev")
         a = self._eval_node(node.a, prefer_vector=child_pref)
         if op == "neg":
+            if isinstance(a, DualNumber):
+                return a.neg()
             if self._is_scalar(a):
                 return -float(a)
             if isinstance(a, torch.Tensor):
                 return -a
             raise _DomainError("Operator 'neg' requires a scalar or vector.")
         if op == "abs":
+            if isinstance(a, DualNumber):
+                return a.abs()
             if self._is_scalar(a):
                 return abs(float(a))
             if isinstance(a, torch.Tensor):
@@ -323,12 +338,16 @@ class CGRMEngine:
         if op == "not":
             if isinstance(a, bool):
                 return not a
+            if isinstance(a, DualNumber):
+                return not bool(a.val)
             if isinstance(a, float):
                 if not math.isfinite(a):
                     raise _DomainError("Operator 'not' received a non-finite scalar.")
                 return not bool(a)
             raise _DomainError("Operator 'not' requires a boolean or scalar.")
         if op == "inv":
+            if isinstance(a, DualNumber):
+                return a.inv()
             if self._is_scalar(a):
                 if float(a) == 0.0:
                     raise _DomainError("Division by zero in 'inv(0)'.", hint="Operand must be non-zero.")
@@ -342,9 +361,27 @@ class CGRMEngine:
         if op == "rev":
             if isinstance(a, Multivector):
                 return Multivector(scalar=a.scalar, bivector=-a.bivector, reversed=not a.reversed)
-            if self._is_scalar(a) or isinstance(a, torch.Tensor):
+            if self._is_scalar_or_dual(a) or isinstance(a, torch.Tensor):
                 return a
             raise _DomainError("Operator 'rev' requires a scalar, vector, or multivector.")
+        if op in ("sqrt", "sin", "cos", "exp", "log"):
+            if isinstance(a, DualNumber):
+                return getattr(a, op)()
+            if self._is_scalar(a):
+                fa = float(a)
+                if op == "sqrt":
+                    if fa < 0.0:
+                        raise _DomainError("sqrt() requires a non-negative operand.")
+                    return math.sqrt(fa)
+                if op == "log":
+                    if fa <= 0.0:
+                        raise _DomainError("log() requires a strictly positive operand.")
+                    return math.log(fa)
+                res = getattr(math, op)(fa)
+                if not math.isfinite(res):
+                    raise _DomainError(f"Operator '{op}' overflowed float64.")
+                return res
+            raise _DomainError(f"Operator '{op}' requires a scalar operand.")
         raise _DomainError(f"Unknown unary operator '{op}'.")
 
     def _eval_binary(self, node: BinaryNode, prefer_vector: bool = False) -> EvalValue:
@@ -389,14 +426,19 @@ class CGRMEngine:
             )
 
         if op in ("add", "sub"):
-            if self._is_scalar(a) and self._is_scalar(b):
+            if self._is_scalar_or_dual(a) and self._is_scalar_or_dual(b):
+                if isinstance(a, DualNumber) or isinstance(b, DualNumber):
+                    da, db = DualNumber.lift(a), DualNumber.lift(b)
+                    return da.sub(db) if op == "sub" else da.add(db)
                 return self.model._rotor_add_sub(float(a), float(b), sub=(op == "sub"))
             if isinstance(a, torch.Tensor) and isinstance(b, torch.Tensor):
                 return a + b if op == "add" else a - b
             raise _DomainError(f"Operator '{op}' requires matching scalar or vector operands.")
 
         if op == "mul":
-            if self._is_scalar(a) and self._is_scalar(b):
+            if self._is_scalar_or_dual(a) and self._is_scalar_or_dual(b):
+                if isinstance(a, DualNumber) or isinstance(b, DualNumber):
+                    return DualNumber.lift(a).mul(b)
                 res = float(a) * float(b)
                 if not math.isfinite(res):
                     raise _DomainError("Multiplication overflowed float64.")
@@ -414,7 +456,9 @@ class CGRMEngine:
             raise _DomainError("Operator 'mul' requires scalars or scalar × vector.")
 
         if op == "div":
-            if self._is_scalar(a) and self._is_scalar(b):
+            if self._is_scalar_or_dual(a) and self._is_scalar_or_dual(b):
+                if isinstance(a, DualNumber) or isinstance(b, DualNumber):
+                    return DualNumber.lift(a).div(b)
                 if float(b) == 0.0:
                     raise _DomainError("Division by zero.", hint="Ensure divisor is non-zero.")
                 res = float(a) / float(b)
@@ -424,7 +468,9 @@ class CGRMEngine:
             raise _DomainError("Operator 'div' requires two scalars.")
 
         if op == "pow":
-            if self._is_scalar(a) and self._is_scalar(b):
+            if self._is_scalar_or_dual(a) and self._is_scalar_or_dual(b):
+                if isinstance(a, DualNumber) or isinstance(b, DualNumber):
+                    return DualNumber.lift(a).pow(b)
                 try:
                     res = float(a) ** float(b)
                 except (ValueError, OverflowError, ZeroDivisionError) as exc:
@@ -435,15 +481,18 @@ class CGRMEngine:
             raise _DomainError("Operator 'pow' requires two scalars.")
 
         if op in ("and", "or"):
-            if isinstance(a, (bool, float)) and isinstance(b, (bool, float)):
-                if (isinstance(a, float) and not math.isfinite(a)) or (isinstance(b, float) and not math.isfinite(b)):
+            if isinstance(a, (bool, float, DualNumber)) and isinstance(b, (bool, float, DualNumber)):
+                va = a.val if isinstance(a, DualNumber) else a
+                vb = b.val if isinstance(b, DualNumber) else b
+                if (isinstance(va, float) and not math.isfinite(va)) or (isinstance(vb, float) and not math.isfinite(vb)):
                     raise _DomainError(f"Operator '{op}' received a non-finite scalar.")
-                return (bool(a) and bool(b)) if op == "and" else (bool(a) or bool(b))
+                return (bool(va) and bool(vb)) if op == "and" else (bool(va) or bool(vb))
             raise _DomainError(f"Operator '{op}' requires boolean or scalar operands.")
 
         if op in ("eq", "lt", "gt"):
-            if self._is_scalar(a) and self._is_scalar(b):
-                fa, fb = float(a), float(b)
+            if self._is_scalar_or_dual(a) and self._is_scalar_or_dual(b):
+                fa = a.val if isinstance(a, DualNumber) else float(a)
+                fb = b.val if isinstance(b, DualNumber) else float(b)
                 if not (math.isfinite(fa) and math.isfinite(fb)):
                     raise _DomainError(f"Operator '{op}' received a non-finite scalar.")
                 if op == "eq":

@@ -50,9 +50,11 @@ def create_server(weights_path: str | Path | None = None) -> tuple[MCPServer, CG
     mcp = MCPServer("cgrm")
 
     @mcp.tool()
-    def cgrm_assert(s: str, r: str, o: Union[bool, str, float], w: float = 1.0) -> str:
-        """Assert a relational triple (s, r, o) into float64 Sherman-Morrison memory, or bind a float64 scalar when o is numeric."""
-        payload = {"op": "assert", "s": s, "r": r, "o": o, "w": w}
+    def cgrm_assert(s: str, r: str, o: Union[bool, str, float], w: float = 1.0, err: float | None = None) -> str:
+        """Assert a relational triple (s, r, o) into float64 Sherman-Morrison memory, or bind a float64 scalar (optionally with measurement uncertainty err for Cl(0,0,1) error propagation)."""
+        payload: dict[str, Any] = {"op": "assert", "s": s, "r": r, "o": o, "w": w}
+        if err is not None:
+            payload["err"] = err
         return _format_result(engine.execute_json(json.dumps(payload, ensure_ascii=False)))
 
     @mcp.tool()
@@ -71,7 +73,7 @@ def create_server(weights_path: str | Path | None = None) -> tuple[MCPServer, CG
         Nodes:
           - {"t": "num", "v": float}
           - {"t": "var", "name": str}
-          - {"t": "un", "op": "neg"|"not"|"abs"|"inv"|"rev", "a": expr}
+          - {"t": "un", "op": "neg"|"not"|"abs"|"inv"|"rev"|"sqrt"|"sin"|"cos"|"exp"|"log", "a": expr}
           - {"t": "bin", "op": "add"|"sub"|"mul"|"div"|"pow"|"geo"|"wedge"|"dot"|"and"|"or"|"eq"|"lt"|"gt", "a": expr, "b": expr}
         """
         payload = {"op": "eval", "expr": expr}
