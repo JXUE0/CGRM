@@ -1,0 +1,438 @@
+//! Safe, deterministic compact DSL parser compiling directly into CGRM AST nodes (zero eval/exec).
+
+use crate::schema::AstExpr;
+
+const UNARY_FUNCS: &[&str] = &[
+    "neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "exp", "log", "bit_not",
+];
+const BINARY_FUNCS: &[&str] = &["pow", "rotr32", "dot", "wedge", "geo"];
+const VARIADIC_FUNCS: &[&str] = &["add_mod32", "bit_xor", "bit_and", "bit_or"];
+
+#[derive(Debug, Clone)]
+pub enum DslExpr {
+    Ast(AstExpr),
+    IndexedVar { base: String, index: Box<DslExpr> },
+    Un { op: String, a: Box<DslExpr> },
+    Bin { op: String, a: Box<DslExpr>, b: Box<DslExpr> },
+}
+
+#[derive(Debug, Clone)]
+pub struct DslStatement {
+    pub target: Option<String>,
+    pub expr: DslExpr,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Tok {
+    Hex(u64),
+    Num(f64),
+    Ident(String),
+    Kw(String),
+    Op(String),
+    Sep,
+    Eof,
+}
+
+fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
+    let chars: Vec<char> = src.chars().collect();
+    let n = chars.len();
+    let mut i = 0;
+    let mut out = Vec::new();
+
+    while i < n {
+        let c = chars[i];
+        if c == ' ' || c == '\t' || c == '\r' {
+            i += 1;
+            continue;
+        }
+        if c == ';' || c == '\n' {
+            out.push(Tok::Sep);
+            i += 1;
+            continue;
+        }
+        if c == '0' && i + 1 < n && (chars[i + 1] == 'x' || chars[i + 1] == 'X') {
+            i += 2;
+            let start = i;
+            while i < n && chars[i].is_ascii_hexdigit() {
+                i += 1;
+            }
+            if i == start {
+                return Err("Invalid hex literal '0x'.".into());
+            }
+            let s: String = chars[start..i].iter().collect();
+            let v = u64::from_str_radix(&s, 16).map_err(|e| format!("Invalid hex 0x{s}: {e}"))?;
+            out.push(Tok::Hex(v));
+            continue;
+        }
+        if c.is_ascii_digit() || (c == '.' && i + 1 < n && chars[i + 1].is_ascii_digit()) {
+            let start = i;
+            while i < n && (chars[i].is_ascii_digit() || chars[i] == '.') {
+                i += 1;
+            }
+            if i < n && (chars[i] == 'e' || chars[i] == 'E') {
+                i += 1;
+                if i < n && (chars[i] == '+' || chars[i] == '-') {
+                    i += 1;
+                }
+                while i < n && chars[i].is_ascii_digit() {
+                    i += 1;
+                }
+            }
+            let s: String = chars[start..i].iter().collect();
+            let v: f64 = s.parse().map_err(|_| format!("Invalid number '{s}'."))?;
+            out.push(Tok::Num(v));
+            continue;
+        }
+        if c.is_alphabetic() || c == '_' {
+            let start = i;
+            while i < n && (chars[i].is_alphanumeric() || chars[i] == '_') {
+                i += 1;
+            }
+            let s: String = chars[start..i].iter().collect();
+            if matches!(s.as_str(), "and" | "or" | "not") {
+                out.push(Tok::Kw(s));
+            } else {
+                out.push(Tok::Ident(s));
+            }
+            continue;
+        }
+        if i + 1 < n {
+            let pair: String = [chars[i], chars[i + 1]].iter().collect();
+            if matches!(pair.as_str(), "**" | "==" | "<=" | ">=") {
+                out.push(Tok::Op(pair));
+                i += 2;
+                continue;
+            }
+        }
+        if "+-*/^&|~<>()[],=".contains(c) {
+            out.push(Tok::Op(c.to_string()));
+            i += 1;
+            continue;
+        }
+        return Err(format!("Unexpected character '{c}' in DSL."));
+    }
+    out.push(Tok::Eof);
+    Ok(out)
+}
+
+struct Parser {
+    toks: Vec<Tok>,
+    pos: usize,
+}
+
+impl Parser {
+    fn peek(&self, off: usize) -> &Tok {
+        self.toks.get(self.pos + off).unwrap_or(&Tok::Eof)
+    }
+
+    fn eat(&mut self) -> Tok {
+        let t = self.peek(0).clone();
+        if self.pos < self.toks.len() {
+            self.pos += 1;
+        }
+        t
+    }
+
+    fn expect_op(&mut self, expected: &str) -> Result<(), String> {
+        match self.peek(0) {
+            Tok::Op(s) if s == expected => {
+                self.eat();
+                Ok(())
+            }
+            other => Err(format!("Expected '{expected}', got {other:?}.")),
+        }
+    }
+
+    fn parse_program(&mut self) -> Result<Vec<DslStatement>, String> {
+        let mut stmts = Vec::new();
+        while *self.peek(0) == Tok::Sep {
+            self.eat();
+        }
+        while *self.peek(0) != Tok::Eof {
+            stmts.push(self.parse_stmt()?);
+            if *self.peek(0) == Tok::Sep {
+                while *self.peek(0) == Tok::Sep {
+                    self.eat();
+                }
+            } else if *self.peek(0) != Tok::Eof {
+                return Err(format!("Expected ';' or newline, got {:?}.", self.peek(0)));
+            }
+        }
+        if stmts.is_empty() {
+            return Err("Empty DSL code block.".into());
+        }
+        Ok(stmts)
+    }
+
+    fn parse_stmt(&mut self) -> Result<DslStatement, String> {
+        if let (Tok::Ident(name), Tok::Op(eq)) = (self.peek(0).clone(), self.peek(1).clone()) {
+            if eq == "=" {
+                self.eat();
+                self.eat();
+                return Ok(DslStatement {
+                    target: Some(name),
+                    expr: self.parse_or()?,
+                });
+            }
+        }
+        Ok(DslStatement {
+            target: None,
+            expr: self.parse_or()?,
+        })
+    }
+
+    fn parse_or(&mut self) -> Result<DslExpr, String> {
+        let mut node = self.parse_and()?;
+        while matches!(self.peek(0), Tok::Kw(k) if k == "or") {
+            self.eat();
+            node = DslExpr::Bin {
+                op: "or".into(),
+                a: Box::new(node),
+                b: Box::new(self.parse_and()?),
+            };
+        }
+        Ok(node)
+    }
+
+    fn parse_and(&mut self) -> Result<DslExpr, String> {
+        let mut node = self.parse_cmp()?;
+        while matches!(self.peek(0), Tok::Kw(k) if k == "and") {
+            self.eat();
+            node = DslExpr::Bin {
+                op: "and".into(),
+                a: Box::new(node),
+                b: Box::new(self.parse_cmp()?),
+            };
+        }
+        Ok(node)
+    }
+
+    fn parse_cmp(&mut self) -> Result<DslExpr, String> {
+        let mut node = self.parse_bitor()?;
+        while let Tok::Op(op) = self.peek(0).clone() {
+            let mapped = match op.as_str() {
+                "==" => "eq",
+                "<" => "lt",
+                ">" => "gt",
+                _ => break,
+            };
+            self.eat();
+            node = DslExpr::Bin {
+                op: mapped.into(),
+                a: Box::new(node),
+                b: Box::new(self.parse_bitor()?),
+            };
+        }
+        Ok(node)
+    }
+
+    fn parse_bitor(&mut self) -> Result<DslExpr, String> {
+        let mut node = self.parse_bitxor()?;
+        while matches!(self.peek(0), Tok::Op(s) if s == "|") {
+            self.eat();
+            node = DslExpr::Bin {
+                op: "bit_or".into(),
+                a: Box::new(node),
+                b: Box::new(self.parse_bitxor()?),
+            };
+        }
+        Ok(node)
+    }
+
+    fn parse_bitxor(&mut self) -> Result<DslExpr, String> {
+        let mut node = self.parse_bitand()?;
+        while matches!(self.peek(0), Tok::Op(s) if s == "^") {
+            self.eat();
+            node = DslExpr::Bin {
+                op: "bit_xor".into(),
+                a: Box::new(node),
+                b: Box::new(self.parse_bitand()?),
+            };
+        }
+        Ok(node)
+    }
+
+    fn parse_bitand(&mut self) -> Result<DslExpr, String> {
+        let mut node = self.parse_add()?;
+        while matches!(self.peek(0), Tok::Op(s) if s == "&") {
+            self.eat();
+            node = DslExpr::Bin {
+                op: "bit_and".into(),
+                a: Box::new(node),
+                b: Box::new(self.parse_add()?),
+            };
+        }
+        Ok(node)
+    }
+
+    fn parse_add(&mut self) -> Result<DslExpr, String> {
+        let mut node = self.parse_mul()?;
+        while let Tok::Op(op) = self.peek(0).clone() {
+            let mapped = match op.as_str() {
+                "+" => "add",
+                "-" => "sub",
+                _ => break,
+            };
+            self.eat();
+            node = DslExpr::Bin {
+                op: mapped.into(),
+                a: Box::new(node),
+                b: Box::new(self.parse_mul()?),
+            };
+        }
+        Ok(node)
+    }
+
+    fn parse_mul(&mut self) -> Result<DslExpr, String> {
+        let mut node = self.parse_unary()?;
+        while let Tok::Op(op) = self.peek(0).clone() {
+            let mapped = match op.as_str() {
+                "*" => "mul",
+                "/" => "div",
+                _ => break,
+            };
+            self.eat();
+            node = DslExpr::Bin {
+                op: mapped.into(),
+                a: Box::new(node),
+                b: Box::new(self.parse_unary()?),
+            };
+        }
+        Ok(node)
+    }
+
+    fn parse_unary(&mut self) -> Result<DslExpr, String> {
+        match self.peek(0).clone() {
+            Tok::Op(s) if s == "-" => {
+                self.eat();
+                Ok(DslExpr::Un {
+                    op: "neg".into(),
+                    a: Box::new(self.parse_unary()?),
+                })
+            }
+            Tok::Op(s) if s == "+" => {
+                self.eat();
+                self.parse_unary()
+            }
+            Tok::Op(s) if s == "~" => {
+                self.eat();
+                Ok(DslExpr::Un {
+                    op: "bit_not".into(),
+                    a: Box::new(self.parse_unary()?),
+                })
+            }
+            Tok::Kw(k) if k == "not" => {
+                self.eat();
+                Ok(DslExpr::Un {
+                    op: "not".into(),
+                    a: Box::new(self.parse_unary()?),
+                })
+            }
+            _ => self.parse_pow(),
+        }
+    }
+
+    fn parse_pow(&mut self) -> Result<DslExpr, String> {
+        let base = self.parse_primary()?;
+        if matches!(self.peek(0), Tok::Op(s) if s == "**") {
+            self.eat();
+            return Ok(DslExpr::Bin {
+                op: "pow".into(),
+                a: Box::new(base),
+                b: Box::new(self.parse_unary()?),
+            });
+        }
+        Ok(base)
+    }
+
+    fn parse_primary(&mut self) -> Result<DslExpr, String> {
+        match self.eat() {
+            Tok::Hex(v) => Ok(DslExpr::Ast(AstExpr::Num { v: v as f64 })),
+            Tok::Num(v) => Ok(DslExpr::Ast(AstExpr::Num { v })),
+            Tok::Op(s) if s == "(" => {
+                let inner = self.parse_or()?;
+                self.expect_op(")")?;
+                Ok(inner)
+            }
+            Tok::Ident(name) => {
+                if matches!(self.peek(0), Tok::Op(s) if s == "(") {
+                    return self.parse_call(&name);
+                }
+                if matches!(self.peek(0), Tok::Op(s) if s == "[") {
+                    self.eat();
+                    let idx = self.parse_add()?;
+                    self.expect_op("]")?;
+                    return Ok(DslExpr::IndexedVar {
+                        base: name,
+                        index: Box::new(idx),
+                    });
+                }
+                Ok(DslExpr::Ast(AstExpr::Var { name }))
+            }
+            other => Err(format!("Unexpected token {other:?} in DSL.")),
+        }
+    }
+
+    fn parse_call(&mut self, name: &str) -> Result<DslExpr, String> {
+        self.expect_op("(")?;
+        let mut args = Vec::new();
+        if !matches!(self.peek(0), Tok::Op(s) if s == ")") {
+            args.push(self.parse_or()?);
+            while matches!(self.peek(0), Tok::Op(s) if s == ",") {
+                self.eat();
+                args.push(self.parse_or()?);
+            }
+        }
+        self.expect_op(")")?;
+
+        if UNARY_FUNCS.contains(&name) {
+            if args.len() != 1 {
+                return Err(format!("Function '{name}' expects 1 argument, got {}.", args.len()));
+            }
+            return Ok(DslExpr::Un {
+                op: name.into(),
+                a: Box::new(args.remove(0)),
+            });
+        }
+        if BINARY_FUNCS.contains(&name) {
+            if args.len() != 2 {
+                return Err(format!("Function '{name}' expects 2 arguments, got {}.", args.len()));
+            }
+            let b = args.pop().unwrap();
+            let a = args.pop().unwrap();
+            return Ok(DslExpr::Bin {
+                op: name.into(),
+                a: Box::new(a),
+                b: Box::new(b),
+            });
+        }
+        if VARIADIC_FUNCS.contains(&name) {
+            if args.len() < 2 {
+                return Err(format!("Function '{name}' expects >=2 arguments, got {}.", args.len()));
+            }
+            let mut it = args.into_iter();
+            let mut acc = it.next().unwrap();
+            for nxt in it {
+                acc = DslExpr::Bin {
+                    op: name.into(),
+                    a: Box::new(acc),
+                    b: Box::new(nxt),
+                };
+            }
+            return Ok(acc);
+        }
+        Err(format!("Unknown DSL function '{name}'."))
+    }
+}
+
+pub fn parse_dsl_program(code: &str) -> Result<Vec<DslStatement>, String> {
+    if code.trim().is_empty() {
+        return Err("DSL 'code' must be non-empty.".into());
+    }
+    if code.len() > 4096 {
+        return Err("DSL 'code' exceeds 4096 character limit.".into());
+    }
+    let toks = tokenize(code)?;
+    let mut p = Parser { toks, pos: 0 };
+    p.parse_program()
+}

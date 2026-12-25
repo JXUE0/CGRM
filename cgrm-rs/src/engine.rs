@@ -5,6 +5,8 @@ use std::time::Instant;
 
 use serde_json::{json, Value};
 
+use crate::dsl::{parse_dsl_program, DslExpr};
+use crate::dual::DualNumber;
 use crate::model::{
     dot_slice, mat_t_vec_mul, mat_vec_mul, normalize_vec, rotor_add_sub, round4, round6, vec_norm,
     wedge_norm, CgrmModel,
@@ -43,9 +45,47 @@ impl Multivector {
 #[derive(Debug, Clone)]
 enum EvalValue {
     Scalar(f64),
+    Dual(DualNumber),
     Bool(bool),
     Vector(Vec<f64>),
     Multivector(Multivector),
+}
+
+fn to_u32(val: &EvalValue, op: &str) -> Result<u32, CgrmError> {
+    let EvalValue::Scalar(x) = val else {
+        return Err(CgrmError::new(
+            "ERR_DOMAIN",
+            format!("Bitwise operator '{op}' requires an unsigned 32-bit integer operand."),
+            None,
+        ));
+    };
+    if !x.is_finite() || x.trunc() != *x || *x < 0.0 || *x > (u32::MAX as f64) {
+        return Err(CgrmError::new(
+            "ERR_DOMAIN",
+            format!("Bitwise operator '{op}' requires an integer in [0, 4294967295], got {x}."),
+            Some("Pass exact unsigned 32-bit integers.".into()),
+        ));
+    }
+    Ok(*x as u32)
+}
+
+fn is_bitwise_op(op: &str) -> bool {
+    matches!(op, "bit_not" | "bit_xor" | "bit_and" | "bit_or" | "rotr32" | "add_mod32")
+}
+
+fn is_bitwise_ast(node: &AstExpr) -> bool {
+    match node {
+        AstExpr::Un { op, .. } | AstExpr::Bin { op, .. } => is_bitwise_op(op),
+        _ => false,
+    }
+}
+
+fn is_bitwise_dsl(node: &DslExpr) -> bool {
+    match node {
+        DslExpr::Ast(a) => is_bitwise_ast(a),
+        DslExpr::Un { op, .. } | DslExpr::Bin { op, .. } => is_bitwise_op(op),
+        _ => false,
+    }
 }
 
 fn err_resp(err: &CgrmError) -> Value {
@@ -121,17 +161,23 @@ impl CgrmEngine {
 
     pub fn execute(&mut self, cmd: CgrmCommand) -> Value {
         match cmd {
-            CgrmCommand::Assert { s, r, o, w } => self.exec_assert(&s, &r, o, w),
+            CgrmCommand::Assert { s, r, o, w, err } => self.exec_assert(&s, &r, o, w, err),
             CgrmCommand::Query { s, r, o, top_k } => self.exec_query(&s, &r, &o, top_k),
-            CgrmCommand::Eval { expr } => self.exec_eval(&expr),
+            CgrmCommand::Eval {
+                expr,
+                code,
+                trace,
+                bind,
+                repeat,
+            } => self.exec_eval(expr.as_ref(), code.as_deref(), trace, bind.as_deref(), repeat),
             CgrmCommand::State { action } => self.exec_state(&action),
         }
     }
 
-    fn exec_assert(&mut self, s: &str, r: &str, o: AssertObject, w: f64) -> Value {
+    fn exec_assert(&mut self, s: &str, r: &str, o: AssertObject, w: f64, err: Option<f64>) -> Value {
         match o {
             AssertObject::Scalar(v) => {
-                let res = self.model.assert_scalar(s, r, v);
+                let res = self.model.assert_scalar(s, r, v, err);
                 if !res["ok"].as_bool().unwrap_or(false) {
                     let e = CgrmError::new(
                         res["code"].as_str().unwrap_or("ERR_DOMAIN"),
@@ -279,16 +325,50 @@ impl CgrmEngine {
         })
     }
 
-    fn exec_eval(&self, expr: &AstExpr) -> Value {
+    fn exec_eval(
+        &mut self,
+        expr: Option<&AstExpr>,
+        code: Option<&str>,
+        trace: bool,
+        bind: Option<&str>,
+        repeat: usize,
+    ) -> Value {
         let t0 = Instant::now();
-        let val = match self.eval_node(expr, false) {
+        let mut trace_log: Option<Vec<Value>> = if trace { Some(Vec::new()) } else { None };
+        if let Some(src) = code {
+            return self.exec_eval_dsl(src, repeat, t0, trace_log.as_mut());
+        }
+        let expr = expr.expect("validated either expr or code");
+        let val = match self.eval_node(expr, false, trace_log.as_mut(), None) {
             Ok(v) => v,
             Err(e) => return err_resp(&e),
         };
         let dt_ms = round4(t0.elapsed().as_secs_f64() * 1000.0);
 
-        match val {
-            EvalValue::Bool(b) => json!({ "ok": true, "kind": "bool", "value": b, "latency_ms": dt_ms }),
+        let mut out = match val {
+            EvalValue::Bool(b) => {
+                if bind.is_some() {
+                    return err_resp(&CgrmError::new(
+                        "ERR_DOMAIN",
+                        "Field 'bind' only supports scalar or dual evaluation results.",
+                        None,
+                    ));
+                }
+                json!({ "ok": true, "kind": "bool", "value": b, "latency_ms": dt_ms })
+            }
+            EvalValue::Dual(d) => {
+                let mut prop = d.propagate_json(&self.model.scalar_err_store);
+                if let Some(bname) = bind {
+                    let v = prop["value"].as_f64().unwrap_or(0.0);
+                    let e = prop["err_rss"].as_f64().unwrap_or(0.0);
+                    let bres = self.model.assert_scalar(bname, "bound", v, Some(e));
+                    prop["bound"] = bres["entity"].clone();
+                }
+                prop["ok"] = json!(true);
+                prop["kind"] = json!("dual");
+                prop["latency_ms"] = json!(dt_ms);
+                prop
+            }
             EvalValue::Scalar(x) => {
                 if !x.is_finite() {
                     return err_resp(&CgrmError::new(
@@ -297,13 +377,29 @@ impl CgrmEngine {
                         None,
                     ));
                 }
-                json!({ "ok": true, "kind": "scalar", "value": x, "latency_ms": dt_ms })
+                let mut obj = json!({ "ok": true, "kind": "scalar", "value": x, "latency_ms": dt_ms });
+                if let Some(bname) = bind {
+                    let bres = self.model.assert_scalar(bname, "bound", x, None);
+                    obj["bound"] = bres["entity"].clone();
+                }
+                if is_bitwise_ast(expr) {
+                    obj["hex"] = json!(format!("0x{:08x}", (x as u64 & 0xFFFF_FFFF) as u32));
+                }
+                obj
             }
-            EvalValue::Multivector(mv) => match mv.to_json() {
-                Ok(v) => json!({ "ok": true, "kind": "multivector", "value": v, "latency_ms": dt_ms }),
-                Err(e) => err_resp(&e),
-            },
+            EvalValue::Multivector(mv) => {
+                if bind.is_some() {
+                    return err_resp(&CgrmError::new("ERR_DOMAIN", "Field 'bind' only supports scalar or dual results.", None));
+                }
+                match mv.to_json() {
+                    Ok(v) => json!({ "ok": true, "kind": "multivector", "value": v, "latency_ms": dt_ms }),
+                    Err(e) => return err_resp(&e),
+                }
+            }
             EvalValue::Vector(v) => {
+                if bind.is_some() {
+                    return err_resp(&CgrmError::new("ERR_DOMAIN", "Field 'bind' only supports scalar or dual results.", None));
+                }
                 if !v.iter().all(|x| x.is_finite()) {
                     return err_resp(&CgrmError::new(
                         "ERR_DOMAIN",
@@ -332,10 +428,145 @@ impl CgrmEngine {
                     "latency_ms": dt_ms
                 })
             }
+        };
+        if let Some(t) = trace_log {
+            out["trace"] = Value::Array(t);
+        }
+        out
+    }
+
+    fn exec_eval_dsl(
+        &mut self,
+        src: &str,
+        repeat: usize,
+        t0: Instant,
+        mut trace_log: Option<&mut Vec<Value>>,
+    ) -> Value {
+        let stmts = match parse_dsl_program(src) {
+            Ok(s) => s,
+            Err(e) => {
+                return err_resp(&CgrmError::new(
+                    "ERR_SYNTAX",
+                    format!("DSL syntax error: {e}"),
+                    Some("Use infix math/bitwise syntax with ';' or newlines.".into()),
+                ));
+            }
+        };
+        let mut last_val = EvalValue::Scalar(0.0);
+        let mut last_is_bit = false;
+        let mut bound_map = serde_json::Map::new();
+
+        for iter_idx in 0..repeat {
+            for stmt in &stmts {
+                let val = match self.eval_dsl(&stmt.expr, false, trace_log.as_deref_mut(), Some(iter_idx)) {
+                    Ok(v) => v,
+                    Err(e) => return err_resp(&e),
+                };
+                last_is_bit = is_bitwise_dsl(&stmt.expr);
+                if let Some(target) = &stmt.target {
+                    match &val {
+                        EvalValue::Dual(d) => {
+                            let prop = d.propagate_json(&self.model.scalar_err_store);
+                            let v = prop["value"].as_f64().unwrap_or(0.0);
+                            let e = prop["err_rss"].as_f64().unwrap_or(0.0);
+                            self.model.assert_scalar(target, "bound", v, Some(e));
+                            bound_map.insert(target.clone(), json!({"value": v, "err_rss": e}));
+                        }
+                        EvalValue::Scalar(x) => {
+                            self.model.assert_scalar(target, "bound", *x, None);
+                            if last_is_bit {
+                                bound_map.insert(target.clone(), json!(format!("0x{:08x}", (*x as u64 & 0xFFFF_FFFF) as u32)));
+                            } else {
+                                bound_map.insert(target.clone(), json!(x));
+                            }
+                        }
+                        _ => {
+                            return err_resp(&CgrmError::new(
+                                "ERR_DOMAIN",
+                                format!("Cannot bind non-scalar result to '{target}' in DSL."),
+                                None,
+                            ));
+                        }
+                    }
+                }
+                last_val = val;
+            }
+        }
+        let dt_ms = round4(t0.elapsed().as_secs_f64() * 1000.0);
+        let mut out = match last_val {
+            EvalValue::Dual(d) => {
+                let mut prop = d.propagate_json(&self.model.scalar_err_store);
+                prop["ok"] = json!(true);
+                prop["kind"] = json!("dual");
+                prop["latency_ms"] = json!(dt_ms);
+                prop
+            }
+            EvalValue::Bool(b) => json!({ "ok": true, "kind": "bool", "value": b, "latency_ms": dt_ms }),
+            EvalValue::Scalar(x) => {
+                let mut obj = json!({ "ok": true, "kind": "scalar", "value": x, "latency_ms": dt_ms });
+                if last_is_bit {
+                    obj["hex"] = json!(format!("0x{:08x}", (x as u64 & 0xFFFF_FFFF) as u32));
+                }
+                obj
+            }
+            _ => return err_resp(&CgrmError::new("ERR_DOMAIN", "Unexpected DSL result type.", None)),
+        };
+        if repeat > 1 {
+            out["iterations"] = json!(repeat);
+        }
+        if !bound_map.is_empty() {
+            out["bound_vars"] = Value::Object(bound_map);
+        }
+        if let Some(t) = trace_log {
+            out["trace"] = Value::Array(t.clone());
+        }
+        out
+    }
+
+    fn eval_dsl(
+        &self,
+        node: &DslExpr,
+        prefer_vector: bool,
+        mut trace_log: Option<&mut Vec<Value>>,
+        loop_i: Option<usize>,
+    ) -> Result<EvalValue, CgrmError> {
+        match node {
+            DslExpr::Ast(a) => self.eval_node(a, prefer_vector, trace_log, loop_i),
+            DslExpr::IndexedVar { base, index } => {
+                let iv = self.eval_dsl(index, false, None, loop_i)?;
+                let EvalValue::Scalar(idx_f) = iv else {
+                    return Err(CgrmError::new("ERR_DOMAIN", format!("Index for '{base}[...]' must be an integer."), None));
+                };
+                if !idx_f.is_finite() || idx_f.trunc() != idx_f || idx_f < 0.0 {
+                    return Err(CgrmError::new("ERR_DOMAIN", format!("Index for '{base}[...]' must be >= 0 integer."), None));
+                }
+                let target = format!("{base}{}", idx_f as usize);
+                self.lookup_var(&target, prefer_vector, None)
+            }
+            DslExpr::Un { op, a } => {
+                let child_pref = prefer_vector && matches!(op.as_str(), "neg" | "inv" | "rev");
+                let av = self.eval_dsl(a, child_pref, trace_log.as_deref_mut(), loop_i)?;
+                self.apply_unary(op, av, trace_log)
+            }
+            DslExpr::Bin { op, a, b } => {
+                if matches!(op.as_str(), "dot" | "wedge" | "geo") {
+                    let av = self.eval_dsl(a, true, trace_log.as_deref_mut(), loop_i)?;
+                    let bv = self.eval_dsl(b, true, trace_log.as_deref_mut(), loop_i)?;
+                    return self.apply_binary(op, av, bv, trace_log);
+                }
+                let av = self.eval_dsl(a, false, trace_log.as_deref_mut(), loop_i)?;
+                let bv = self.eval_dsl(b, false, trace_log.as_deref_mut(), loop_i)?;
+                self.apply_binary(op, av, bv, trace_log)
+            }
         }
     }
 
-    fn lookup_var(&self, name: &str, prefer_vector: bool) -> Result<EvalValue, CgrmError> {
+    fn lookup_var(&self, name: &str, prefer_vector: bool, loop_i: Option<usize>) -> Result<EvalValue, CgrmError> {
+        if !prefer_vector && name == "i" {
+            if let Some(idx) = loop_i {
+                return Ok(EvalValue::Scalar(idx as f64));
+            }
+        }
         let canon = self
             .resolve_entity(name)
             .unwrap_or_else(|| name.to_lowercase());
@@ -350,6 +581,9 @@ impl CgrmEngine {
             ));
         }
         if let Some((_, val)) = self.model.scalar_store.get(&canon) {
+            if self.model.scalar_err_store.contains_key(&canon) {
+                return Ok(EvalValue::Dual(DualNumber::variable(&canon, *val)));
+            }
             return Ok(EvalValue::Scalar(*val));
         }
         if let Some(sl) = self.model.vec_slice(&canon) {
@@ -362,35 +596,77 @@ impl CgrmEngine {
         ))
     }
 
-    fn eval_node(&self, node: &AstExpr, prefer_vector: bool) -> Result<EvalValue, CgrmError> {
+    fn eval_node(
+        &self,
+        node: &AstExpr,
+        prefer_vector: bool,
+        mut trace_log: Option<&mut Vec<Value>>,
+        loop_i: Option<usize>,
+    ) -> Result<EvalValue, CgrmError> {
         match node {
             AstExpr::Num { v } => Ok(EvalValue::Scalar(*v)),
-            AstExpr::Var { name } => self.lookup_var(name, prefer_vector),
-            AstExpr::Un { op, a } => self.eval_unary(op, a, prefer_vector),
-            AstExpr::Bin { op, a, b } => self.eval_binary(op, a, b, prefer_vector),
+            AstExpr::Var { name } => self.lookup_var(name, prefer_vector, loop_i),
+            AstExpr::Un { op, a } => {
+                let child_pref = prefer_vector && matches!(op.as_str(), "neg" | "inv" | "rev");
+                let av = self.eval_node(a, child_pref, trace_log.as_deref_mut(), loop_i)?;
+                self.apply_unary(op, av, trace_log)
+            }
+            AstExpr::Bin { op, a, b } => {
+                if matches!(op.as_str(), "dot" | "wedge" | "geo") {
+                    let av = self.eval_node(a, true, trace_log.as_deref_mut(), loop_i)?;
+                    let bv = self.eval_node(b, true, trace_log.as_deref_mut(), loop_i)?;
+                    return self.apply_binary(op, av, bv, trace_log);
+                }
+                let (av, bv) = if matches!(op.as_str(), "add" | "sub") {
+                    (
+                        self.eval_node(a, prefer_vector, trace_log.as_deref_mut(), loop_i)?,
+                        self.eval_node(b, prefer_vector, trace_log.as_deref_mut(), loop_i)?,
+                    )
+                } else if op == "mul" && prefer_vector {
+                    let a_pref = matches!(a.as_ref(), AstExpr::Var { name } if self.model.vec_slice(name).is_some())
+                        && !matches!(b.as_ref(), AstExpr::Var { .. });
+                    let a_val = self.eval_node(a, a_pref, trace_log.as_deref_mut(), loop_i)?;
+                    let b_val = self.eval_node(b, !matches!(a_val, EvalValue::Vector(_)), trace_log.as_deref_mut(), loop_i)?;
+                    (a_val, b_val)
+                } else {
+                    (
+                        self.eval_node(a, false, trace_log.as_deref_mut(), loop_i)?,
+                        self.eval_node(b, false, trace_log.as_deref_mut(), loop_i)?,
+                    )
+                };
+                self.apply_binary(op, av, bv, trace_log)
+            }
         }
     }
 
-    fn eval_unary(&self, op: &str, a_node: &AstExpr, prefer_vector: bool) -> Result<EvalValue, CgrmError> {
-        let child_pref = prefer_vector && matches!(op, "neg" | "inv" | "rev");
-        let a = self.eval_node(a_node, child_pref)?;
-        match op {
+    fn apply_unary(&self, op: &str, a: EvalValue, trace_log: Option<&mut Vec<Value>>) -> Result<EvalValue, CgrmError> {
+        let path = match &a {
+            EvalValue::Dual(_) => "dual_cl001",
+            EvalValue::Vector(_) | EvalValue::Multivector(_) => "clifford_cl128",
+            _ if op == "bit_not" => "bitwise_u32",
+            _ => "scalar_f64",
+        };
+        let res = match op {
             "neg" => match a {
+                EvalValue::Dual(d) => Ok(EvalValue::Dual(d.neg())),
                 EvalValue::Scalar(x) => Ok(EvalValue::Scalar(-x)),
                 EvalValue::Vector(v) => Ok(EvalValue::Vector(v.into_iter().map(|x| -x).collect())),
                 _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'neg' requires scalar or vector.", None)),
             },
             "abs" => match a {
+                EvalValue::Dual(d) => d.abs().map(EvalValue::Dual).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None)),
                 EvalValue::Scalar(x) => Ok(EvalValue::Scalar(x.abs())),
                 EvalValue::Vector(v) => Ok(EvalValue::Scalar(vec_norm(&v))),
                 _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'abs' requires scalar or vector.", None)),
             },
             "not" => match a {
                 EvalValue::Bool(b) => Ok(EvalValue::Bool(!b)),
+                EvalValue::Dual(d) => Ok(EvalValue::Bool(d.val == 0.0)),
                 EvalValue::Scalar(x) if x.is_finite() => Ok(EvalValue::Bool(x == 0.0)),
                 _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'not' requires boolean or finite scalar.", None)),
             },
             "inv" => match a {
+                EvalValue::Dual(d) => d.inv().map(EvalValue::Dual).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None)),
                 EvalValue::Scalar(x) => {
                     if x == 0.0 {
                         return Err(CgrmError::new("ERR_DOMAIN", "Division by zero in 'inv(0)'.", Some("Operand must be non-zero.".into())));
@@ -411,17 +687,53 @@ impl CgrmEngine {
                     mv.reversed = !mv.reversed;
                     Ok(EvalValue::Multivector(mv))
                 }
-                EvalValue::Scalar(_) | EvalValue::Vector(_) => Ok(a),
+                EvalValue::Scalar(_) | EvalValue::Dual(_) | EvalValue::Vector(_) => Ok(a),
                 _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'rev' requires scalar, vector, or multivector.", None)),
             },
+            "bit_not" => Ok(EvalValue::Scalar((!to_u32(&a, op)?) as f64)),
+            "sqrt" | "sin" | "cos" | "exp" | "log" => match a {
+                EvalValue::Dual(d) => {
+                    let r = match op {
+                        "sqrt" => d.sqrt(),
+                        "sin" => d.sin(),
+                        "cos" => d.cos(),
+                        "exp" => d.exp(),
+                        _ => d.log(),
+                    };
+                    r.map(EvalValue::Dual).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
+                }
+                EvalValue::Scalar(x) => {
+                    let v = match op {
+                        "sqrt" => {
+                            if x < 0.0 { return Err(CgrmError::new("ERR_DOMAIN", "sqrt() requires a non-negative operand.", None)); }
+                            x.sqrt()
+                        }
+                        "sin" => x.sin(),
+                        "cos" => x.cos(),
+                        "exp" => x.exp(),
+                        _ => {
+                            if x <= 0.0 { return Err(CgrmError::new("ERR_DOMAIN", "log() requires a strictly positive operand.", None)); }
+                            x.ln()
+                        }
+                    };
+                    if !v.is_finite() {
+                        return Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' overflowed float64."), None));
+                    }
+                    Ok(EvalValue::Scalar(v))
+                }
+                _ => Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires a scalar operand."), None)),
+            },
             _ => Err(CgrmError::new("ERR_INVALID_OP", format!("Unknown unary operator '{op}'."), None)),
+        }?;
+        if let Some(log) = trace_log {
+            let step = log.len() + 1;
+            log.push(json!({"step": step, "op": op, "path": path}));
         }
+        Ok(res)
     }
 
-    fn eval_binary(&self, op: &str, a_node: &AstExpr, b_node: &AstExpr, prefer_vector: bool) -> Result<EvalValue, CgrmError> {
+    fn apply_binary(&self, op: &str, a: EvalValue, b: EvalValue, trace_log: Option<&mut Vec<Value>>) -> Result<EvalValue, CgrmError> {
         if matches!(op, "dot" | "wedge" | "geo") {
-            let a = self.eval_node(a_node, true)?;
-            let b = self.eval_node(b_node, true)?;
             let (EvalValue::Vector(va), EvalValue::Vector(vb)) = (a, b) else {
                 return Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires two Clifford vectors."), None));
             };
@@ -442,25 +754,12 @@ impl CgrmEngine {
             if op == "wedge" {
                 return Ok(EvalValue::Scalar(wn));
             }
-            // Note: geo stores 0.5 * (u⊗v - v⊗u), so bivector_norm is 0.5 * wedge_norm
             return Ok(EvalValue::Multivector(Multivector {
                 scalar: d,
                 bivector_norm: 0.5 * wn,
                 reversed: false,
             }));
         }
-
-        let (a, b) = if matches!(op, "add" | "sub") {
-            (self.eval_node(a_node, prefer_vector)?, self.eval_node(b_node, prefer_vector)?)
-        } else if op == "mul" && prefer_vector {
-            let a_pref = matches!(a_node, AstExpr::Var { name } if self.model.vec_slice(name).is_some())
-                && !matches!(b_node, AstExpr::Var { .. });
-            let a_val = self.eval_node(a_node, a_pref)?;
-            let b_val = self.eval_node(b_node, !matches!(a_val, EvalValue::Vector(_)))?;
-            (a_val, b_val)
-        } else {
-            (self.eval_node(a_node, false)?, self.eval_node(b_node, false)?)
-        };
 
         if matches!(a, EvalValue::Multivector(_)) || matches!(b, EvalValue::Multivector(_)) {
             return Err(CgrmError::new(
@@ -470,65 +769,136 @@ impl CgrmEngine {
             ));
         }
 
-        match op {
-            "add" | "sub" => match (a, b) {
-                (EvalValue::Scalar(x), EvalValue::Scalar(y)) => rotor_add_sub(x, y, op == "sub")
-                    .map(EvalValue::Scalar)
-                    .map_err(|m| CgrmError::new("ERR_DOMAIN", m, None)),
-                (EvalValue::Vector(va), EvalValue::Vector(vb)) => {
-                    let out: Vec<f64> = if op == "add" {
-                        va.iter().zip(&vb).map(|(x, y)| x + y).collect()
-                    } else {
-                        va.iter().zip(&vb).map(|(x, y)| x - y).collect()
+        let lift_dual = |v: &EvalValue| -> Option<DualNumber> {
+            match v {
+                EvalValue::Dual(d) => Some(d.clone()),
+                EvalValue::Scalar(x) => Some(DualNumber::constant(*x)),
+                _ => None,
+            }
+        };
+
+        let mut path = "scalar_f64";
+        let res = match op {
+            "bit_xor" | "bit_and" | "bit_or" | "rotr32" | "add_mod32" => {
+                path = "bitwise_u32";
+                let ua = to_u32(&a, op)?;
+                let ub = to_u32(&b, op)?;
+                let out = match op {
+                    "bit_xor" => ua ^ ub,
+                    "bit_and" => ua & ub,
+                    "bit_or" => ua | ub,
+                    "rotr32" => ua.rotate_right(ub & 31),
+                    _ => ua.wrapping_add(ub),
+                };
+                Ok(EvalValue::Scalar(out as f64))
+            }
+            "add" | "sub" => {
+                if matches!(a, EvalValue::Dual(_)) || matches!(b, EvalValue::Dual(_)) {
+                    path = "dual_cl001";
+                    let (Some(da), Some(db)) = (lift_dual(&a), lift_dual(&b)) else {
+                        return Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires matching operands."), None));
                     };
-                    Ok(EvalValue::Vector(out))
-                }
-                _ => Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires matching scalar or vector operands."), None)),
-            },
-            "mul" => match (a, b) {
-                (EvalValue::Scalar(x), EvalValue::Scalar(y)) => {
-                    let res = x * y;
-                    if !res.is_finite() {
-                        return Err(CgrmError::new("ERR_DOMAIN", "Multiplication overflowed float64.", None));
+                    let r = if op == "sub" { da.sub(&db) } else { da.add(&db) };
+                    r.map(EvalValue::Dual).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
+                } else {
+                    match (a, b) {
+                        (EvalValue::Scalar(x), EvalValue::Scalar(y)) => {
+                            let direct = if op == "sub" { x - y } else { x + y };
+                            let max_mag = x.abs().max(y.abs()).max(1.0);
+                            path = if max_mag > 1e6 || direct.abs() < 1e-3 * max_mag { "ieee754_f64_fallback" } else { "rotor_cl20" };
+                            rotor_add_sub(x, y, op == "sub")
+                                .map(EvalValue::Scalar)
+                                .map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
+                        }
+                        (EvalValue::Vector(va), EvalValue::Vector(vb)) => {
+                            path = "clifford_cl128";
+                            let out: Vec<f64> = if op == "add" {
+                                va.iter().zip(&vb).map(|(x, y)| x + y).collect()
+                            } else {
+                                va.iter().zip(&vb).map(|(x, y)| x - y).collect()
+                            };
+                            Ok(EvalValue::Vector(out))
+                        }
+                        _ => Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires matching scalar or vector operands."), None)),
                     }
-                    Ok(EvalValue::Scalar(res))
                 }
-                (EvalValue::Scalar(s), EvalValue::Vector(v)) | (EvalValue::Vector(v), EvalValue::Scalar(s)) => {
-                    let out: Vec<f64> = v.into_iter().map(|x| x * s).collect();
-                    if !out.iter().all(|x| x.is_finite()) {
-                        return Err(CgrmError::new("ERR_DOMAIN", "Scalar-vector multiplication overflowed.", None));
+            }
+            "mul" => {
+                if matches!(a, EvalValue::Dual(_)) || matches!(b, EvalValue::Dual(_)) {
+                    path = "dual_cl001";
+                    let (Some(da), Some(db)) = (lift_dual(&a), lift_dual(&b)) else {
+                        return Err(CgrmError::new("ERR_DOMAIN", "Operator 'mul' requires scalars or scalar × vector.", None));
+                    };
+                    da.mul(&db).map(EvalValue::Dual).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
+                } else {
+                    match (a, b) {
+                        (EvalValue::Scalar(x), EvalValue::Scalar(y)) => {
+                            let res = x * y;
+                            if !res.is_finite() {
+                                return Err(CgrmError::new("ERR_DOMAIN", "Multiplication overflowed float64.", None));
+                            }
+                            Ok(EvalValue::Scalar(res))
+                        }
+                        (EvalValue::Scalar(s), EvalValue::Vector(v)) | (EvalValue::Vector(v), EvalValue::Scalar(s)) => {
+                            path = "clifford_cl128";
+                            let out: Vec<f64> = v.into_iter().map(|x| x * s).collect();
+                            if !out.iter().all(|x| x.is_finite()) {
+                                return Err(CgrmError::new("ERR_DOMAIN", "Scalar-vector multiplication overflowed.", None));
+                            }
+                            Ok(EvalValue::Vector(out))
+                        }
+                        _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'mul' requires scalars or scalar × vector.", None)),
                     }
-                    Ok(EvalValue::Vector(out))
                 }
-                _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'mul' requires scalars or scalar × vector.", None)),
-            },
-            "div" => match (a, b) {
-                (EvalValue::Scalar(x), EvalValue::Scalar(y)) => {
-                    if y == 0.0 {
-                        return Err(CgrmError::new("ERR_DOMAIN", "Division by zero.", Some("Ensure divisor is non-zero.".into())));
+            }
+            "div" => {
+                if matches!(a, EvalValue::Dual(_)) || matches!(b, EvalValue::Dual(_)) {
+                    path = "dual_cl001";
+                    let (Some(da), Some(db)) = (lift_dual(&a), lift_dual(&b)) else {
+                        return Err(CgrmError::new("ERR_DOMAIN", "Operator 'div' requires two scalars.", None));
+                    };
+                    da.div(&db).map(EvalValue::Dual).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
+                } else {
+                    match (a, b) {
+                        (EvalValue::Scalar(x), EvalValue::Scalar(y)) => {
+                            if y == 0.0 {
+                                return Err(CgrmError::new("ERR_DOMAIN", "Division by zero.", Some("Ensure divisor is non-zero.".into())));
+                            }
+                            let res = x / y;
+                            if !res.is_finite() {
+                                return Err(CgrmError::new("ERR_DOMAIN", "Division overflowed float64.", None));
+                            }
+                            Ok(EvalValue::Scalar(res))
+                        }
+                        _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'div' requires two scalars.", None)),
                     }
-                    let res = x / y;
-                    if !res.is_finite() {
-                        return Err(CgrmError::new("ERR_DOMAIN", "Division overflowed float64.", None));
-                    }
-                    Ok(EvalValue::Scalar(res))
                 }
-                _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'div' requires two scalars.", None)),
-            },
-            "pow" => match (a, b) {
-                (EvalValue::Scalar(x), EvalValue::Scalar(y)) => {
-                    let res = x.powf(y);
-                    if !res.is_finite() {
-                        return Err(CgrmError::new("ERR_DOMAIN", "Power operation produced complex or non-finite value.", None));
+            }
+            "pow" => {
+                if matches!(a, EvalValue::Dual(_)) || matches!(b, EvalValue::Dual(_)) {
+                    path = "dual_cl001";
+                    let (Some(da), Some(db)) = (lift_dual(&a), lift_dual(&b)) else {
+                        return Err(CgrmError::new("ERR_DOMAIN", "Operator 'pow' requires two scalars.", None));
+                    };
+                    da.pow(&db).map(EvalValue::Dual).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
+                } else {
+                    match (a, b) {
+                        (EvalValue::Scalar(x), EvalValue::Scalar(y)) => {
+                            let res = x.powf(y);
+                            if !res.is_finite() {
+                                return Err(CgrmError::new("ERR_DOMAIN", "Power operation produced complex or non-finite value.", None));
+                            }
+                            Ok(EvalValue::Scalar(res))
+                        }
+                        _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'pow' requires two scalars.", None)),
                     }
-                    Ok(EvalValue::Scalar(res))
                 }
-                _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'pow' requires two scalars.", None)),
-            },
+            }
             "and" | "or" => {
                 let to_bool = |v: EvalValue| -> Result<bool, CgrmError> {
                     match v {
                         EvalValue::Bool(b) => Ok(b),
+                        EvalValue::Dual(d) => Ok(d.val != 0.0),
                         EvalValue::Scalar(x) if x.is_finite() => Ok(x != 0.0),
                         _ => Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires boolean or finite scalar."), None)),
                     }
@@ -537,19 +907,31 @@ impl CgrmEngine {
                 let bb = to_bool(b)?;
                 Ok(EvalValue::Bool(if op == "and" { ba && bb } else { ba || bb }))
             }
-            "eq" | "lt" | "gt" => match (a, b) {
-                (EvalValue::Scalar(x), EvalValue::Scalar(y)) if x.is_finite() && y.is_finite() => {
-                    let res = match op {
-                        "eq" => (x - y).abs() <= (1e-9 * x.abs().max(y.abs())).max(1e-12),
-                        "lt" => x < y,
-                        _ => x > y,
-                    };
-                    Ok(EvalValue::Bool(res))
-                }
-                _ => Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires two finite scalars."), None)),
-            },
+            "eq" | "lt" | "gt" => {
+                let to_f = |v: &EvalValue| -> Option<f64> {
+                    match v {
+                        EvalValue::Scalar(x) if x.is_finite() => Some(*x),
+                        EvalValue::Dual(d) if d.val.is_finite() => Some(d.val),
+                        _ => None,
+                    }
+                };
+                let (Some(x), Some(y)) = (to_f(&a), to_f(&b)) else {
+                    return Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires two finite scalars."), None));
+                };
+                let res = match op {
+                    "eq" => (x - y).abs() <= (1e-9 * x.abs().max(y.abs())).max(1e-12),
+                    "lt" => x < y,
+                    _ => x > y,
+                };
+                Ok(EvalValue::Bool(res))
+            }
             _ => Err(CgrmError::new("ERR_INVALID_OP", format!("Unknown binary operator '{op}'."), None)),
+        }?;
+        if let Some(log) = trace_log {
+            let step = log.len() + 1;
+            log.push(json!({"step": step, "op": op, "path": path}));
         }
+        Ok(res)
     }
 
     fn exec_state(&mut self, action: &str) -> Value {

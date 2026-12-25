@@ -27,7 +27,8 @@ fn tools_schema() -> Value {
                     "s": { "type": "string" },
                     "r": { "type": "string" },
                     "o": { "oneOf": [{ "type": "string" }, { "type": "number" }] },
-                    "w": { "type": "number", "default": 1.0 }
+                    "w": { "type": "number", "default": 1.0 },
+                    "err": { "type": "number", "minimum": 0.0 }
                 },
                 "required": ["s", "r", "o"]
             }
@@ -48,13 +49,16 @@ fn tools_schema() -> Value {
         },
         {
             "name": "cgrm_eval",
-            "description": "Evaluate an exact float64 AST expression. Use scalar ops (add, sub, mul, div, pow) for numbers/scalars; Clifford ops (dot, wedge, geo, rev) for concept vectors.",
+            "description": "Evaluate an exact float64 / Cl(0,0,1) dual / u32 bitwise expression via JSON AST ('expr') OR compact DSL ('code', with optional bounded 'repeat' 1..1024, 'trace', 'bind').",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "expr": { "type": "object" }
-                },
-                "required": ["expr"]
+                    "expr": { "type": "object" },
+                    "code": { "type": "string" },
+                    "trace": { "type": "boolean", "default": false },
+                    "bind": { "type": "string" },
+                    "repeat": { "type": "integer", "default": 1, "minimum": 1, "maximum": 1024 }
+                }
             }
         },
         {
@@ -95,13 +99,19 @@ pub fn handle_rpc_request(engine: &mut CgrmEngine, req: &Value) -> Option<Value>
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
 
             let payload = match name {
-                "cgrm_assert" => json!({
-                    "op": "assert",
-                    "s": args.get("s").cloned().unwrap_or(Value::Null),
-                    "r": args.get("r").cloned().unwrap_or(Value::Null),
-                    "o": args.get("o").cloned().unwrap_or(Value::Null),
-                    "w": args.get("w").cloned().unwrap_or(json!(1.0))
-                }),
+                "cgrm_assert" => {
+                    let mut p = json!({
+                        "op": "assert",
+                        "s": args.get("s").cloned().unwrap_or(Value::Null),
+                        "r": args.get("r").cloned().unwrap_or(Value::Null),
+                        "o": args.get("o").cloned().unwrap_or(Value::Null),
+                        "w": args.get("w").cloned().unwrap_or(json!(1.0))
+                    });
+                    if let Some(ev) = args.get("err") {
+                        p["err"] = ev.clone();
+                    }
+                    p
+                }
                 "cgrm_query" => json!({
                     "op": "query",
                     "s": args.get("s").cloned().unwrap_or(Value::Null),
@@ -109,10 +119,15 @@ pub fn handle_rpc_request(engine: &mut CgrmEngine, req: &Value) -> Option<Value>
                     "o": args.get("o").cloned().unwrap_or(Value::Null),
                     "top_k": args.get("top_k").cloned().unwrap_or(json!(3))
                 }),
-                "cgrm_eval" => json!({
-                    "op": "eval",
-                    "expr": args.get("expr").cloned().unwrap_or(Value::Null)
-                }),
+                "cgrm_eval" => {
+                    let mut p = json!({ "op": "eval" });
+                    if let Some(e) = args.get("expr") { p["expr"] = e.clone(); }
+                    if let Some(c) = args.get("code") { p["code"] = c.clone(); }
+                    if let Some(t) = args.get("trace") { p["trace"] = t.clone(); }
+                    if let Some(b) = args.get("bind") { p["bind"] = b.clone(); }
+                    if let Some(r) = args.get("repeat") { p["repeat"] = r.clone(); }
+                    p
+                }
                 "cgrm_state" => json!({
                     "op": "state",
                     "action": args.get("action").cloned().unwrap_or(Value::Null)

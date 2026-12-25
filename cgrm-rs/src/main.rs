@@ -1,3 +1,5 @@
+mod dsl;
+mod dual;
 mod engine;
 mod mcp;
 mod model;
@@ -154,6 +156,29 @@ fn run_bench(dir: &Path) {
     );
 }
 
+fn print_mcp_init(client: &str) {
+    let exe = env::current_exe()
+        .ok()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| "cgrm.exe".to_string());
+    let data_dir = env::current_dir()
+        .ok()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| ".".to_string());
+    let snippet = json!({
+        "mcpServers": {
+            "cgrm": {
+                "command": exe,
+                "args": ["mcp"],
+                "env": { "CGRM_DATA_DIR": data_dir }
+            }
+        }
+    });
+    println!("# CGRM v{} MCP configuration ({client})", env!("CARGO_PKG_VERSION"));
+    println!("# Paste into your {client} MCP config file:");
+    println!("{}", serde_json::to_string_pretty(&snippet).unwrap());
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     let mode = args.get(1).map(|s| s.as_str()).unwrap_or("mcp");
@@ -166,7 +191,8 @@ fn main() {
         "mcp" => {
             let (model, load_ms) = load_model_from_dir(&weights_dir);
             eprintln!(
-                "[cgrm-rs] MCP stdio ready (loaded vault={} rotors={} in {:.1} ms)",
+                "[cgrm-rs] v{} MCP stdio ready (loaded vault={} rotors={} in {:.1} ms)",
+                env!("CARGO_PKG_VERSION"),
                 model.vocab.len(),
                 model.rotors.len(),
                 load_ms
@@ -176,6 +202,10 @@ fn main() {
                 eprintln!("[cgrm-rs] stdio error: {e}");
                 std::process::exit(1);
             }
+        }
+        "init" => {
+            let client = args.get(2).map(|s| s.as_str()).unwrap_or("claude / cursor / opencode / atomic");
+            print_mcp_init(client);
         }
         "exec" => {
             let Some(raw) = args.get(2) else {
@@ -188,7 +218,7 @@ fn main() {
         }
         "bench" => run_bench(&weights_dir),
         _ => {
-            eprintln!("Usage: cgrm [mcp | exec '<json>' | bench]");
+            eprintln!("Usage: cgrm [mcp | init [client] | exec '<json>' | bench]");
             std::process::exit(2);
         }
     }
@@ -297,5 +327,75 @@ mod tests {
         let txt = call["result"]["content"][0]["text"].as_str().unwrap();
         let parsed: serde_json::Value = serde_json::from_str(txt).unwrap();
         assert_eq!(parsed["value"], 408.0);
+    }
+
+    #[test]
+    fn test_dual_error_theory_pendulum_and_cancellation() {
+        let mut eng = CgrmEngine::new(CgrmModel::new(32));
+        eng.execute_json(&json!({"op":"assert","s":"l","r":"value","o":1.0,"err":0.002}).to_string());
+        eng.execute_json(&json!({"op":"assert","s":"g","r":"value","o":9.81,"err":0.01}).to_string());
+        let r = eng.execute_json(&json!({
+            "op":"eval",
+            "code":"2 * 3.141592653589793 * sqrt(l / g)",
+            "trace": true
+        }).to_string());
+        assert_eq!(r["ok"], true);
+        assert_eq!(r["kind"], "dual");
+        let t_exact = 2.0 * std::f64::consts::PI * (1.0f64 / 9.81).sqrt();
+        let rss_exact = t_exact * ((0.002 / 2.0f64).powi(2) + (0.01 / (2.0 * 9.81f64)).powi(2)).sqrt();
+        assert!((r["value"].as_f64().unwrap() - t_exact).abs() < 1e-13);
+        assert!((r["err_rss"].as_f64().unwrap() - rss_exact).abs() < 1e-13);
+        assert!(r["trace"].as_array().unwrap().len() >= 3);
+
+        // Correlated cancellation x - x == 0 +/- 0
+        eng.execute_json(&json!({"op":"assert","s":"x","r":"value","o":10.0,"err":0.5}).to_string());
+        let rc = eng.execute_json(&json!({"op":"eval","code":"x - x"}).to_string());
+        assert_eq!(rc["value"].as_f64().unwrap(), 0.0);
+        assert_eq!(rc["err_rss"].as_f64().unwrap(), 0.0);
+    }
+
+    #[test]
+    fn test_compact_dsl_full_64_round_sha256_abc() {
+        let mut eng = CgrmEngine::new(CgrmModel::new(32));
+        let h0: [u32; 8] = [
+            0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+            0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+        ];
+        let k64: [u32; 64] = [
+            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+            0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+            0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+            0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+            0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+            0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+        ];
+        let mut w = [0u32; 64];
+        w[0] = 0x61626380;
+        w[15] = 24;
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        }
+        for (reg, &val) in ["a", "b", "c", "d", "e", "f", "g", "h"].iter().zip(h0.iter()) {
+            eng.model.assert_scalar(reg, "value", val as f64, None);
+        }
+        for i in 0..64 {
+            eng.model.assert_scalar(&format!("k{i}"), "value", k64[i] as f64, None);
+            eng.model.assert_scalar(&format!("w{i}"), "value", w[i] as f64, None);
+        }
+        let code = "s1 = rotr32(e,6) ^ rotr32(e,11) ^ rotr32(e,25); ch = (e & f) ^ (~e & g); t1 = add_mod32(h, s1, ch, k[i], w[i]); s0 = rotr32(a,2) ^ rotr32(a,13) ^ rotr32(a,22); maj = (a & b) ^ (a & c) ^ (b & c); t2 = add_mod32(s0, maj); h = g; g = f; f = e; e = add_mod32(d, t1); d = c; c = b; b = a; a = add_mod32(t1, t2)";
+        let r = eng.execute_json(&json!({"op":"eval","repeat":64,"code":code}).to_string());
+        assert_eq!(r["ok"], true);
+        assert_eq!(r["iterations"], 64);
+
+        let mut digest = String::new();
+        for (idx, reg) in ["a", "b", "c", "d", "e", "f", "g", "h"].iter().enumerate() {
+            let v = eng.model.scalar_store[*reg].1 as u32;
+            digest.push_str(&format!("{:08x}", h0[idx].wrapping_add(v)));
+        }
+        assert_eq!(digest, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 }

@@ -107,6 +107,10 @@ fn default_top_k() -> usize {
     3
 }
 
+fn default_repeat() -> usize {
+    1
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(tag = "op", deny_unknown_fields)]
 pub enum CgrmCommand {
@@ -117,6 +121,8 @@ pub enum CgrmCommand {
         o: AssertObject,
         #[serde(default = "default_weight")]
         w: f64,
+        #[serde(default)]
+        err: Option<f64>,
     },
     #[serde(rename = "query")]
     Query {
@@ -127,14 +133,30 @@ pub enum CgrmCommand {
         top_k: usize,
     },
     #[serde(rename = "eval")]
-    Eval { expr: AstExpr },
+    Eval {
+        #[serde(default)]
+        expr: Option<AstExpr>,
+        #[serde(default)]
+        code: Option<String>,
+        #[serde(default)]
+        trace: bool,
+        #[serde(default)]
+        bind: Option<String>,
+        #[serde(default = "default_repeat")]
+        repeat: usize,
+    },
     #[serde(rename = "state")]
     State { action: String },
 }
 
-pub const UNARY_OPS: &[&str] = &["neg", "not", "abs", "inv", "rev"];
+pub const UNARY_OPS: &[&str] = &[
+    "neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "exp", "log", "bit_not",
+];
 pub const BINARY_OPS: &[&str] = &[
-    "add", "sub", "mul", "div", "pow", "geo", "wedge", "dot", "and", "or", "eq", "lt", "gt",
+    "add", "sub", "mul", "div", "pow",
+    "geo", "wedge", "dot",
+    "and", "or", "eq", "lt", "gt",
+    "bit_xor", "bit_and", "bit_or", "rotr32", "add_mod32",
 ];
 pub const STATE_ACTIONS: &[&str] = &["list_entities", "clear", "stats", "verify"];
 
@@ -316,7 +338,7 @@ where
     };
 
     match &mut cmd {
-        CgrmCommand::Assert { s, r, o, w } => {
+        CgrmCommand::Assert { s, r, o, w, err } => {
             *s = normalize_identifier(s);
             *r = normalize_identifier(r);
             if !is_valid_identifier(s) || !is_valid_identifier(r) {
@@ -333,6 +355,15 @@ where
                     None,
                 ));
             }
+            if let Some(ev) = err {
+                if !ev.is_finite() || *ev < 0.0 {
+                    return Err(CgrmError::new(
+                        "ERR_SYNTAX",
+                        format!("Uncertainty 'err' must be finite and >= 0, got {ev}."),
+                        None,
+                    ));
+                }
+            }
             match o {
                 AssertObject::Scalar(v) => {
                     if !v.is_finite() {
@@ -344,6 +375,13 @@ where
                     }
                 }
                 AssertObject::Entity(ent) => {
+                    if err.is_some() {
+                        return Err(CgrmError::new(
+                            "ERR_DOMAIN",
+                            "Uncertainty field 'err' is only valid for numeric scalar assertions.",
+                            Some("Pass a numeric 'o' value when specifying 'err'.".into()),
+                        ));
+                    }
                     *ent = normalize_identifier(ent);
                     if !is_valid_identifier(ent) {
                         return Err(CgrmError::new(
@@ -429,26 +467,58 @@ where
                 }
             }
         }
-        CgrmCommand::Eval { expr } => {
-            let mut vars = Vec::new();
-            validate_ast_syntax(expr, &mut vars)?;
-            for v in vars {
-                if !entity_exists(&v) {
-                    let close = close_matches(
-                        &v,
-                        known_entities.iter().chain(scalar_vars.iter()),
-                        3,
-                    );
-                    let hint = if close.is_empty() {
-                        "Declare it first with assert.".into()
-                    } else {
-                        format!("Similar: {close:?}")
-                    };
+        CgrmCommand::Eval {
+            expr,
+            code,
+            trace: _,
+            bind,
+            repeat,
+        } => {
+            if expr.is_some() == code.is_some() {
+                return Err(CgrmError::new(
+                    "ERR_SYNTAX",
+                    "Command 'eval' requires exactly one of 'expr' (JSON AST) or 'code' (compact DSL string).",
+                    Some("Provide either {\"op\":\"eval\",\"expr\":...} or {\"op\":\"eval\",\"code\":\"...\"}.".into()),
+                ));
+            }
+            if *repeat < 1 || *repeat > 1024 {
+                return Err(CgrmError::new(
+                    "ERR_SYNTAX",
+                    format!("Field 'repeat' must be in 1..1024, got {repeat}."),
+                    None,
+                ));
+            }
+            if let Some(b) = bind {
+                *b = normalize_identifier(b);
+                if !is_valid_identifier(b) {
                     return Err(CgrmError::new(
-                        "ERR_UNKNOWN_ENTITY",
-                        format!("Undefined variable '{v}'."),
-                        Some(hint),
+                        "ERR_SYNTAX",
+                        format!("Invalid bind identifier '{b}'."),
+                        None,
                     ));
+                }
+            }
+            if let Some(ast_expr) = expr {
+                let mut vars = Vec::new();
+                validate_ast_syntax(ast_expr, &mut vars)?;
+                for v in vars {
+                    if !entity_exists(&v) {
+                        let close = close_matches(
+                            &v,
+                            known_entities.iter().chain(scalar_vars.iter()),
+                            3,
+                        );
+                        let hint = if close.is_empty() {
+                            "Declare it first with assert.".into()
+                        } else {
+                            format!("Similar: {close:?}")
+                        };
+                        return Err(CgrmError::new(
+                            "ERR_UNKNOWN_ENTITY",
+                            format!("Undefined variable '{v}'."),
+                            Some(hint),
+                        ));
+                    }
                 }
             }
         }

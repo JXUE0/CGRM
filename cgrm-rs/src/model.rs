@@ -59,6 +59,7 @@ pub struct CgrmModel {
     pub w_fast_64: Vec<f64>, // dim * dim
     pub p_inv_64: Vec<f64>,  // dim * dim
     pub scalar_store: HashMap<String, (String, f64)>,
+    pub scalar_err_store: HashMap<String, f64>,
     pub dynamic_triples: Vec<(String, String, String, f64)>,
     pub replay_log: Vec<(String, String, String, f64)>,
 
@@ -85,6 +86,7 @@ impl CgrmModel {
             w_fast_64: vec![0.0; dim * dim],
             p_inv_64: p_inv,
             scalar_store: HashMap::new(),
+            scalar_err_store: HashMap::new(),
             dynamic_triples: Vec::new(),
             replay_log: Vec::new(),
             base_vocab_len: 0,
@@ -385,7 +387,7 @@ impl CgrmModel {
         None
     }
 
-    pub fn assert_scalar(&mut self, s: &str, r: &str, value: f64) -> Value {
+    pub fn assert_scalar(&mut self, s: &str, r: &str, value: f64, err: Option<f64>) -> Value {
         let t0 = Instant::now();
         let canon_s = self
             .resolve_word(s)
@@ -399,16 +401,37 @@ impl CgrmModel {
                 "hint": "Provide a finite float64 number."
             });
         }
+        if let Some(ev) = err {
+            if !ev.is_finite() || ev < 0.0 {
+                return json!({
+                    "ok": false,
+                    "code": "ERR_DOMAIN",
+                    "message": format!("Uncertainty 'err' for '{canon_s}' must be finite and >= 0."),
+                    "hint": "Provide a non-negative finite float64 uncertainty."
+                });
+            }
+            if ev > 0.0 {
+                self.scalar_err_store.insert(canon_s.clone(), ev);
+            } else {
+                self.scalar_err_store.remove(&canon_s);
+            }
+        } else {
+            self.scalar_err_store.remove(&canon_s);
+        }
         self.scalar_store.insert(canon_s.clone(), (r.to_string(), value));
         self.known_relations_cache = None;
-        json!({
+        let mut out = json!({
             "ok": true,
             "kind": "scalar",
             "entity": canon_s,
             "relation": r,
             "value": value,
             "latency_ms": round4(t0.elapsed().as_secs_f64() * 1000.0)
-        })
+        });
+        if let Some(ev) = err.filter(|v| *v > 0.0) {
+            out["err"] = json!(ev);
+        }
+        out
     }
 
     pub fn assert_relation_64(&mut self, s: &str, r: &str, o: &str, w: f64) -> Value {
@@ -596,6 +619,7 @@ impl CgrmModel {
             self.p_inv_64[i * self.dim + i] = 1.0 / 1e-4;
         }
         self.scalar_store.clear();
+        self.scalar_err_store.clear();
         self.active_functional.clear();
         self.replay_log.clear();
         self.dynamic_triples.clear();
