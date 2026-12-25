@@ -1,0 +1,259 @@
+"""Safe, deterministic compact DSL parser compiling directly into CGRM ASTExpr nodes.
+
+Zero Python eval() or exec(). Supports:
+  - Decimal numbers, scientific notation, and 32-bit hex literals (0x6a09e667)
+  - Identifiers (Unicode/Spanish friendly) and indexed variable lookup (k[i] -> k0, k1, ...)
+  - Standard precedence: ** (pow), unary (-, ~, not), (*, /), (+, -), &, ^, |, (==, <, >), and, or
+  - Unary/binary/variadic function calls: sqrt, sin, cos, exp, log, abs, inv, rev, bit_not,
+    pow, rotr32, dot, wedge, geo, add_mod32, bit_xor, bit_and, bit_or
+  - Multi-statement programs separated by ';' or newlines with assignments (`var = expr`)
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from cgrm.schema import ASTExpr, BinaryNode, ConstNode, UnaryNode, VarNode
+
+_UNARY_FUNCS = frozenset({"neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "exp", "log", "bit_not"})
+_BINARY_FUNCS = frozenset({"pow", "rotr32", "dot", "wedge", "geo"})
+_VARIADIC_FUNCS = frozenset({"add_mod32", "bit_xor", "bit_and", "bit_or"})
+
+_TOKEN_RX = re.compile(
+    r"""
+    (?P<WS>[ \t\r]+)
+    | (?P<SEP>[;\n]+)
+    | (?P<HEX>0[xX][0-9a-fA-F]+)
+    | (?P<NUM>(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)
+    | (?P<OP>\*\*|==|<=|>=|[+\-*/^&|~<>()\[\],=])
+    | (?P<IDENT>[A-Za-z_\u00C0-\u024F][A-Za-z0-9_\u00C0-\u024F]*)
+    """,
+    re.VERBOSE,
+)
+
+
+class DSLSyntaxError(ValueError):
+    """Raised when compact DSL syntax is invalid."""
+
+
+@dataclass(frozen=True)
+class IndexedVarNode:
+    """Internal AST extension for dynamic indexed scalar lookup (e.g., k[i] -> k0, k1, ...)."""
+
+    base: str
+    index: Any  # ASTExpr | IndexedVarNode
+
+
+@dataclass(frozen=True)
+class DSLStatement:
+    target: str | None  # Variable name to bind, or None for expression statement
+    expr: Any  # ASTExpr (may contain IndexedVarNode)
+
+
+def _tokenize(src: str) -> list[tuple[str, str]]:
+    tokens: list[tuple[str, str]] = []
+    pos = 0
+    n = len(src)
+    while pos < n:
+        m = _TOKEN_RX.match(src, pos)
+        if not m:
+            snippet = src[pos : pos + 20]
+            raise DSLSyntaxError(f"Unexpected character near '{snippet}'.")
+        kind = m.lastgroup
+        val = m.group()
+        pos = m.end()
+        if kind == "WS":
+            continue
+        if kind == "IDENT" and val in ("and", "or", "not"):
+            tokens.append(("KW", val))
+        else:
+            tokens.append((kind or "", val))
+    tokens.append(("EOF", ""))
+    return tokens
+
+
+class _Parser:
+    def __init__(self, tokens: list[tuple[str, str]]) -> None:
+        self.tokens = tokens
+        self.pos = 0
+
+    def _peek(self, offset: int = 0) -> tuple[str, str]:
+        idx = self.pos + offset
+        return self.tokens[idx] if idx < len(self.tokens) else ("EOF", "")
+
+    def _eat(self, kind: str | None = None, val: str | None = None) -> tuple[str, str]:
+        tok = self._peek()
+        if kind is not None and tok[0] != kind:
+            raise DSLSyntaxError(f"Expected {kind}, got {tok[0]} ('{tok[1]}').")
+        if val is not None and tok[1] != val:
+            raise DSLSyntaxError(f"Expected '{val}', got '{tok[1]}'.")
+        self.pos += 1
+        return tok
+
+    def parse_program(self) -> list[DSLStatement]:
+        stmts: list[DSLStatement] = []
+        while self._peek()[0] == "SEP":
+            self._eat("SEP")
+        while self._peek()[0] != "EOF":
+            stmts.append(self._parse_statement())
+            if self._peek()[0] == "SEP":
+                while self._peek()[0] == "SEP":
+                    self._eat("SEP")
+            elif self._peek()[0] != "EOF":
+                raise DSLSyntaxError(f"Expected ';' or newline, got '{self._peek()[1]}'.")
+        if not stmts:
+            raise DSLSyntaxError("Empty DSL code block.")
+        return stmts
+
+    def _parse_statement(self) -> DSLStatement:
+        if self._peek(0)[0] == "IDENT" and self._peek(1) == ("OP", "="):
+            target = self._eat("IDENT")[1]
+            self._eat("OP", "=")
+            return DSLStatement(target=target, expr=self._parse_or())
+        return DSLStatement(target=None, expr=self._parse_or())
+
+    def _parse_or(self) -> Any:
+        node = self._parse_and()
+        while self._peek() == ("KW", "or"):
+            self._eat("KW", "or")
+            node = BinaryNode.model_construct(t="bin", op="or", a=node, b=self._parse_and())
+        return node
+
+    def _parse_and(self) -> Any:
+        node = self._parse_cmp()
+        while self._peek() == ("KW", "and"):
+            self._eat("KW", "and")
+            node = BinaryNode.model_construct(t="bin", op="and", a=node, b=self._parse_cmp())
+        return node
+
+    def _parse_cmp(self) -> Any:
+        node = self._parse_bitor()
+        while self._peek()[0] == "OP" and self._peek()[1] in ("==", "<", ">"):
+            op_tok = self._eat("OP")[1]
+            op_map = {"==": "eq", "<": "lt", ">": "gt"}
+            node = BinaryNode.model_construct(t="bin", op=op_map[op_tok], a=node, b=self._parse_bitor())
+        return node
+
+    def _parse_bitor(self) -> Any:
+        node = self._parse_bitxor()
+        while self._peek() == ("OP", "|"):
+            self._eat("OP", "|")
+            node = BinaryNode.model_construct(t="bin", op="bit_or", a=node, b=self._parse_bitxor())
+        return node
+
+    def _parse_bitxor(self) -> Any:
+        node = self._parse_bitand()
+        while self._peek() == ("OP", "^"):
+            self._eat("OP", "^")
+            node = BinaryNode.model_construct(t="bin", op="bit_xor", a=node, b=self._parse_bitand())
+        return node
+
+    def _parse_bitand(self) -> Any:
+        node = self._parse_add()
+        while self._peek() == ("OP", "&"):
+            self._eat("OP", "&")
+            node = BinaryNode.model_construct(t="bin", op="bit_and", a=node, b=self._parse_add())
+        return node
+
+    def _parse_add(self) -> Any:
+        node = self._parse_mul()
+        while self._peek()[0] == "OP" and self._peek()[1] in ("+", "-"):
+            op = "add" if self._eat("OP")[1] == "+" else "sub"
+            node = BinaryNode.model_construct(t="bin", op=op, a=node, b=self._parse_mul())
+        return node
+
+    def _parse_mul(self) -> Any:
+        node = self._parse_unary()
+        while self._peek()[0] == "OP" and self._peek()[1] in ("*", "/"):
+            op = "mul" if self._eat("OP")[1] == "*" else "div"
+            node = BinaryNode.model_construct(t="bin", op=op, a=node, b=self._parse_unary())
+        return node
+
+    def _parse_unary(self) -> Any:
+        tok = self._peek()
+        if tok == ("OP", "-"):
+            self._eat("OP", "-")
+            return UnaryNode.model_construct(t="un", op="neg", a=self._parse_unary())
+        if tok == ("OP", "+"):
+            self._eat("OP", "+")
+            return self._parse_unary()
+        if tok == ("OP", "~"):
+            self._eat("OP", "~")
+            return UnaryNode.model_construct(t="un", op="bit_not", a=self._parse_unary())
+        if tok == ("KW", "not"):
+            self._eat("KW", "not")
+            return UnaryNode.model_construct(t="un", op="not", a=self._parse_unary())
+        return self._parse_pow()
+
+    def _parse_pow(self) -> Any:
+        base = self._parse_primary()
+        if self._peek() == ("OP", "**"):
+            self._eat("OP", "**")
+            return BinaryNode.model_construct(t="bin", op="pow", a=base, b=self._parse_unary())
+        return base
+
+    def _parse_primary(self) -> Any:
+        kind, val = self._peek()
+        if kind == "HEX":
+            self._eat("HEX")
+            return ConstNode(v=float(int(val, 16)))
+        if kind == "NUM":
+            self._eat("NUM")
+            return ConstNode(v=float(val))
+        if kind == "OP" and val == "(":
+            self._eat("OP", "(")
+            node = self._parse_or()
+            self._eat("OP", ")")
+            return node
+        if kind == "IDENT":
+            name = self._eat("IDENT")[1]
+            # Function call
+            if self._peek() == ("OP", "("):
+                return self._parse_call(name)
+            # Indexed variable lookup: k[i] -> resolves to k{int(i)}
+            if self._peek() == ("OP", "["):
+                self._eat("OP", "[")
+                idx_expr = self._parse_add()
+                self._eat("OP", "]")
+                return IndexedVarNode(base=name, index=idx_expr)
+            return VarNode(name=name)
+        raise DSLSyntaxError(f"Unexpected token {kind} ('{val}').")
+
+    def _parse_call(self, name: str) -> Any:
+        self._eat("OP", "(")
+        args: list[Any] = []
+        if self._peek() != ("OP", ")"):
+            args.append(self._parse_or())
+            while self._peek() == ("OP", ","):
+                self._eat("OP", ",")
+                args.append(self._parse_or())
+        self._eat("OP", ")")
+
+        if name in _UNARY_FUNCS:
+            if len(args) != 1:
+                raise DSLSyntaxError(f"Function '{name}' expects 1 argument, got {len(args)}.")
+            return UnaryNode.model_construct(t="un", op=name, a=args[0])
+        if name in _BINARY_FUNCS:
+            if len(args) != 2:
+                raise DSLSyntaxError(f"Function '{name}' expects 2 arguments, got {len(args)}.")
+            return BinaryNode.model_construct(t="bin", op=name, a=args[0], b=args[1])
+        if name in _VARIADIC_FUNCS:
+            if len(args) < 2:
+                raise DSLSyntaxError(f"Function '{name}' expects at least 2 arguments, got {len(args)}.")
+            acc = args[0]
+            for nxt in args[1:]:
+                acc = BinaryNode.model_construct(t="bin", op=name, a=acc, b=nxt)
+            return acc
+        raise DSLSyntaxError(
+            f"Unknown DSL function '{name}'. Supported: {sorted(_UNARY_FUNCS | _BINARY_FUNCS | _VARIADIC_FUNCS)}"
+        )
+
+
+def parse_dsl_program(code: str) -> list[DSLStatement]:
+    """Compile a compact CGRM DSL string into a sequence of safe AST statements."""
+    if not isinstance(code, str) or not code.strip():
+        raise DSLSyntaxError("DSL 'code' must be a non-empty string.")
+    if len(code) > 4096:
+        raise DSLSyntaxError("DSL 'code' exceeds maximum allowed length (4096 chars).")
+    return _Parser(_tokenize(code)).parse_program()

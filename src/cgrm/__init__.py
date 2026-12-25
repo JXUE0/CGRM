@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from cgrm.dsl import DSLSyntaxError, parse_dsl_program
 from cgrm.dual import DualNumber
 from cgrm.engine import CGRMEngine
 from cgrm.mcp_server import create_server, resolve_weights_path
@@ -28,11 +29,13 @@ __all__ = [
     "CGRMCompleteModel",
     "CGRMEngine",
     "CGRMError",
+    "DSLSyntaxError",
     "DualNumber",
     "EvalCmd",
     "QueryCmd",
     "StateCmd",
     "create_server",
+    "parse_dsl_program",
     "resolve_weights_path",
     "strip_accents",
     "validate_command",

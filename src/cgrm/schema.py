@@ -190,13 +190,15 @@ class QueryCmd(BaseModel):
 
 
 class EvalCmd(BaseModel):
-    """Exact float64 scalar/logical/Clifford/dual AST evaluation (with optional trace and variable bind)."""
+    """Exact float64 scalar/logical/Clifford/dual AST or compact DSL evaluation (with optional trace, bind, and bounded repeat)."""
 
     model_config = ConfigDict(extra="forbid")
     op: Literal["eval"] = "eval"
-    expr: ASTExpr
+    expr: Optional[ASTExpr] = None
+    code: Optional[str] = None
     trace: StrictBool = False
     bind: Optional[Identifier] = None
+    repeat: StrictInt = Field(default=1, ge=1, le=1024)
 
 
 class StateCmd(BaseModel):
@@ -343,14 +345,21 @@ def validate_command(
                 )
 
     elif isinstance(cmd, EvalCmd):
-        all_vars = known_entities | scalars
-        for var in _extract_vars(cmd.expr):
-            if not _entity_exists(var, known_entities, scalars, resolver):
-                close = _close_matches(var, all_vars)
-                return CGRMError(
-                    code="ERR_UNKNOWN_ENTITY",
-                    message=f"Undefined variable '{var}'.",
-                    hint=f"Similar: {close}" if close else "Declare it first with assert.",
-                )
+        if (cmd.expr is None) == (cmd.code is None):
+            return CGRMError(
+                code="ERR_SYNTAX",
+                message="Command 'eval' requires exactly one of 'expr' (JSON AST) or 'code' (compact DSL string).",
+                hint="Provide either {\"op\":\"eval\",\"expr\":...} or {\"op\":\"eval\",\"code\":\"...\"}.",
+            )
+        if cmd.expr is not None:
+            all_vars = known_entities | scalars
+            for var in _extract_vars(cmd.expr):
+                if not _entity_exists(var, known_entities, scalars, resolver):
+                    close = _close_matches(var, all_vars)
+                    return CGRMError(
+                        code="ERR_UNKNOWN_ENTITY",
+                        message=f"Undefined variable '{var}'.",
+                        hint=f"Similar: {close}" if close else "Declare it first with assert.",
+                    )
 
     return cmd

@@ -38,13 +38,13 @@ Comandos válidos:
 1) {"op":"assert","s":"<entidad>","r":"<relacion>","o":<entidad_o_numero>}
    (Si es una variable numérica con incertidumbre/error ±δ, añade "err":<numero_no_negativo> y CGRM propagará derivadas y error RSS exacto en Cl(0,0,1))
 2) {"op":"query","s":"<entidad_o_?>","r":"<rel_o_?>","o":"<entidad_o_?>","top_k":3}
-3) {"op":"eval","expr":<AST>} (opcional: "trace":true para paso a paso; "bind":"<var>" para guardar el resultado intermedio en memoria y dividir fórmulas largas en pasos cortos)
-   AST:
-   - {"t":"num","v":<numero>}
-   - {"t":"var","name":"<nombre>"}
-   - {"t":"un","op":"neg"|"not"|"abs"|"inv"|"rev"|"sqrt"|"sin"|"cos"|"exp"|"log"|"bit_not","a":<AST>}
-   - {"t":"bin","op":"add"|"sub"|"mul"|"div"|"pow"|"geo"|"wedge"|"dot"|"and"|"or"|"eq"|"lt"|"gt"|"bit_xor"|"bit_and"|"bit_or"|"rotr32"|"add_mod32","a":<AST>,"b":<AST>}
-   (Para operaciones bitwise de 32 bits usa enteros decimales en JSON, nunca literales 0x...; CGRM devuelve también el campo "hex" exacto.)
+3) {"op":"eval","code":"<DSL compacto>","repeat":1}  <-- PREFERIDO para fórmulas largas o iterativas (10x menos tokens!)
+   Sintaxis DSL segura:
+   - Sentencias separadas por ';' con asignaciones (var = expr), literales hex (0x6a09e667) e índices k[i] (con índice de bucle i=0..repeat-1).
+   - Operadores: ** (potencia), *, /, +, -, &, ^ (bit_xor), | (bit_or), ~ (bit_not), ==, <, >, and, or, not.
+   - Funciones: sqrt, sin, cos, exp, log, abs, inv, rev, rotr32(x,n), add_mod32(a,b,c,...) (variádica), bit_xor/bit_and/bit_or, dot, wedge, geo.
+   - Opcional: "repeat": N (1..1024) para bucles deterministas en O(1) tokens; "trace": true.
+   (También se acepta el formato AST JSON clásico {"op":"eval","expr":<AST>,"bind":"<var>"}).
 4) {"op":"state","action":"list_entities"|"clear"|"stats"|"verify"}
 
 Ejemplo con variables:

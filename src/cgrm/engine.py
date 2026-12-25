@@ -11,6 +11,7 @@ from typing import Any, Union
 import torch
 import torch.nn.functional as F
 
+from cgrm.dsl import DSLSyntaxError, IndexedVarNode, parse_dsl_program
 from cgrm.dual import DualNumber
 from cgrm.model import CGRMCompleteModel, strip_accents
 from cgrm.schema import (
@@ -224,6 +225,9 @@ class CGRMEngine:
     def _exec_eval(self, cmd: EvalCmd) -> dict[str, Any]:
         t0 = time.perf_counter()
         trace_log: list[dict[str, Any]] | None = [] if cmd.trace else None
+        if cmd.code is not None:
+            return self._exec_eval_dsl(cmd, t0, trace_log)
+        assert cmd.expr is not None
         try:
             val = self._eval_node(cmd.expr, prefer_vector=False, trace_log=trace_log)
         except _DomainError as exc:
@@ -310,7 +314,88 @@ class CGRMEngine:
             }
         return _err_response(CGRMError(code="ERR_DOMAIN", message="Unexpected evaluation result type."))
 
-    def _lookup_var(self, name: str, prefer_vector: bool) -> EvalValue:
+    def _exec_eval_dsl(
+        self,
+        cmd: EvalCmd,
+        t0: float,
+        trace_log: list[dict[str, Any]] | None,
+    ) -> dict[str, Any]:
+        assert cmd.code is not None
+        try:
+            stmts = parse_dsl_program(cmd.code)
+        except DSLSyntaxError as exc:
+            return _err_response(
+                CGRMError(
+                    code="ERR_SYNTAX",
+                    message=f"DSL syntax error: {exc}",
+                    hint="Use infix math/bitwise syntax (**, *, /, +, -, &, ^, |, ~, rotr32, add_mod32, sqrt, sin, cos, exp, log) with ';' or newlines.",
+                )
+            )
+
+        last_val: EvalValue = 0.0
+        last_expr: Any = None
+        bound_summary: dict[str, Any] = {}
+        try:
+            for iter_idx in range(cmd.repeat):
+                loop_vars = {"i": float(iter_idx)}
+                for stmt in stmts:
+                    val = self._eval_node(stmt.expr, prefer_vector=False, trace_log=trace_log, loop_vars=loop_vars)
+                    last_val = val
+                    last_expr = stmt.expr
+                    if stmt.target is not None:
+                        if isinstance(val, DualNumber):
+                            prop = val.propagate_uncertainty(self.model.scalar_err_store)
+                            bres = self.model.assert_scalar(stmt.target, "bound", float(prop["value"]), err=float(prop["err_rss"]))
+                            if not bres["ok"]:
+                                raise _DomainError(bres["message"])
+                            bound_summary[stmt.target] = {"value": prop["value"], "err_rss": prop["err_rss"]}
+                        elif self._is_scalar(val):
+                            fval = float(val)
+                            bres = self.model.assert_scalar(stmt.target, "bound", fval)
+                            if not bres["ok"]:
+                                raise _DomainError(bres["message"])
+                            if self._is_bitwise_expr(stmt.expr):
+                                bound_summary[stmt.target] = f"0x{int(fval) & 0xFFFFFFFF:08x}"
+                            else:
+                                bound_summary[stmt.target] = fval
+                        else:
+                            raise _DomainError(f"Cannot bind non-scalar result to '{stmt.target}' in DSL.")
+        except _DomainError as exc:
+            return _err_response(CGRMError(code="ERR_DOMAIN", message=exc.message, hint=exc.hint))
+        except (ZeroDivisionError, OverflowError, ValueError) as exc:
+            return _err_response(CGRMError(code="ERR_DOMAIN", message=f"Arithmetic domain error: {exc}"))
+
+        dt_ms = (time.perf_counter() - t0) * 1000.0
+        extra: dict[str, Any] = {}
+        if trace_log is not None:
+            extra["trace"] = trace_log
+        if cmd.repeat > 1:
+            extra["iterations"] = cmd.repeat
+        if bound_summary:
+            extra["bound_vars"] = bound_summary
+
+        if isinstance(last_val, DualNumber):
+            prop = last_val.propagate_uncertainty(self.model.scalar_err_store)
+            return {"ok": True, "kind": "dual", **prop, **extra, "latency_ms": round(dt_ms, 4)}
+        if isinstance(last_val, bool):
+            return {"ok": True, "kind": "bool", "value": last_val, **extra, "latency_ms": round(dt_ms, 4)}
+        if isinstance(last_val, float):
+            out: dict[str, Any] = {"ok": True, "kind": "scalar", "value": last_val, **extra, "latency_ms": round(dt_ms, 4)}
+            if last_expr is not None and self._is_bitwise_expr(last_expr):
+                out["hex"] = f"0x{int(last_val) & 0xFFFFFFFF:08x}"
+            return out
+        return _err_response(CGRMError(code="ERR_DOMAIN", message="Unexpected DSL evaluation result type."))
+
+    @staticmethod
+    def _is_bitwise_expr(node: Any) -> bool:
+        return (
+            (isinstance(node, UnaryNode) and node.op == "bit_not")
+            or (isinstance(node, BinaryNode) and node.op in ("bit_xor", "bit_and", "bit_or", "rotr32", "add_mod32"))
+        )
+
+    def _lookup_var(self, name: str, prefer_vector: bool, loop_vars: dict[str, float] | None = None) -> EvalValue:
+        if not prefer_vector and loop_vars is not None and name in loop_vars:
+            return loop_vars[name]
         canon = self._resolve_entity(name) or name.strip().lower()
         if prefer_vector:
             v = self.model.vec(canon)
@@ -398,21 +483,31 @@ class CGRMEngine:
 
     def _eval_node(
         self,
-        node: ASTExpr,
+        node: Any,
         prefer_vector: bool = False,
         trace_log: list[dict[str, Any]] | None = None,
+        loop_vars: dict[str, float] | None = None,
     ) -> EvalValue:
         if isinstance(node, ConstNode):
             return float(node.v)
+        if isinstance(node, IndexedVarNode):
+            idx_val = self._eval_node(node.index, prefer_vector=False, trace_log=None, loop_vars=loop_vars)
+            if not self._is_scalar(idx_val) or float(idx_val) != math.trunc(float(idx_val)) or float(idx_val) < 0:
+                raise _DomainError(f"Index for '{node.base}[...]' must be a non-negative integer, got {idx_val}.")
+            target_name = f"{node.base}{int(idx_val)}"
+            res = self._lookup_var(target_name, prefer_vector=prefer_vector, loop_vars=None)
+            path = "dual_cl001" if isinstance(res, DualNumber) else ("clifford_cl128" if isinstance(res, torch.Tensor) else "scalar_f64")
+            self._record_trace(trace_log, "var", VarNode(name=target_name), res, path)
+            return res
         if isinstance(node, VarNode):
-            res = self._lookup_var(node.name, prefer_vector=prefer_vector)
+            res = self._lookup_var(node.name, prefer_vector=prefer_vector, loop_vars=loop_vars)
             path = "dual_cl001" if isinstance(res, DualNumber) else ("clifford_cl128" if isinstance(res, torch.Tensor) else "scalar_f64")
             self._record_trace(trace_log, "var", node, res, path)
             return res
         if isinstance(node, UnaryNode):
-            return self._eval_unary(node, prefer_vector=prefer_vector, trace_log=trace_log)
+            return self._eval_unary(node, prefer_vector=prefer_vector, trace_log=trace_log, loop_vars=loop_vars)
         if isinstance(node, BinaryNode):
-            return self._eval_binary(node, prefer_vector=prefer_vector, trace_log=trace_log)
+            return self._eval_binary(node, prefer_vector=prefer_vector, trace_log=trace_log, loop_vars=loop_vars)
         raise _DomainError(f"Unsupported AST node: {type(node).__name__}")
 
     def _eval_unary(
@@ -420,10 +515,11 @@ class CGRMEngine:
         node: UnaryNode,
         prefer_vector: bool = False,
         trace_log: list[dict[str, Any]] | None = None,
+        loop_vars: dict[str, float] | None = None,
     ) -> EvalValue:
         op = node.op
         child_pref = prefer_vector and op in ("neg", "inv", "rev")
-        a = self._eval_node(node.a, prefer_vector=child_pref, trace_log=trace_log)
+        a = self._eval_node(node.a, prefer_vector=child_pref, trace_log=trace_log, loop_vars=loop_vars)
         res: EvalValue
         path = "dual_cl001" if isinstance(a, DualNumber) else ("clifford_cl128" if isinstance(a, (torch.Tensor, Multivector)) else "scalar_f64")
         if op == "neg":
@@ -508,11 +604,12 @@ class CGRMEngine:
         node: BinaryNode,
         prefer_vector: bool = False,
         trace_log: list[dict[str, Any]] | None = None,
+        loop_vars: dict[str, float] | None = None,
     ) -> EvalValue:
         op = node.op
         if op in ("dot", "wedge", "geo"):
-            a = self._eval_node(node.a, prefer_vector=True, trace_log=trace_log)
-            b = self._eval_node(node.b, prefer_vector=True, trace_log=trace_log)
+            a = self._eval_node(node.a, prefer_vector=True, trace_log=trace_log, loop_vars=loop_vars)
+            b = self._eval_node(node.b, prefer_vector=True, trace_log=trace_log, loop_vars=loop_vars)
             if not (isinstance(a, torch.Tensor) and isinstance(b, torch.Tensor)):
                 raise _DomainError(f"Operator '{op}' requires two Clifford vectors.")
             if not (bool(torch.isfinite(a).all().item()) and bool(torch.isfinite(b).all().item())):
@@ -537,19 +634,20 @@ class CGRMEngine:
             return res_mv
 
         if op in ("add", "sub"):
-            a = self._eval_node(node.a, prefer_vector=prefer_vector, trace_log=trace_log)
-            b = self._eval_node(node.b, prefer_vector=prefer_vector, trace_log=trace_log)
+            a = self._eval_node(node.a, prefer_vector=prefer_vector, trace_log=trace_log, loop_vars=loop_vars)
+            b = self._eval_node(node.b, prefer_vector=prefer_vector, trace_log=trace_log, loop_vars=loop_vars)
         elif op == "mul" and prefer_vector:
             # In vector context, allow scalar * vector where scalar may be ConstNode or scalar-only var
             a = self._eval_node(
                 node.a,
                 prefer_vector=isinstance(node.a, VarNode) and self.model.vec(node.a.name) is not None and not isinstance(node.b, VarNode),
                 trace_log=trace_log,
+                loop_vars=loop_vars,
             )
-            b = self._eval_node(node.b, prefer_vector=not isinstance(a, torch.Tensor), trace_log=trace_log)
+            b = self._eval_node(node.b, prefer_vector=not isinstance(a, torch.Tensor), trace_log=trace_log, loop_vars=loop_vars)
         else:
-            a = self._eval_node(node.a, prefer_vector=False, trace_log=trace_log)
-            b = self._eval_node(node.b, prefer_vector=False, trace_log=trace_log)
+            a = self._eval_node(node.a, prefer_vector=False, trace_log=trace_log, loop_vars=loop_vars)
+            b = self._eval_node(node.b, prefer_vector=False, trace_log=trace_log, loop_vars=loop_vars)
 
         if isinstance(a, Multivector) or isinstance(b, Multivector):
             raise _DomainError(

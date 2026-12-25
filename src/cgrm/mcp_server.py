@@ -64,23 +64,29 @@ def create_server(weights_path: str | Path | None = None) -> tuple[MCPServer, CG
         return _format_result(engine.execute_json(json.dumps(payload, ensure_ascii=False)))
 
     @mcp.tool()
-    def cgrm_eval(expr: dict[str, Any], trace: bool = False, bind: str | None = None) -> str:
-        """Evaluate an exact float64 (or Cl(0,0,1) dual) AST expression. Set trace=True for a step-by-step trace, or bind='<var>' to save the scalar/dual result into memory for later steps.
+    def cgrm_eval(
+        expr: dict[str, Any] | None = None,
+        code: str | None = None,
+        trace: bool = False,
+        bind: str | None = None,
+        repeat: int = 1,
+    ) -> str:
+        """Evaluate an exact float64 / Cl(0,0,1) dual / u32 bitwise expression via JSON AST ('expr') OR compact DSL ('code', with optional bounded 'repeat' 1..1024).
 
-        Use scalar ops (add, sub, mul, div, pow, sqrt, sin, cos, exp, log) for arithmetic on numbers/scalar variables;
-        use Clifford ops (dot, wedge, geo, rev) ONLY for geometric operations between concept vectors.
-
-        Nodes:
-          - {"t": "num", "v": float}
-          - {"t": "var", "name": str}
-          - {"t": "un", "op": "neg"|"not"|"abs"|"inv"|"rev"|"sqrt"|"sin"|"cos"|"exp"|"log"|"bit_not", "a": expr}
-          - {"t": "bin", "op": "add"|"sub"|"mul"|"div"|"pow"|"geo"|"wedge"|"dot"|"and"|"or"|"eq"|"lt"|"gt"|"bit_xor"|"bit_and"|"bit_or"|"rotr32"|"add_mod32", "a": expr, "b": expr}
+        Compact DSL example:
+          code="s1 = rotr32(e,6) ^ rotr32(e,11) ^ rotr32(e,25); t1 = add_mod32(h, s1, ch, k[i], w[i])", repeat=64
         """
-        payload: dict[str, Any] = {"op": "eval", "expr": expr}
+        payload: dict[str, Any] = {"op": "eval"}
+        if expr is not None:
+            payload["expr"] = expr
+        if code is not None:
+            payload["code"] = code
         if trace:
             payload["trace"] = True
         if bind is not None:
             payload["bind"] = bind
+        if repeat != 1:
+            payload["repeat"] = repeat
         return _format_result(engine.execute_json(json.dumps(payload, ensure_ascii=False)))
 
     @mcp.tool()
