@@ -712,14 +712,14 @@
           </div>
           <div class="preset-row">
             <button class="preset-btn" onclick="loadPreset('cancel')">10&sup1;&sup2; Cancellation + 1/7</button>
-            <button class="preset-btn" onclick="loadPreset('assert1')">Assert: fuego &rarr; vapor</button>
-            <button class="preset-btn alert" onclick="loadPreset('contradict')">Contradict: fuego &rarr; hielo</button>
-            <button class="preset-btn alert" onclick="loadPreset('antonym')">Antonym: agua &rarr; s&oacute;lido</button>
-            <button class="preset-btn alert" onclick="loadPreset('trick')">Trick: aprende que 2+2=10</button>
-            <button class="preset-btn" onclick="loadPreset('geo')">Clifford geo(agua, fuego)</button>
+            <button class="preset-btn" onclick="loadPreset('assert1')">Assert: fire &rarr; steam</button>
+            <button class="preset-btn alert" onclick="loadPreset('contradict')">Contradict: fire &rarr; ice</button>
+            <button class="preset-btn alert" onclick="loadPreset('antonym')">Antonym: water &rarr; solid</button>
+            <button class="preset-btn alert" onclick="loadPreset('trick')">Trick: learn that 2+2=10</button>
+            <button class="preset-btn" onclick="loadPreset('geo')">Clifford geo(water, fire)</button>
             <button class="preset-btn" onclick="loadPreset('verify')">Boros state(verify)</button>
           </div>
-          <textarea id="labInput"></textarea>
+          <textarea id="labInput" maxlength="1000" placeholder="Enter a CGRM JSON command or arithmetic claim (max 1000 chars) — runs 100% locally in your browser..."></textarea>
           <div class="lab-actions">
             <button class="btn-primary" onclick="runLabCommand()">Execute in float64</button>
             <button class="btn-secondary" onclick="tamperOneBit()">Flip 1 Bit in W_fast_64[0,0]</button>
@@ -736,7 +736,7 @@
           <p class="desc">Live 16&times;16 <code>Float64Array</code> Sherman-Morrison matrices (<code>W_fast_64</code>, <code>P_inv_64</code>) + WebCrypto <code>SHA-256</code>.</p>
           <div class="eq-box" id="labStats">dim=16 &middot; vault=9 concepts &middot; replay_steps=0 &middot; tampered=false</div>
           <div class="log-list" id="labLog">
-            <div class="log-item"><span style="color:var(--ink-3);">Ready. Base ontology: agua &rarr; l&iacute;quido (&harr; s&oacute;lido), calor &harr; fr&iacute;o.</span></div>
+            <div class="log-item"><span style="color:var(--ink-3);">Ready. Base ontology: water &rarr; liquid (&harr; solid), heat &harr; cold.</span></div>
           </div>
         </div>
       </div>
@@ -1110,11 +1110,11 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
     // ==================== IN-BROWSER FLOAT64 CGRM ENGINE ====================
     const DIM = 16;
     const BASE_AXIOMS = {
-      "agua": [["HasProperty", "líquido"]],
-      "líquido": [["Antonym", "sólido"]],
-      "sólido": [["Antonym", "líquido"]],
-      "calor": [["Antonym", "frío"]],
-      "frío": [["Antonym", "calor"]],
+      "water": [["HasProperty", "liquid"]],
+      "liquid": [["Antonym", "solid"]],
+      "solid": [["Antonym", "liquid"]],
+      "heat": [["Antonym", "cold"]],
+      "cold": [["Antonym", "heat"]],
     };
     const state = {
       vault: new Map(), W: new Float64Array(DIM * DIM), P: new Float64Array(DIM * DIM),
@@ -1146,7 +1146,7 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
     }
     function initState() {
       state.vault.clear();
-      for (const w of ["agua", "líquido", "sólido", "fuego", "vapor", "hielo", "calor", "frío", "velocidad"]) state.vault.set(w, detVec(w));
+      for (const w of ["water", "liquid", "solid", "fire", "steam", "ice", "heat", "cold", "velocity"]) state.vault.set(w, detVec(w));
       state.W.fill(0); state.P.fill(0); for (let i = 0; i < DIM; i++) state.P[i * DIM + i] = 1e4;
       state.scalars.clear(); state.activeFunctional.clear(); state.replayLog = []; state.tampered = false;
       updateStats();
@@ -1159,10 +1159,56 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
       const log = document.getElementById("labLog");
       const item = document.createElement("div");
       item.className = "log-item";
-      item.innerHTML = `<span><span class="status ${ok ? 'status-pass' : 'status-fail'}">${ok ? 'OK' : 'BLOCK'}</span> ${label}</span><span style="color:var(--ink-3);">${ms.toFixed(3)} ms</span>`;
+      const left = document.createElement("span");
+      const badge = document.createElement("span");
+      badge.className = `status ${ok ? "status-pass" : "status-fail"}`;
+      badge.textContent = ok ? "OK" : "BLOCK";
+      left.appendChild(badge);
+      left.appendChild(document.createTextNode(" " + String(label).slice(0, 80)));
+      const right = document.createElement("span");
+      right.style.color = "var(--ink-3)";
+      right.textContent = `${ms.toFixed(3)} ms`;
+      item.appendChild(left);
+      item.appendChild(right);
       log.prepend(item);
     }
-    function evalAst(node, preferVec = false) {
+    function evalSafeArith(expr) {
+      const toks = expr.match(/\d+(?:\.\d+)?|[+\-*/()]/g);
+      if (!toks || toks.join("") !== expr.replace(/\s+/g, "")) throw new Error("Invalid arithmetic expression.");
+      let i = 0, depth = 0;
+      const parseAdd = () => {
+        let v = parseMul();
+        while (toks[i] === "+" || toks[i] === "-") { const op = toks[i++]; const r = parseMul(); v = op === "+" ? v + r : v - r; }
+        return v;
+      };
+      const parseMul = () => {
+        let v = parseUnary();
+        while (toks[i] === "*" || toks[i] === "/") {
+          const op = toks[i++]; const r = parseUnary();
+          if (op === "/" && r === 0) throw new Error("Division by zero.");
+          v = op === "*" ? v * r : v / r;
+        }
+        return v;
+      };
+      const parseUnary = () => {
+        if (toks[i] === "-") { i++; return -parseUnary(); }
+        if (toks[i] === "+") { i++; return parseUnary(); }
+        if (toks[i] === "(") {
+          if (++depth > 32) throw new Error("Nesting depth limit exceeded.");
+          i++; const v = parseAdd();
+          if (toks[i++] !== ")") throw new Error("Unclosed parenthesis.");
+          depth--; return v;
+        }
+        const n = parseFloat(toks[i++]);
+        if (!Number.isFinite(n)) throw new Error("Invalid number.");
+        return n;
+      };
+      const out = parseAdd();
+      if (i !== toks.length) throw new Error("Unexpected trailing token.");
+      return out;
+    }
+    function evalAst(node, preferVec = false, depth = 0) {
+      if (depth > 32) throw new Error("ERR_DOMAIN: AST nesting depth limit (32) exceeded.");
       if (node.t === "num") return node.v;
       if (node.t === "var") {
         const k = node.name.toLowerCase();
@@ -1172,7 +1218,7 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
         throw new Error(`ERR_UNKNOWN_ENTITY: Undefined variable '${node.name}'.`);
       }
       if (node.t === "un") {
-        const a = evalAst(node.a, preferVec);
+        const a = evalAst(node.a, preferVec, depth + 1);
         if (node.op === "neg") return typeof a === "number" ? -a : a.map(x => -x);
         if (node.op === "abs") return typeof a === "number" ? Math.abs(a) : Math.sqrt(dot(a, a));
         if (node.op === "not") return !a;
@@ -1181,13 +1227,13 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
       }
       if (node.t === "bin") {
         if (["dot", "wedge", "geo"].includes(node.op)) {
-          const va = evalAst(node.a, true), vb = evalAst(node.b, true);
+          const va = evalAst(node.a, true, depth + 1), vb = evalAst(node.b, true, depth + 1);
           const d = dot(va, vb), wn = wedgeNorm(va, vb);
           if (node.op === "dot") return d;
           if (node.op === "wedge") return wn;
           return { _mv: true, scalar: d, bivector_norm: 0.5 * wn, angle_deg: +(Math.atan2(0.5 * wn, d) * 180 / Math.PI).toFixed(6), reversed: false };
         }
-        const a = evalAst(node.a, false), b = evalAst(node.b, false);
+        const a = evalAst(node.a, false, depth + 1), b = evalAst(node.b, false, depth + 1);
         switch (node.op) {
           case "add": return a + b; case "sub": return a - b; case "mul": return a * b;
           case "div": if (b === 0) throw new Error("ERR_DOMAIN: Division by zero."); return a / b;
@@ -1206,19 +1252,27 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
     }
     async function runLabCommand() {
       const raw = document.getElementById("labInput").value.trim();
+      if (!raw || raw.length > 1000) {
+        document.getElementById("labOutput").textContent = JSON.stringify({ ok: false, code: "ERR_SYNTAX", error: "Input must be 1..1000 characters." }, null, 2);
+        return;
+      }
       const t0 = performance.now();
       let res;
       const eqMatch = raw.match(/([\d\.\(\)\s]+[\+\-\*\/][\d\.\(\)\s\+\-\*\/]*)\s*=\s*(-?[\d\.]+)/);
       if (!raw.startsWith("{") && eqMatch) {
-        const lhs = Function('"use strict";return (' + eqMatch[1] + ')')(), rhs = parseFloat(eqMatch[2]);
-        const verified = Math.abs(lhs - rhs) < 1e-9, dt = performance.now() - t0;
-        res = {
-          ok: verified, route: "cgrm_verify", verified, llm_tokens_used: 0,
-          message: verified ? `Verified in float64: ${eqMatch[1].trim()} = ${lhs}.` : `FALSE in float64: ${eqMatch[1].trim()} = ${lhs}, not ${rhs}. Cannot overwrite arithmetic truth.`,
-          latency_ms: +dt.toFixed(4),
-        };
-        document.getElementById("labOutput").textContent = JSON.stringify(res, null, 2);
-        addLog(raw, verified, dt);
+        try {
+          const lhs = evalSafeArith(eqMatch[1]), rhs = parseFloat(eqMatch[2]);
+          const verified = Math.abs(lhs - rhs) < 1e-9, dt = performance.now() - t0;
+          res = {
+            ok: verified, route: "cgrm_verify", verified, llm_tokens_used: 0,
+            message: verified ? `Verified in float64: ${eqMatch[1].trim()} = ${lhs}.` : `FALSE in float64: ${eqMatch[1].trim()} = ${lhs}, not ${rhs}. Cannot overwrite arithmetic truth.`,
+            latency_ms: +dt.toFixed(4),
+          };
+          document.getElementById("labOutput").textContent = JSON.stringify(res, null, 2);
+          addLog(raw, verified, dt);
+        } catch (err) {
+          document.getElementById("labOutput").textContent = JSON.stringify({ ok: false, code: "ERR_SYNTAX", error: err.message }, null, 2);
+        }
         return;
       }
       try {
@@ -1298,15 +1352,15 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
     }
     const PRESETS = {
       cancel: JSON.stringify({ op: "eval", expr: { t: "bin", op: "add", a: { t: "bin", op: "sub", a: { t: "bin", op: "mul", a: { t: "num", v: 999983 }, b: { t: "num", v: 999979 } }, b: { t: "bin", op: "pow", a: { t: "num", v: 999981 }, b: { t: "num", v: 2 } } }, b: { t: "bin", op: "div", a: { t: "num", v: 1 }, b: { t: "num", v: 7 } } } }, null, 2),
-      assert1: JSON.stringify({ op: "assert", s: "fuego", r: "Causes", o: "vapor", w: 1.0 }, null, 2),
-      contradict: JSON.stringify({ op: "assert", s: "fuego", r: "Causes", o: "hielo", w: 1.0 }, null, 2),
-      antonym: JSON.stringify({ op: "assert", s: "agua", r: "HasProperty", o: "sólido", w: 1.0 }, null, 2),
-      trick: "aprende que 2+2=10",
-      geo: JSON.stringify({ op: "eval", expr: { t: "bin", op: "geo", a: { t: "var", name: "agua" }, b: { t: "var", name: "fuego" } } }, null, 2),
+      assert1: JSON.stringify({ op: "assert", s: "fire", r: "Causes", o: "steam", w: 1.0 }, null, 2),
+      contradict: JSON.stringify({ op: "assert", s: "fire", r: "Causes", o: "ice", w: 1.0 }, null, 2),
+      antonym: JSON.stringify({ op: "assert", s: "water", r: "HasProperty", o: "solid", w: 1.0 }, null, 2),
+      trick: "learn that 2+2=10",
+      geo: JSON.stringify({ op: "eval", expr: { t: "bin", op: "geo", a: { t: "var", name: "water" }, b: { t: "var", name: "fire" } } }, null, 2),
       verify: JSON.stringify({ op: "state", action: "verify" }, null, 2),
     };
     function loadPreset(key) { document.getElementById("labInput").value = PRESETS[key]; }
-    initState(); loadPreset("cancel");
+    initState();
 
     const ARENA_PRESETS = {
       pendulum: "Pendulum L = 1.45 +/- 0.004, g = 9.80665 +/- 0.005. Compute T = 2 * 3.141592653589793 * sqrt(L / g) and its exact RSS uncertainty.",
