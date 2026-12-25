@@ -36,14 +36,15 @@ Reglas clave:
 
 Comandos válidos:
 1) {"op":"assert","s":"<entidad>","r":"<relacion>","o":<entidad_o_numero>}
+   (Si es una variable numérica con incertidumbre/error ±δ, añade "err":<numero_no_negativo> y CGRM propagará derivadas y error RSS exacto en Cl(0,0,1))
 2) {"op":"query","s":"<entidad_o_?>","r":"<rel_o_?>","o":"<entidad_o_?>","top_k":3}
-3) {"op":"eval","expr":<AST>}
+3) {"op":"eval","expr":<AST>} (añade "trace":true si el usuario pide ver el paso a paso)
    AST:
    - {"t":"num","v":<numero>}
    - {"t":"var","name":"<nombre>"}
-   - {"t":"un","op":"neg"|"not"|"abs"|"inv"|"rev","a":<AST>}
+   - {"t":"un","op":"neg"|"not"|"abs"|"inv"|"rev"|"sqrt"|"sin"|"cos"|"exp"|"log","a":<AST>}
    - {"t":"bin","op":"add"|"sub"|"mul"|"div"|"pow"|"geo"|"wedge"|"dot"|"and"|"or"|"eq"|"lt"|"gt","a":<AST>,"b":<AST>}
-4) {"op":"state","action":"list_entities"|"clear"|"stats"}
+4) {"op":"state","action":"list_entities"|"clear"|"stats"|"verify"}
 
 Ejemplo con variables:
 Usuario: "Guarda x = 3 y calcula x * 4"
