@@ -71,6 +71,20 @@ Tested on the 43,954-node Spanish ConceptNet checkpoint (`dim=128`, 10 rotors). 
 - **Associative memory (20 dynamic Spanish facts):** Sherman-Morrison `float64`: **20/20 (100%)** exact recall (`avg_cos = 1.0000`, `1.84 ms` warm query) vs. Legacy `W_fast` `float32`: `6/20 (30%)`.
 - **Precision & Integrity:** `err = 4.44e-16` on `10¹²` cancellation (`(999983*999979 - 999981²) + 1/7`), `0` LLM tokens to reject off-by-1 arithmetic tricks, and Boros-style `state(verify)` catches a 1-bit flip in `W_fast_64`.
 
+### Extended Benchmarks: Cl(0,0,1) Error Theory & 64-Round SHA-256 in O(1) Tokens
+
+- **Multi-Variable Error Theory (`Cl(0,0,1)` Dual Numbers + `sqrt`/`sin`/`cos`/`exp`/`log`):**
+  - `deepseek-v4.1-flash`: Solo `4/4` (rounded, `11,450` tok, `65.23 s`) → **With CGRM:** **`4/4` (16-digit `f64`, `0` retries, `3,479` tok, `-69.6%` tokens, CGRM `1.45 ms`)**.
+  - `mimo-v2.6-flash`: Solo `4/4` (rounded, `7,894` tok, `147.21 s`) → **With CGRM:** **`4/4` (16-digit `f64`, `4,605` tok, `-41.7%` tokens, CGRM `1.68 ms`)**.
+- **Protocol Optimization Progression — Real FIPS 180-4 `SHA-256("abc")` (`ba7816bf...f20015ad`):**
+
+| Protocol Stage | `deepseek-v4.1-flash` | `mimo-v2.6-flash` | CGRM Kernel |
+| :--- | :--- | :--- | :---: |
+| **1. Unassisted LLM** | Round 1 & 2: **FAIL** (Timeout `90 s`) | Round 1 & 2: **FAIL** (Timeout `90 s`) | — |
+| **2. Nested JSON AST** | Round 1: OK (`24,326` tok, `113.7 s`, 2 retries) | Round 1: **FAIL** (unbalanced JSON) | `2.28 ms` (1 rd) |
+| **3. Flat JSON + `eval(bind)`** | R1: OK (`2,081` tok, `-91.4%`) · R2: OK (`2,976` tok) | R1: OK (`1,313` tok, 0 retries) · R2: FAIL (reg shift) | `0.86 ms` (1 rd) |
+| **4. Compact DSL + `repeat: 64`** | **2 rds:** OK (`1,547` tok, `10.7 s`) · **64 rds:** **EXACT** (`3,874` tok, 0 retries) | **2 rds:** OK (`1,161` tok, 0 retries) · **64 rds:** **EXACT** (`1,151` tok, O(1)!) | **`11.05–11.23 ms`** *(all 64 rounds)* |
+
 ### Epistemic Guardrails & Byte-Exact Replay Verification
 
 ![CGRM Epistemic Guardrails and Boros-Style Replay](docs/assets/guardrails-replay.png)

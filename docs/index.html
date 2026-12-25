@@ -672,6 +672,44 @@
           </table>
         </div>
       </div>
+
+      <div class="grid-2" style="margin-top:20px;">
+        <div class="panel">
+          <h3>Cl(0,0,1) Dual-Number Error Theory</h3>
+          <p class="desc">Multi-variable physics uncertainty propagation (Pendulum, Projectile, Decay) + 10<sup>14</sup> cancellation.</p>
+          <table>
+            <thead><tr><th>Model</th><th>Unassisted</th><th>With CGRM Cl(0,0,1)</th><th>Kernel</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><strong>DeepSeek v4.1</strong></td>
+                <td class="mono">4/4 (rounded)<br>11,450 tok · 65.2s</td>
+                <td class="mono"><strong>4/4 (16-digit f64)</strong><br>3,479 tok (-69.6%)</td>
+                <td class="mono"><strong>1.45 ms</strong></td>
+              </tr>
+              <tr>
+                <td><strong>MiMo v2.6</strong></td>
+                <td class="mono">4/4 (rounded)<br>7,894 tok · 147.2s</td>
+                <td class="mono"><strong>4/4 (16-digit f64)</strong><br>4,605 tok (-41.7%)</td>
+                <td class="mono"><strong>1.68 ms</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="panel">
+          <h3>Protocol Scaling: Full 64-Round SHA-256("abc")</h3>
+          <p class="desc">Compact DSL + bounded <code>repeat: 64</code> collapses LLM token cost from impossible to <strong>O(1)</strong> with 0 bit errors.</p>
+          <table>
+            <thead><tr><th>Stage</th><th>DeepSeek v4.1</th><th>MiMo v2.6</th><th>CGRM</th></tr></thead>
+            <tbody>
+              <tr><td>1. Unassisted</td><td><span class="status status-fail">FAIL</span> 90s timeout</td><td><span class="status status-fail">FAIL</span> 90s timeout</td><td class="mono">—</td></tr>
+              <tr><td>2. JSON AST</td><td class="mono">R1 OK · 24,326 tok</td><td><span class="status status-fail">FAIL</span> JSON</td><td class="mono">2.28 ms</td></tr>
+              <tr><td>3. + <code>eval(bind)</code></td><td class="mono">R1+R2 OK · 2,081 tok</td><td class="mono">R1 OK · 1,313 tok</td><td class="mono">0.86 ms</td></tr>
+              <tr><td><strong>4. DSL + <code>repeat:64</code></strong></td><td class="mono"><span class="status status-pass">EXACT 64 rds</span> 3,874 tok</td><td class="mono"><span class="status status-pass">EXACT 64 rds</span> 1,151 tok</td><td class="mono"><strong>11.1 ms</strong></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </section>
 
     <!-- ==================== 5. NATIVE RUST CORE & MCP ==================== -->

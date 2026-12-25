@@ -9,8 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 - **Clifford Dual Numbers $Cl(0,0,1)$ & Error Theory (`src/cgrm/dual.py`):** First-order multi-variable forward-mode automatic differentiation and exact `float64` uncertainty propagation (`err` field on numeric `assert`), returning exact analytical `partials`, quadrature `err_rss`, worst-case linear `err_max`, `rel_err`, and per-variable `error_budget`.
 - **Elementary Transcendental Unary Operators:** Added `sqrt`, `sin`, `cos`, `exp`, and `log` to the canonical AST schema (`src/cgrm/schema.py`, `src/cgrm/cgrm.gbnf`, `src/cgrm/engine.py`, `src/cgrm/mcp_server.py`) for both exact `float64` scalars and dual numbers.
-- **Optional Step-by-Step AST Trace (`trace: true` on `eval`):** Emits an ordered post-order execution trace recording each sub-expression, intermediate value/uncertainty, and selected numerical path (`rotor_cl20`, `ieee754_f64_fallback`, `dual_cl001`, or `clifford_cl128`).
-- **Error Theory Tests & Benchmark:** Added `tests/test_dual_error_theory.py` and `benchmarks/benchmark_error_theory.py`.
+- **Optional Step-by-Step AST Trace (`trace: true` on `eval`):** Emits an ordered post-order execution trace recording each sub-expression, intermediate value/uncertainty, and selected numerical path (`rotor_cl20`, `ieee754_f64_fallback`, `dual_cl001`, `bitwise_u32`, or `clifford_cl128`).
+- **32-Bit Unsigned Bitwise Operators & `eval(bind)`:** Added `bit_not`, `bit_xor`, `bit_and`, `bit_or`, `rotr32`, and `add_mod32` (with automatic 8-digit `"hex"` output) plus optional `bind` to store intermediate scalar/dual results for flat multi-step ASTs.
+- **Safe Compact DSL & Bounded `repeat` (`src/cgrm/dsl.py`):** Zero-`eval()` recursive-descent compiler supporting infix math/bitwise syntax, hex literals (`0x...`), variadic `add_mod32`, indexed lookups (`k[i]`), and deterministic bounded loops (`repeat: 1..1024`) — achieving $O(1)$ LLM token cost for full 64-round FIPS 180-4 SHA-256 execution (`~11.1 ms` in CGRM).
+- **Tests & Benchmarks:** Added `tests/test_dual_error_theory.py`, `tests/test_bitwise_u32_sha.py`, `tests/test_compact_dsl.py`, `benchmarks/benchmark_error_theory.py`, `benchmarks/benchmark_opencode_hard.py`, `benchmarks/benchmark_opencode_sha_cgrm.py`, and `benchmarks/benchmark_opencode_dsl_sha.py` (70/70 tests passing).
 
 ## [1.0.0] - 2026-12-21
 
