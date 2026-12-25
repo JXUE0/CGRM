@@ -64,8 +64,8 @@ def create_server(weights_path: str | Path | None = None) -> tuple[MCPServer, CG
         return _format_result(engine.execute_json(json.dumps(payload, ensure_ascii=False)))
 
     @mcp.tool()
-    def cgrm_eval(expr: dict[str, Any], trace: bool = False) -> str:
-        """Evaluate an exact float64 (or Cl(0,0,1) dual) AST expression. Set trace=True for a step-by-step execution trace.
+    def cgrm_eval(expr: dict[str, Any], trace: bool = False, bind: str | None = None) -> str:
+        """Evaluate an exact float64 (or Cl(0,0,1) dual) AST expression. Set trace=True for a step-by-step trace, or bind='<var>' to save the scalar/dual result into memory for later steps.
 
         Use scalar ops (add, sub, mul, div, pow, sqrt, sin, cos, exp, log) for arithmetic on numbers/scalar variables;
         use Clifford ops (dot, wedge, geo, rev) ONLY for geometric operations between concept vectors.
@@ -79,6 +79,8 @@ def create_server(weights_path: str | Path | None = None) -> tuple[MCPServer, CG
         payload: dict[str, Any] = {"op": "eval", "expr": expr}
         if trace:
             payload["trace"] = True
+        if bind is not None:
+            payload["bind"] = bind
         return _format_result(engine.execute_json(json.dumps(payload, ensure_ascii=False)))
 
     @mcp.tool()

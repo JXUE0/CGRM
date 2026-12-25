@@ -103,3 +103,37 @@ def test_full_64_round_sha256_abc_matches_nist_hashlib():
 
     digest = "".join(f"{(H[idx] + v) & 0xFFFFFFFF:08x}" for idx, v in enumerate([a, b, c, d, e, f, g, h]))
     assert digest == hashlib.sha256(b"abc").hexdigest()
+
+
+def test_eval_bind_chains_flat_steps_for_sha256_and_rejects_bool_bind():
+    eng = CGRMEngine(CGRMCompleteModel(dim=32))
+    init = {
+        "a": 0x6A09E667, "b": 0xBB67AE85, "c": 0x3C6EF372, "d": 0xA54FF53A,
+        "e": 0x510E527F, "f": 0x9B05688C, "g": 0x1F83D9AB, "h": 0x5BE0CD19,
+        "k0": 0x428A2F98, "w0": 0x61626380,
+    }
+    for k, v in init.items():
+        assert eng.execute_json(json.dumps({"op": "assert", "s": k, "r": "value", "o": v}))["ok"]
+
+    steps = [
+        ("s1", _bin("bit_xor", _bin("bit_xor", _bin("rotr32", _var("e"), _num(6)), _bin("rotr32", _var("e"), _num(11))), _bin("rotr32", _var("e"), _num(25)))),
+        ("ch", _bin("bit_xor", _bin("bit_and", _var("e"), _var("f")), _bin("bit_and", _un("bit_not", _var("e")), _var("g")))),
+        ("t1", _bin("add_mod32", _bin("add_mod32", _bin("add_mod32", _bin("add_mod32", _var("h"), _var("s1")), _var("ch")), _var("k0")), _var("w0"))),
+        ("s0", _bin("bit_xor", _bin("bit_xor", _bin("rotr32", _var("a"), _num(2)), _bin("rotr32", _var("a"), _num(13))), _bin("rotr32", _var("a"), _num(22)))),
+        ("maj", _bin("bit_xor", _bin("bit_xor", _bin("bit_and", _var("a"), _var("b")), _bin("bit_and", _var("a"), _var("c"))), _bin("bit_and", _var("b"), _var("c")))),
+        ("t2", _bin("add_mod32", _var("s0"), _var("maj"))),
+        ("a1", _bin("add_mod32", _var("t1"), _var("t2"))),
+        ("e1", _bin("add_mod32", _var("d"), _var("t1"))),
+    ]
+    out_map = {}
+    for var_name, expr in steps:
+        res = eng.execute_json(json.dumps({"op": "eval", "bind": var_name, "expr": expr}))
+        assert res["ok"] and res["bound"] == var_name
+        out_map[var_name] = res["hex"]
+
+    assert out_map["a1"] == "0x5d6aebcd"
+    assert out_map["e1"] == "0xfa2a4622"
+
+    # Binding a boolean result must fail with ERR_DOMAIN
+    bad = eng.execute_json(json.dumps({"op": "eval", "bind": "flag", "expr": _bin("eq", _num(1), _num(1))}))
+    assert bad["ok"] is False and bad["code"] == "ERR_DOMAIN"

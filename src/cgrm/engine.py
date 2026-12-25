@@ -234,15 +234,33 @@ class CGRMEngine:
         dt_ms = (time.perf_counter() - t0) * 1000.0
         extra: dict[str, Any] = {"trace": trace_log} if trace_log is not None else {}
         if isinstance(val, bool):
+            if cmd.bind is not None:
+                return _err_response(
+                    CGRMError(
+                        code="ERR_DOMAIN",
+                        message="Field 'bind' only supports scalar or dual evaluation results.",
+                        hint="Omit 'bind' when evaluating booleans, vectors, or multivectors.",
+                    )
+                )
             return {"ok": True, "kind": "bool", "value": val, **extra, "latency_ms": round(dt_ms, 4)}
         if isinstance(val, DualNumber):
             prop = val.propagate_uncertainty(self.model.scalar_err_store)
+            if cmd.bind is not None:
+                bound_res = self.model.assert_scalar(cmd.bind, "bound", float(prop["value"]), err=float(prop["err_rss"]))
+                if not bound_res["ok"]:
+                    return _err_response(CGRMError(code=bound_res["code"], message=bound_res["message"]))
+                extra["bound"] = bound_res["entity"]
             return {"ok": True, "kind": "dual", **prop, **extra, "latency_ms": round(dt_ms, 4)}
         if isinstance(val, float):
             if not math.isfinite(val):
                 return _err_response(
                     CGRMError(code="ERR_DOMAIN", message="Evaluation produced a non-finite float64 result.")
                 )
+            if cmd.bind is not None:
+                bound_res = self.model.assert_scalar(cmd.bind, "bound", val)
+                if not bound_res["ok"]:
+                    return _err_response(CGRMError(code=bound_res["code"], message=bound_res["message"]))
+                extra["bound"] = bound_res["entity"]
             out_scalar: dict[str, Any] = {"ok": True, "kind": "scalar", "value": val, **extra, "latency_ms": round(dt_ms, 4)}
             if (
                 (isinstance(cmd.expr, UnaryNode) and cmd.expr.op == "bit_not")
@@ -250,6 +268,14 @@ class CGRMEngine:
             ):
                 out_scalar["hex"] = f"0x{int(val) & 0xFFFFFFFF:08x}"
             return out_scalar
+        if cmd.bind is not None:
+            return _err_response(
+                CGRMError(
+                    code="ERR_DOMAIN",
+                    message="Field 'bind' only supports scalar or dual evaluation results.",
+                    hint="Omit 'bind' when evaluating booleans, vectors, or multivectors.",
+                )
+            )
         if isinstance(val, Multivector):
             mv_dict = val.to_dict()
             if not (

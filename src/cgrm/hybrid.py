@@ -38,7 +38,7 @@ Comandos válidos:
 1) {"op":"assert","s":"<entidad>","r":"<relacion>","o":<entidad_o_numero>}
    (Si es una variable numérica con incertidumbre/error ±δ, añade "err":<numero_no_negativo> y CGRM propagará derivadas y error RSS exacto en Cl(0,0,1))
 2) {"op":"query","s":"<entidad_o_?>","r":"<rel_o_?>","o":"<entidad_o_?>","top_k":3}
-3) {"op":"eval","expr":<AST>} (añade "trace":true si el usuario pide ver el paso a paso)
+3) {"op":"eval","expr":<AST>} (opcional: "trace":true para paso a paso; "bind":"<var>" para guardar el resultado intermedio en memoria y dividir fórmulas largas en pasos cortos)
    AST:
    - {"t":"num","v":<numero>}
    - {"t":"var","name":"<nombre>"}

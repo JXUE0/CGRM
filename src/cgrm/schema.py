@@ -190,12 +190,13 @@ class QueryCmd(BaseModel):
 
 
 class EvalCmd(BaseModel):
-    """Exact float64 scalar/logical/Clifford/dual AST evaluation (with optional step-by-step trace)."""
+    """Exact float64 scalar/logical/Clifford/dual AST evaluation (with optional trace and variable bind)."""
 
     model_config = ConfigDict(extra="forbid")
     op: Literal["eval"] = "eval"
     expr: ASTExpr
     trace: StrictBool = False
+    bind: Optional[Identifier] = None
 
 
 class StateCmd(BaseModel):
