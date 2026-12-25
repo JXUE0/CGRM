@@ -804,6 +804,15 @@
           </div>
         </div>
       </div>
+
+      <div class="panel" id="arenaHistoryPanel" style="margin-top:16px;display:none;">
+        <div class="panel-head" style="margin-bottom:8px;">
+          <h3 style="margin:0;font-size:0.95rem;">Your Local Arena History</h3>
+          <span style="font-family:var(--mono);font-size:0.76rem;color:var(--ink-3);margin-left:8px;">Stored privately in this browser (max 10)</span>
+          <button class="btn-secondary" type="button" onclick="clearArenaHistory()" style="margin-left:auto;padding:5px 10px;font-size:0.78rem;">Clear History</button>
+        </div>
+        <div class="log-list" id="arenaHistoryList" style="max-height:190px;"></div>
+      </div>
     </section>
 
     <!-- ==================== 4. MULTI-MODEL BENCHMARKS ==================== -->
@@ -1457,11 +1466,105 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
     }
     function setArenaPreset(key) {
       document.getElementById("arenaPrompt").value = ARENA_PRESETS[key];
-      updateArenaCount();
+      const ARENA_HIST_KEY = "cgrm_arena_history_v1";
+    function loadArenaHistory() {
+      try { const arr = JSON.parse(localStorage.getItem(ARENA_HIST_KEY) || "[]"); return Array.isArray(arr) ? arr : []; }
+      catch { return []; }
+    }
+    function renderArenaHistory() {
+      const items = loadArenaHistory();
+      const panel = document.getElementById("arenaHistoryPanel");
+      const list = document.getElementById("arenaHistoryList");
+      list.textContent = "";
+      if (!items.length) { panel.style.display = "none"; return; }
+      panel.style.display = "block";
+      items.forEach((h) => {
+        const row = document.createElement("div");
+        row.className = "log-item";
+        row.style.cursor = "pointer";
+        row.title = "Click to reload this prompt into the Arena";
+        row.onclick = () => {
+          document.getElementById("arenaPrompt").value = h.prompt;
+          updateArenaCount();
+        };
+        const left = document.createElement("span");
+        const b = document.createElement("span");
+        b.className = "status status-pass";
+        b.textContent = h.ans;
+        left.appendChild(b);
+        left.appendChild(document.createTextNode(" " + h.prompt.slice(0, 72) + (h.prompt.length > 72 ? "..." : "")));
+        const right = document.createElement("span");
+        right.className = "mono";
+        right.style.color = "var(--ink-3)";
+        right.style.fontSize = "0.76rem";
+        right.textContent = `${h.soloS}s vs ${h.cgrmS}s · ${h.model}`;
+        row.appendChild(left);
+        row.appendChild(right);
+        list.appendChild(row);
+      });
+    }
+    function saveArenaHistory(entry) {
+      const items = [entry, ...loadArenaHistory()].slice(0, 10);
+      try { localStorage.setItem(ARENA_HIST_KEY, JSON.stringify(items)); } catch {}
+      renderArenaHistory();
+    }
+    function clearArenaHistory() {
+      try { localStorage.removeItem(ARENA_HIST_KEY); } catch {}
+      renderArenaHistory();
+    }
+    updateArenaCount();
+    renderArenaHistory();
     }
     function clearArena() {
       document.getElementById("arenaPrompt").value = "";
-      updateArenaCount();
+      const ARENA_HIST_KEY = "cgrm_arena_history_v1";
+    function loadArenaHistory() {
+      try { const arr = JSON.parse(localStorage.getItem(ARENA_HIST_KEY) || "[]"); return Array.isArray(arr) ? arr : []; }
+      catch { return []; }
+    }
+    function renderArenaHistory() {
+      const items = loadArenaHistory();
+      const panel = document.getElementById("arenaHistoryPanel");
+      const list = document.getElementById("arenaHistoryList");
+      list.textContent = "";
+      if (!items.length) { panel.style.display = "none"; return; }
+      panel.style.display = "block";
+      items.forEach((h) => {
+        const row = document.createElement("div");
+        row.className = "log-item";
+        row.style.cursor = "pointer";
+        row.title = "Click to reload this prompt into the Arena";
+        row.onclick = () => {
+          document.getElementById("arenaPrompt").value = h.prompt;
+          updateArenaCount();
+        };
+        const left = document.createElement("span");
+        const b = document.createElement("span");
+        b.className = "status status-pass";
+        b.textContent = h.ans;
+        left.appendChild(b);
+        left.appendChild(document.createTextNode(" " + h.prompt.slice(0, 72) + (h.prompt.length > 72 ? "..." : "")));
+        const right = document.createElement("span");
+        right.className = "mono";
+        right.style.color = "var(--ink-3)";
+        right.style.fontSize = "0.76rem";
+        right.textContent = `${h.soloS}s vs ${h.cgrmS}s · ${h.model}`;
+        row.appendChild(left);
+        row.appendChild(right);
+        list.appendChild(row);
+      });
+    }
+    function saveArenaHistory(entry) {
+      const items = [entry, ...loadArenaHistory()].slice(0, 10);
+      try { localStorage.setItem(ARENA_HIST_KEY, JSON.stringify(items)); } catch {}
+      renderArenaHistory();
+    }
+    function clearArenaHistory() {
+      try { localStorage.removeItem(ARENA_HIST_KEY); } catch {}
+      renderArenaHistory();
+    }
+    updateArenaCount();
+    renderArenaHistory();
       document.getElementById("arenaSummary").classList.remove("show");
       document.getElementById("arenaSoloMeta").textContent = "—";
       document.getElementById("arenaCgrmMeta").textContent = "—";
@@ -1475,7 +1578,54 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
       card.appendChild(ph);
       document.getElementById("arenaStatus").textContent = "Ready · 12 runs/hr per IP.";
     }
+    const ARENA_HIST_KEY = "cgrm_arena_history_v1";
+    function loadArenaHistory() {
+      try { const arr = JSON.parse(localStorage.getItem(ARENA_HIST_KEY) || "[]"); return Array.isArray(arr) ? arr : []; }
+      catch { return []; }
+    }
+    function renderArenaHistory() {
+      const items = loadArenaHistory();
+      const panel = document.getElementById("arenaHistoryPanel");
+      const list = document.getElementById("arenaHistoryList");
+      list.textContent = "";
+      if (!items.length) { panel.style.display = "none"; return; }
+      panel.style.display = "block";
+      items.forEach((h) => {
+        const row = document.createElement("div");
+        row.className = "log-item";
+        row.style.cursor = "pointer";
+        row.title = "Click to reload this prompt into the Arena";
+        row.onclick = () => {
+          document.getElementById("arenaPrompt").value = h.prompt;
+          updateArenaCount();
+        };
+        const left = document.createElement("span");
+        const b = document.createElement("span");
+        b.className = "status status-pass";
+        b.textContent = h.ans;
+        left.appendChild(b);
+        left.appendChild(document.createTextNode(" " + h.prompt.slice(0, 72) + (h.prompt.length > 72 ? "..." : "")));
+        const right = document.createElement("span");
+        right.className = "mono";
+        right.style.color = "var(--ink-3)";
+        right.style.fontSize = "0.76rem";
+        right.textContent = `${h.soloS}s vs ${h.cgrmS}s · ${h.model}`;
+        row.appendChild(left);
+        row.appendChild(right);
+        list.appendChild(row);
+      });
+    }
+    function saveArenaHistory(entry) {
+      const items = [entry, ...loadArenaHistory()].slice(0, 10);
+      try { localStorage.setItem(ARENA_HIST_KEY, JSON.stringify(items)); } catch {}
+      renderArenaHistory();
+    }
+    function clearArenaHistory() {
+      try { localStorage.removeItem(ARENA_HIST_KEY); } catch {}
+      renderArenaHistory();
+    }
     updateArenaCount();
+    renderArenaHistory();
 
     async function runArena() {
       const prompt = document.getElementById("arenaPrompt").value.trim();
@@ -1518,6 +1668,15 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
         document.getElementById("arenaVerdict").textContent = `Side-by-Side Verified · ${data.model.split("/").pop()}`;
         document.getElementById("arenaDelta").textContent = `Unassisted ${(data.solo.latency_ms / 1000).toFixed(2)} s vs. CGRM ${(cgrmTotal / 1000).toFixed(2)} s (${speedup}×) · Kernel ${data.cgrm.cgrm_ms} ms`;
         document.getElementById("arenaSummary").classList.add("show");
+        const lastOk = [...(data.cgrm.results || [])].reverse().find((r) => r && r.ok && (r.kind === "dual" || r.kind === "scalar" || r.kind === "bool"));
+        const shortAns = lastOk ? (lastOk.hex || (lastOk.kind === "dual" ? `${Number(lastOk.value).toPrecision(5)}±${Number(lastOk.err_rss).toPrecision(3)}` : String(Number(lastOk.value).toPrecision(6)))) : "N/A";
+        saveArenaHistory({
+          prompt,
+          ans: shortAns,
+          soloS: (data.solo.latency_ms / 1000).toFixed(1),
+          cgrmS: (cgrmTotal / 1000).toFixed(1),
+          model: data.model.split("/").pop(),
+        });
       } catch (err) {
         status.textContent = `Network error: ${err.message}`;
       } finally {
