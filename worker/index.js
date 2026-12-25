@@ -21,8 +21,8 @@ const ALLOWED_MODELS = {
   "llama-3.1-8b": "@cf/meta/llama-3.1-8b-instruct-fast",
 };
 
-const RATE_LIMIT_MAX = 12;
-const RATE_LIMIT_WINDOW_S = 3600;
+const RATE_LIMIT_MAX = 5;
+const RATE_LIMIT_WINDOW_S = 60;
 const MAX_DSL_DEPTH = 32;
 const MAX_DSL_TOKENS = 256;
 const MAX_DSL_STMTS = 32;
@@ -398,23 +398,12 @@ function runCgrmCommands(commands) {
 // Rate Limiting + Arena API Handler
 // ============================================================================
 
-async function checkRateLimit(ip) {
-  try {
-    const cache = caches.default;
-    const bucket = Math.floor(Date.now() / (RATE_LIMIT_WINDOW_S * 1000));
-    const key = new Request(`https://cgrm.xuestudios.com/__rl/${encodeURIComponent(ip)}/${bucket}`);
-    const hit = await cache.match(key);
-    const count = hit ? parseInt(await hit.text(), 10) || 0 : 0;
-    if (count >= RATE_LIMIT_MAX) return { allowed: false, remaining: 0 };
-    const next = count + 1;
-    await cache.put(
-      key,
-      new Response(String(next), { headers: { "Cache-Control": `public, max-age=${RATE_LIMIT_WINDOW_S}` } }),
-    );
-    return { allowed: true, remaining: RATE_LIMIT_MAX - next };
-  } catch {
-    return { allowed: true, remaining: RATE_LIMIT_MAX - 1 };
+async function checkRateLimit(env, ip) {
+  if (env.ARENA_RATE_LIMITER && typeof env.ARENA_RATE_LIMITER.limit === "function") {
+    const { success } = await env.ARENA_RATE_LIMITER.limit({ key: ip });
+    return { allowed: Boolean(success) };
   }
+  return { allowed: true };
 }
 
 function parseCommandsArray(raw) {
@@ -485,13 +474,24 @@ export default {
     const modelKey = body.model in ALLOWED_MODELS ? body.model : "qwen-2.5-coder";
     const modelId = ALLOWED_MODELS[modelKey];
 
+    const ip = request.headers.get("CF-Connecting-IP") || "local";
+    const rl = await checkRateLimit(env, ip);
+    if (!rl.allowed) {
+      const resp = jsonResp(
+        { ok: false, error: "Rate limit exceeded (max 5 Arena runs per minute per IP). Please wait 60 seconds." },
+        429,
+        origin,
+      );
+      resp.headers.set("Retry-After", String(RATE_LIMIT_WINDOW_S));
+      return resp;
+    }
+
     // Canonical Cloudflare Turnstile verification (fail closed)
     if (env.TURNSTILE_SECRET_KEY) {
       const token = typeof body.turnstile_token === "string" ? body.turnstile_token : "";
       if (!token || token.length > 2048) {
         return jsonResp({ ok: false, error: "Please complete the Cloudflare Turnstile verification first." }, 403, origin);
       }
-      const ip = request.headers.get("CF-Connecting-IP") || "";
       let vr;
       try {
         const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
@@ -508,12 +508,6 @@ export default {
       if (!vr.success || vr.action !== "arena" || vr.hostname !== "cgrm.xuestudios.com") {
         return jsonResp({ ok: false, error: "Cloudflare Turnstile verification rejected." }, 403, origin);
       }
-    }
-
-    const ip = request.headers.get("CF-Connecting-IP") || "local";
-    const rl = await checkRateLimit(ip);
-    if (!rl.allowed) {
-      return jsonResp({ ok: false, error: "Rate limit exceeded (12 Arena runs/hour per IP). Try again later." }, 429, origin);
     }
 
     // Run Unassisted LLM vs. CGRM Semantic Compiler in parallel on Workers AI
@@ -549,7 +543,7 @@ export default {
     return jsonResp({
       ok: true,
       model: modelId,
-      remaining_quota: rl.remaining,
+      rate_limit: "5 runs/min per IP",
       solo: { reply: soloAi.text, latency_ms: soloAi.ms },
       cgrm: {
         raw_compiler: compAi.text,
