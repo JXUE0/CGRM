@@ -1,0 +1,521 @@
+/**
+ * CGRM Live Arena Cloudflare Worker
+ *
+ * Runs side-by-side comparisons: Unassisted Workers AI LLM vs. Workers AI + CGRM Compact DSL.
+ * Security & anti-abuse layers:
+ *   1. Strict Origin check (cgrm.xuestudios.com only; no open LLM proxy).
+ *   2. Per-IP sliding-window rate limit (12 req/hour via Edge Cache API).
+ *   3. Optional Cloudflare Turnstile verification (when env.TURNSTILE_SECRET_KEY is set).
+ *   4. Hard prompt length (400 chars) and max_tokens caps (320 solo / 260 compiler).
+ *   5. Ephemeral per-request CGRM engine with zero eval()/new Function() and bounded repeat <= 256.
+ */
+
+const ALLOWED_ORIGINS = new Set([
+  "https://cgrm.xuestudios.com",
+  "http://localhost:8787",
+  "http://127.0.0.1:8787",
+]);
+
+const ALLOWED_MODELS = {
+  "qwen-2.5-coder": "@cf/qwen/qwen2.5-coder-32b-instruct",
+  "llama-3.1-8b": "@cf/meta/llama-3.1-8b-instruct-fast",
+};
+
+const RATE_LIMIT_MAX = 12;
+const RATE_LIMIT_WINDOW_S = 3600;
+
+const COMPILER_SYSTEM = `You are a semantic compiler for the CGRM deterministic float64 coprocessor.
+Do NOT do mental arithmetic. Translate the user's math, physics, error-propagation, or bitwise problem into a JSON array of CGRM commands and NOTHING else.
+If the prompt is general chat with no calculation or fact, return [].
+
+Valid commands:
+1) {"op":"assert","s":"<var>","r":"value","o":<number>} (add "err":<uncertainty> when the variable has +/- error; CGRM automatically computes all analytical partial derivatives and exact RSS uncertainty in Cl(0,0,1), so NEVER write manual derivative formulas!)
+2) {"op":"eval","code":"<compact DSL>","repeat":1}
+   DSL syntax:
+   - Statements separated by ';' with assignments (var = expr), hex literals (0x6a09e667), loop index i (0..repeat-1), indexed vars k[i].
+   - Operators: ** (pow), *, /, +, -, &, ^ (bit_xor), | (bit_or), ~ (bit_not), ==, <, >, and, or, not.
+   - Functions: sqrt, sin, cos, exp, log, abs, inv, rotr32(x,n), add_mod32(a,b,c,...).
+   - Bounded repeat: 1..256.
+
+Example:
+User: "Pendulum L = 1.45 +/- 0.004, g = 9.81 +/- 0.01. Compute T = 2*pi*sqrt(L/g) with RSS error."
+Output: [{"op":"assert","s":"l","r":"value","o":1.45,"err":0.004},{"op":"assert","s":"g","r":"value","o":9.81,"err":0.01},{"op":"eval","code":"2 * 3.141592653589793 * sqrt(l / g)"}]
+
+Return ONLY the valid JSON array.`;
+
+// ============================================================================
+// Safe Cl(0,0,1) Dual Numbers + Compact DSL Engine (zero eval / new Function)
+// ============================================================================
+
+class Dual {
+  constructor(val, partials = {}) {
+    this.val = val;
+    this.partials = partials;
+  }
+  static const(v) { return new Dual(v, {}); }
+  static variable(name, v) { return new Dual(v, { [name]: 1.0 }); }
+  static lift(x) { return x instanceof Dual ? x : Dual.const(x); }
+  static clean(p) {
+    const out = {};
+    for (const [k, v] of Object.entries(p)) {
+      if (!Number.isFinite(v)) throw new Error(`Non-finite derivative for '${k}'.`);
+      if (v !== 0) out[k] = v;
+    }
+    return out;
+  }
+  add(o) {
+    const b = Dual.lift(o);
+    const p = { ...this.partials };
+    for (const [k, g] of Object.entries(b.partials)) p[k] = (p[k] || 0) + g;
+    return new Dual(this.val + b.val, Dual.clean(p));
+  }
+  sub(o) {
+    const b = Dual.lift(o);
+    const p = { ...this.partials };
+    for (const [k, g] of Object.entries(b.partials)) p[k] = (p[k] || 0) - g;
+    return new Dual(this.val - b.val, Dual.clean(p));
+  }
+  mul(o) {
+    const b = Dual.lift(o);
+    const keys = new Set([...Object.keys(this.partials), ...Object.keys(b.partials)]);
+    const p = {};
+    for (const k of keys) p[k] = b.val * (this.partials[k] || 0) + this.val * (b.partials[k] || 0);
+    return new Dual(this.val * b.val, Dual.clean(p));
+  }
+  div(o) {
+    const b = Dual.lift(o);
+    if (b.val === 0) throw new Error("Division by zero.");
+    const denom = b.val * b.val;
+    const keys = new Set([...Object.keys(this.partials), ...Object.keys(b.partials)]);
+    const p = {};
+    for (const k of keys) p[k] = ((this.partials[k] || 0) * b.val - this.val * (b.partials[k] || 0)) / denom;
+    return new Dual(this.val / b.val, Dual.clean(p));
+  }
+  pow(o) {
+    const b = Dual.lift(o);
+    const val = Math.pow(this.val, b.val);
+    if (!Number.isFinite(val)) throw new Error("Power produced non-finite value.");
+    if (Object.keys(b.partials).length === 0) {
+      if (b.val === 0) return Dual.const(val);
+      const coeff = this.val !== 0 ? b.val * Math.pow(this.val, b.val - 1) : (b.val === 1 ? 1 : 0);
+      const p = {};
+      for (const [k, g] of Object.entries(this.partials)) p[k] = coeff * g;
+      return new Dual(val, Dual.clean(p));
+    }
+    if (this.val <= 0) throw new Error("Uncertain exponent requires positive base.");
+    const lna = Math.log(this.val);
+    const keys = new Set([...Object.keys(this.partials), ...Object.keys(b.partials)]);
+    const p = {};
+    for (const k of keys) p[k] = val * ((b.val / this.val) * (this.partials[k] || 0) + lna * (b.partials[k] || 0));
+    return new Dual(val, Dual.clean(p));
+  }
+  unary(op) {
+    const p = {};
+    let val;
+    if (op === "neg") { val = -this.val; for (const [k, g] of Object.entries(this.partials)) p[k] = -g; }
+    else if (op === "abs") { const s = this.val >= 0 ? 1 : -1; val = Math.abs(this.val); for (const [k, g] of Object.entries(this.partials)) p[k] = s * g; }
+    else if (op === "inv") { if (this.val === 0) throw new Error("inv(0)"); val = 1 / this.val; const s = -1 / (this.val * this.val); for (const [k, g] of Object.entries(this.partials)) p[k] = s * g; }
+    else if (op === "sqrt") { if (this.val < 0) throw new Error("sqrt(<0)"); val = Math.sqrt(this.val); const s = val === 0 ? 0 : 0.5 / val; for (const [k, g] of Object.entries(this.partials)) p[k] = s * g; }
+    else if (op === "sin") { val = Math.sin(this.val); const c = Math.cos(this.val); for (const [k, g] of Object.entries(this.partials)) p[k] = c * g; }
+    else if (op === "cos") { val = Math.cos(this.val); const ms = -Math.sin(this.val); for (const [k, g] of Object.entries(this.partials)) p[k] = ms * g; }
+    else if (op === "exp") { val = Math.exp(this.val); for (const [k, g] of Object.entries(this.partials)) p[k] = val * g; }
+    else if (op === "log") { if (this.val <= 0) throw new Error("log(<=0)"); val = Math.log(this.val); for (const [k, g] of Object.entries(this.partials)) p[k] = g / this.val; }
+    else throw new Error(`Unknown unary op '${op}'.`);
+    return new Dual(val, Dual.clean(p));
+  }
+  propagate(sigmas) {
+    let rssSq = 0, errMax = 0;
+    const budget = {};
+    for (const [k, d] of Object.entries(this.partials)) {
+      const c = Math.abs(d * (sigmas[k] || 0));
+      budget[k] = c;
+      rssSq += c * c;
+      errMax += c;
+    }
+    const errRss = Math.sqrt(rssSq);
+    return {
+      value: this.val,
+      err_rss: errRss,
+      err_max: errMax,
+      rel_err: this.val !== 0 ? errRss / Math.abs(this.val) : null,
+      partials: this.partials,
+      error_budget: budget,
+    };
+  }
+}
+
+function tokenizeDsl(src) {
+  const rx = /\s+|([;\n]+)|(0[xX][0-9a-fA-F]+)|((?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)|(\*\*|==|[+\-*/^&|~<>()\[\],=])|([A-Za-z_][A-Za-z0-9_]*)/g;
+  const toks = [];
+  let idx = 0;
+  while (idx < src.length) {
+    rx.lastIndex = idx;
+    const m = rx.exec(src);
+    if (!m || m.index !== idx) throw new Error(`Unexpected token near '${src.slice(idx, idx + 16)}'.`);
+    idx = rx.lastIndex;
+    if (m[1]) toks.push({ t: "SEP", v: ";" });
+    else if (m[2]) toks.push({ t: "NUM", v: parseInt(m[2], 16) });
+    else if (m[3]) toks.push({ t: "NUM", v: parseFloat(m[3]) });
+    else if (m[4]) toks.push({ t: "OP", v: m[4] });
+    else if (m[5]) toks.push({ t: ["and", "or", "not"].includes(m[5]) ? "KW" : "ID", v: m[5] });
+  }
+  toks.push({ t: "EOF", v: "" });
+  return toks;
+}
+
+function parseDsl(src) {
+  const toks = tokenizeDsl(src);
+  let pos = 0;
+  const peek = (o = 0) => toks[pos + o] || { t: "EOF", v: "" };
+  const eat = () => toks[pos++];
+  const expectOp = (v) => { const t = eat(); if (t.t !== "OP" || t.v !== v) throw new Error(`Expected '${v}', got '${t.v}'.`); };
+
+  const parseStmt = () => {
+    if (peek(0).t === "ID" && peek(1).t === "OP" && peek(1).v === "=") {
+      const target = eat().v; eat();
+      return { target, expr: parseOr() };
+    }
+    return { target: null, expr: parseOr() };
+  };
+  const parseOr = () => { let n = parseAnd(); while (peek().t === "KW" && peek().v === "or") { eat(); n = { k: "bin", op: "or", a: n, b: parseAnd() }; } return n; };
+  const parseAnd = () => { let n = parseCmp(); while (peek().t === "KW" && peek().v === "and") { eat(); n = { k: "bin", op: "and", a: n, b: parseCmp() }; } return n; };
+  const parseCmp = () => { let n = parseBitOr(); while (peek().t === "OP" && ["==", "<", ">"].includes(peek().v)) { const op = eat().v; n = { k: "bin", op: op === "==" ? "eq" : op === "<" ? "lt" : "gt", a: n, b: parseBitOr() }; } return n; };
+  const parseBitOr = () => { let n = parseBitXor(); while (peek().t === "OP" && peek().v === "|") { eat(); n = { k: "bin", op: "bit_or", a: n, b: parseBitXor() }; } return n; };
+  const parseBitXor = () => { let n = parseBitAnd(); while (peek().t === "OP" && peek().v === "^") { eat(); n = { k: "bin", op: "bit_xor", a: n, b: parseBitAnd() }; } return n; };
+  const parseBitAnd = () => { let n = parseAdd(); while (peek().t === "OP" && peek().v === "&") { eat(); n = { k: "bin", op: "bit_and", a: n, b: parseAdd() }; } return n; };
+  const parseAdd = () => { let n = parseMul(); while (peek().t === "OP" && ["+", "-"].includes(peek().v)) { const op = eat().v === "+" ? "add" : "sub"; n = { k: "bin", op, a: n, b: parseMul() }; } return n; };
+  const parseMul = () => { let n = parseUnary(); while (peek().t === "OP" && ["*", "/"].includes(peek().v)) { const op = eat().v === "*" ? "mul" : "div"; n = { k: "bin", op, a: n, b: parseUnary() }; } return n; };
+  const parseUnary = () => {
+    const t = peek();
+    if (t.t === "OP" && t.v === "-") { eat(); return { k: "un", op: "neg", a: parseUnary() }; }
+    if (t.t === "OP" && t.v === "+") { eat(); return parseUnary(); }
+    if (t.t === "OP" && t.v === "~") { eat(); return { k: "un", op: "bit_not", a: parseUnary() }; }
+    if (t.t === "KW" && t.v === "not") { eat(); return { k: "un", op: "not", a: parseUnary() }; }
+    return parsePow();
+  };
+  const parsePow = () => {
+    const b = parsePrimary();
+    if (peek().t === "OP" && peek().v === "**") { eat(); return { k: "bin", op: "pow", a: b, b: parseUnary() }; }
+    return b;
+  };
+  const parsePrimary = () => {
+    const t = eat();
+    if (t.t === "NUM") return { k: "num", v: t.v };
+    if (t.t === "OP" && t.v === "(") { const n = parseOr(); expectOp(")"); return n; }
+    if (t.t === "ID") {
+      if (peek().t === "OP" && peek().v === "(") {
+        eat();
+        const args = [];
+        if (!(peek().t === "OP" && peek().v === ")")) {
+          args.push(parseOr());
+          while (peek().t === "OP" && peek().v === ",") { eat(); args.push(parseOr()); }
+        }
+        expectOp(")");
+        const uOps = ["neg", "not", "abs", "inv", "sqrt", "sin", "cos", "exp", "log", "bit_not"];
+        const bOps = ["pow", "rotr32"];
+        const vOps = ["add_mod32", "bit_xor", "bit_and", "bit_or"];
+        if (uOps.includes(t.v) && args.length === 1) return { k: "un", op: t.v, a: args[0] };
+        if (bOps.includes(t.v) && args.length === 2) return { k: "bin", op: t.v, a: args[0], b: args[1] };
+        if (vOps.includes(t.v) && args.length >= 2) return args.slice(1).reduce((acc, x) => ({ k: "bin", op: t.v, a: acc, b: x }), args[0]);
+        throw new Error(`Unsupported function '${t.v}' or wrong arity.`);
+      }
+      if (peek().t === "OP" && peek().v === "[") {
+        eat(); const idx = parseAdd(); expectOp("]");
+        return { k: "idx", base: t.v, idx };
+      }
+      return { k: "var", name: t.v };
+    }
+    throw new Error(`Unexpected token '${t.v}'.`);
+  };
+
+  const stmts = [];
+  while (peek().t === "SEP") eat();
+  while (peek().t !== "EOF") {
+    stmts.push(parseStmt());
+    if (peek().t === "SEP") { while (peek().t === "SEP") eat(); }
+    else if (peek().t !== "EOF") throw new Error(`Expected ';' or newline.`);
+  }
+  if (!stmts.length) throw new Error("Empty DSL program.");
+  return stmts;
+}
+
+function runCgrmCommands(commands) {
+  const scalars = {};
+  const sigmas = {};
+  const results = [];
+  const t0 = performance.now();
+
+  const toU32 = (v, op) => {
+    if (typeof v !== "number" || !Number.isFinite(v) || Math.trunc(v) !== v || v < 0 || v > 0xffffffff) {
+      throw new Error(`Bitwise '${op}' requires u32 integer.`);
+    }
+    return v >>> 0;
+  };
+
+  const evalNode = (n, loopI) => {
+    if (n.k === "num") return n.v;
+    if (n.k === "idx") {
+      const iv = evalNode(n.idx, loopI);
+      const key = `${n.base}${Math.trunc(iv)}`.toLowerCase();
+      if (!(key in scalars)) throw new Error(`Undefined indexed variable '${key}'.`);
+      return sigmas[key] > 0 ? Dual.variable(key, scalars[key]) : scalars[key];
+    }
+    if (n.k === "var") {
+      if (n.name === "i" && loopI !== null) return loopI;
+      const key = n.name.toLowerCase();
+      if (!(key in scalars)) throw new Error(`Undefined variable '${n.name}'.`);
+      return sigmas[key] > 0 ? Dual.variable(key, scalars[key]) : scalars[key];
+    }
+    if (n.k === "un") {
+      const a = evalNode(n.a, loopI);
+      if (n.op === "bit_not") return ((~toU32(a, "bit_not")) >>> 0);
+      if (n.op === "not") return !(a instanceof Dual ? a.val : a);
+      if (a instanceof Dual) return a.unary(n.op);
+      if (n.op === "neg") return -a;
+      if (n.op === "abs") return Math.abs(a);
+      if (n.op === "inv") { if (a === 0) throw new Error("inv(0)"); return 1 / a; }
+      if (n.op === "sqrt") { if (a < 0) throw new Error("sqrt(<0)"); return Math.sqrt(a); }
+      if (n.op === "sin") return Math.sin(a);
+      if (n.op === "cos") return Math.cos(a);
+      if (n.op === "exp") return Math.exp(a);
+      if (n.op === "log") { if (a <= 0) throw new Error("log(<=0)"); return Math.log(a); }
+      throw new Error(`Unknown unary op '${n.op}'.`);
+    }
+    if (n.k === "bin") {
+      const a = evalNode(n.a, loopI);
+      const b = evalNode(n.b, loopI);
+      if (["bit_xor", "bit_and", "bit_or", "rotr32", "add_mod32"].includes(n.op)) {
+        const ua = toU32(a, n.op), ub = toU32(b, n.op);
+        if (n.op === "bit_xor") return (ua ^ ub) >>> 0;
+        if (n.op === "bit_and") return (ua & ub) >>> 0;
+        if (n.op === "bit_or") return (ua | ub) >>> 0;
+        if (n.op === "rotr32") { const s = ub & 31; return (s === 0 ? ua : ((ua >>> s) | (ua << (32 - s)))) >>> 0; }
+        return (ua + ub) >>> 0;
+      }
+      if (a instanceof Dual || b instanceof Dual) {
+        const da = Dual.lift(a), db = Dual.lift(b);
+        if (n.op === "add") return da.add(db);
+        if (n.op === "sub") return da.sub(db);
+        if (n.op === "mul") return da.mul(db);
+        if (n.op === "div") return da.div(db);
+        if (n.op === "pow") return da.pow(db);
+      }
+      const fa = a instanceof Dual ? a.val : a;
+      const fb = b instanceof Dual ? b.val : b;
+      if (n.op === "add") return fa + fb;
+      if (n.op === "sub") return fa - fb;
+      if (n.op === "mul") return fa * fb;
+      if (n.op === "div") { if (fb === 0) throw new Error("Division by zero."); return fa / fb; }
+      if (n.op === "pow") return Math.pow(fa, fb);
+      if (n.op === "and") return Boolean(fa) && Boolean(fb);
+      if (n.op === "or") return Boolean(fa) || Boolean(fb);
+      if (n.op === "eq") return Math.abs(fa - fb) <= 1e-9 * Math.max(1, Math.abs(fa), Math.abs(fb));
+      if (n.op === "lt") return fa < fb;
+      if (n.op === "gt") return fa > fb;
+    }
+    throw new Error("Unsupported AST node.");
+  };
+
+  for (const cmd of commands.slice(0, 24)) {
+    try {
+      if (cmd.op === "assert" && typeof cmd.s === "string" && typeof cmd.o === "number") {
+        const k = cmd.s.trim().toLowerCase();
+        scalars[k] = cmd.o;
+        if (typeof cmd.err === "number" && cmd.err > 0) sigmas[k] = cmd.err;
+        else delete sigmas[k];
+        results.push({ ok: true, kind: "scalar", entity: k, value: cmd.o, ...(sigmas[k] ? { err: sigmas[k] } : {}) });
+      } else if (cmd.op === "eval" && typeof cmd.code === "string") {
+        const repeat = Math.max(1, Math.min(256, Number.isInteger(cmd.repeat) ? cmd.repeat : 1));
+        const stmts = parseDsl(cmd.code);
+        let lastVal = 0, lastIsBit = false;
+        const boundVars = {};
+        for (let iter = 0; iter < repeat; iter++) {
+          for (const st of stmts) {
+            lastVal = evalNode(st.expr, iter);
+            lastIsBit = st.expr.k === "bin" && ["bit_xor", "bit_and", "bit_or", "rotr32", "add_mod32"].includes(st.expr.op)
+              || (st.expr.k === "un" && st.expr.op === "bit_not");
+            if (st.target) {
+              const tk = st.target.toLowerCase();
+              if (lastVal instanceof Dual) {
+                const pr = lastVal.propagate(sigmas);
+                scalars[tk] = pr.value;
+                sigmas[tk] = pr.err_rss;
+                boundVars[tk] = { value: pr.value, err_rss: pr.err_rss };
+              } else if (typeof lastVal === "number") {
+                scalars[tk] = lastVal;
+                delete sigmas[tk];
+                boundVars[tk] = lastIsBit ? `0x${(lastVal >>> 0).toString(16).padStart(8, "0")}` : lastVal;
+              }
+            }
+          }
+        }
+        if (lastVal instanceof Dual) {
+          results.push({ ok: true, kind: "dual", ...lastVal.propagate(sigmas), ...(repeat > 1 ? { iterations: repeat } : {}), ...(Object.keys(boundVars).length ? { bound_vars: boundVars } : {}) });
+        } else {
+          results.push({
+            ok: true,
+            kind: typeof lastVal === "boolean" ? "bool" : "scalar",
+            value: lastVal,
+            ...(lastIsBit && typeof lastVal === "number" ? { hex: `0x${(lastVal >>> 0).toString(16).padStart(8, "0")}` } : {}),
+            ...(repeat > 1 ? { iterations: repeat } : {}),
+            ...(Object.keys(boundVars).length ? { bound_vars: boundVars } : {}),
+          });
+        }
+      } else {
+        results.push({ ok: false, code: "ERR_SYNTAX", error: "Use assert or eval with compact 'code'." });
+      }
+    } catch (e) {
+      results.push({ ok: false, code: "ERR_DOMAIN", error: String(e.message || e) });
+    }
+  }
+  return { results, cgrm_ms: Number((performance.now() - t0).toFixed(3)) };
+}
+
+// ============================================================================
+// Rate Limiting + Arena API Handler
+// ============================================================================
+
+async function checkRateLimit(ip) {
+  try {
+    const cache = caches.default;
+    const bucket = Math.floor(Date.now() / (RATE_LIMIT_WINDOW_S * 1000));
+    const key = new Request(`https://cgrm.xuestudios.com/__rl/${encodeURIComponent(ip)}/${bucket}`);
+    const hit = await cache.match(key);
+    const count = hit ? parseInt(await hit.text(), 10) || 0 : 0;
+    if (count >= RATE_LIMIT_MAX) return { allowed: false, remaining: 0 };
+    const next = count + 1;
+    await cache.put(
+      key,
+      new Response(String(next), { headers: { "Cache-Control": `public, max-age=${RATE_LIMIT_WINDOW_S}` } }),
+    );
+    return { allowed: true, remaining: RATE_LIMIT_MAX - next };
+  } catch {
+    return { allowed: true, remaining: RATE_LIMIT_MAX - 1 };
+  }
+}
+
+function parseCommandsArray(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (raw && typeof raw === "object") return [raw];
+  const s = String(raw || "");
+  const m = s.match(/\[[\s\S]*\]/);
+  if (m) {
+    try { const p = JSON.parse(m[0]); if (Array.isArray(p)) return p; } catch {}
+  }
+  const o = s.match(/\{[\s\S]*\}/);
+  if (o) {
+    try { return [JSON.parse(o[0])]; } catch {}
+  }
+  return [];
+}
+
+function jsonResp(body, status = 200, origin = "") {
+  const headers = { "Content-Type": "application/json; charset=utf-8" };
+  if (ALLOWED_ORIGINS.has(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+    headers["Vary"] = "Origin";
+  }
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
+export default {
+  async fetch(request, env) {
+    const origin = request.headers.get("Origin") || "";
+    try {
+      const url = new URL(request.url);
+      if (url.pathname !== "/api/arena") {
+        return env.ASSETS.fetch(request);
+      }
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": ALLOWED_ORIGINS.has(origin) ? origin : "https://cgrm.xuestudios.com",
+          "Access-Control-Allow-Methods": "POST, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type",
+        },
+      });
+    }
+    if (request.method !== "POST") {
+      return jsonResp({ ok: false, error: "Method not allowed" }, 405, origin);
+    }
+    if (origin && !ALLOWED_ORIGINS.has(origin)) {
+      return jsonResp({ ok: false, error: "Forbidden origin" }, 403, origin);
+    }
+
+    let body;
+    try { body = await request.json(); } catch { return jsonResp({ ok: false, error: "Invalid JSON body" }, 400, origin); }
+
+    const prompt = String(body.prompt || "").trim();
+    if (!prompt || prompt.length > 400) {
+      return jsonResp({ ok: false, error: "Prompt must be between 1 and 400 characters." }, 400, origin);
+    }
+    const modelKey = body.model in ALLOWED_MODELS ? body.model : "qwen-2.5-coder";
+    const modelId = ALLOWED_MODELS[modelKey];
+
+    // Optional Turnstile enforcement when secret is configured
+    if (env.TURNSTILE_SECRET_KEY) {
+      const token = String(body.turnstile_token || "");
+      const ip = request.headers.get("CF-Connecting-IP") || "";
+      const vr = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ secret: env.TURNSTILE_SECRET_KEY, response: token, remoteip: ip }),
+      }).then((r) => r.json());
+      if (!vr.success) return jsonResp({ ok: false, error: "Turnstile verification failed." }, 403, origin);
+    }
+
+    const ip = request.headers.get("CF-Connecting-IP") || "local";
+    const rl = await checkRateLimit(ip);
+    if (!rl.allowed) {
+      return jsonResp({ ok: false, error: "Rate limit exceeded (12 Arena runs/hour per IP). Try again later." }, 429, origin);
+    }
+
+    // Run Unassisted LLM vs. CGRM Semantic Compiler in parallel on Workers AI
+    const tSolo = performance.now();
+    const tComp = performance.now();
+    let soloAi, compAi;
+    try {
+      [soloAi, compAi] = await Promise.all([
+        env.AI.run(modelId, {
+          messages: [
+            { role: "system", content: "Solve the problem step by step concisely and give the final exact numerical/hex result." },
+            { role: "user", content: prompt },
+          ],
+          max_tokens: 320,
+          temperature: 0,
+        }).then((r) => ({ text: typeof r.response === "string" ? r.response : JSON.stringify(r.response ?? ""), ms: Math.round(performance.now() - tSolo) })),
+        env.AI.run(modelId, {
+          messages: [
+            { role: "system", content: COMPILER_SYSTEM },
+            { role: "user", content: prompt },
+          ],
+          max_tokens: 260,
+          temperature: 0,
+        }).then((r) => ({ text: r.response ?? "", ms: Math.round(performance.now() - tComp) })),
+      ]);
+    } catch (err) {
+      return jsonResp({ ok: false, error: `Workers AI error (${modelId}): ${err?.message || String(err)}` }, 502, origin);
+    }
+
+    const commands = parseCommandsArray(compAi.text);
+    const exec = commands.length ? runCgrmCommands(commands) : { results: [], cgrm_ms: 0 };
+
+    return jsonResp({
+      ok: true,
+      model: modelId,
+      remaining_quota: rl.remaining,
+      solo: { reply: soloAi.text, latency_ms: soloAi.ms },
+      cgrm: {
+        raw_compiler: compAi.text,
+        commands,
+        results: exec.results,
+        llm_ms: compAi.ms,
+        cgrm_ms: exec.cgrm_ms,
+      },
+    }, 200, origin);
+    } catch (topErr) {
+      return jsonResp({ ok: false, error: `Worker error: ${topErr?.message || String(topErr)}` }, 500, origin);
+    }
+  },
+};

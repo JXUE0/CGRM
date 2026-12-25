@@ -1,9 +1,15 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "cgrm",
-  "compatibility_date": "2026-12-21",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-25",
   "assets": {
-    "directory": "./docs"
+    "directory": "./docs",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "ai": {
+    "binding": "AI"
   },
   "routes": [
     {

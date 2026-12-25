@@ -446,7 +446,8 @@
       </a>
       <nav class="nav-links">
         <a class="nav-link" href="#algebra">Algebra</a>
-        <a class="nav-link" href="#verifier">Live Verifier</a>
+        <a class="nav-link" href="#verifier">Verifier Lab</a>
+        <a class="nav-link" href="#arena">Live Arena</a>
         <a class="nav-link" href="#benchmarks">Benchmarks</a>
         <a class="nav-link" href="#rust">Rust &amp; MCP</a>
         <a class="nav-cta" href="https://github.com/JXUE0/CGRM" target="_blank" rel="noopener">GitHub &rarr;</a>
@@ -614,6 +615,51 @@
           <div class="log-list" id="labLog">
             <div class="log-item"><span style="color:var(--ink-3);">Ready. Base ontology: agua &rarr; l&iacute;quido (&harr; s&oacute;lido), calor &harr; fr&iacute;o.</span></div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3B. LIVE CLOUD ARENA (WORKERS AI vs CGRM) ==================== -->
+    <section class="block" id="arena">
+      <h2>Live Cloud Arena — Unassisted LLM vs. LLM + CGRM</h2>
+      <p class="lead">
+        Test a live open-weights model on <strong>Cloudflare Workers AI</strong> side-by-side: raw Chain-of-Thought on the left vs.
+        semantic compilation into CGRM's safe compact DSL (<code>Cl(0,0,1)</code> dual error theory + <code>u32</code> bitwise) on the right.
+        Protected by origin lock, per-IP rate limiting (12 runs/hr), and isolated per-request state.
+      </p>
+
+      <div class="panel" style="margin-bottom:20px;">
+        <div class="preset-bar">
+          <button class="preset-btn" onclick="setArenaPreset('pendulum')">Pendulum Error Theory</button>
+          <button class="preset-btn" onclick="setArenaPreset('cancel')">10&#xB9;&#x2074; Cancellation + sqrt/log</button>
+          <button class="preset-btn" onclick="setArenaPreset('decay')">Radioactive Decay RSS</button>
+          <button class="preset-btn" onclick="setArenaPreset('bitwise')">SHA-256 Sigma1 Bitwise</button>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+          <input id="arenaPrompt" type="text" maxlength="400" style="flex:1;min-width:260px;padding:11px 13px;border:1px solid var(--border);border-radius:8px;font-family:var(--sans);font-size:0.93rem;background:#fff;color:var(--ink);" placeholder="Enter a math, physics error-propagation, or u32 bitwise problem (max 400 chars)..."/>
+          <select id="arenaModel" style="padding:11px 12px;border:1px solid var(--border);border-radius:8px;font-family:var(--mono);font-size:0.84rem;background:#fff;color:var(--ink);">
+            <option value="qwen-2.5-coder">Qwen 2.5 Coder 32B (Workers AI)</option>
+            <option value="llama-3.1-8b">Llama 3.1 8B Fast (Workers AI)</option>
+          </select>
+          <button class="btn-primary" id="arenaRunBtn" onclick="runArena()">Run Arena Battle</button>
+        </div>
+        <div id="arenaStatus" style="font-family:var(--mono);font-size:0.8rem;color:var(--ink-3);">Ready · Rate limit: 12 runs/hour per IP · Isolated ephemeral CGRM kernel.</div>
+      </div>
+
+      <div class="grid-2">
+        <div class="panel">
+          <div class="panel-head">
+            <h3>Unassisted LLM (No Harness)</h3>
+            <span id="arenaSoloMeta" class="mono" style="margin-left:auto;color:var(--ink-3);">—</span>
+          </div>
+          <pre class="code" id="arenaSoloOut" style="min-height:170px;white-space:pre-wrap;">// Click "Run Arena Battle" to compare raw LLM reasoning against CGRM.</pre>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <h3>Same LLM + CGRM Compact DSL</h3>
+            <span id="arenaCgrmMeta" class="mono" style="margin-left:auto;color:var(--teal);">—</span>
+          </div>
+          <pre class="code" id="arenaCgrmOut" style="min-height:170px;white-space:pre-wrap;">// Compiled DSL commands and exact float64 / Cl(0,0,1) output appear here.</pre>
         </div>
       </div>
     </section>
@@ -1119,6 +1165,53 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
     };
     function loadPreset(key) { document.getElementById("labInput").value = PRESETS[key]; }
     initState(); loadPreset("cancel");
+
+    const ARENA_PRESETS = {
+      pendulum: "Pendulum L = 1.45 +/- 0.004, g = 9.80665 +/- 0.005. Compute T = 2 * 3.141592653589793 * sqrt(L / g) and its exact RSS uncertainty.",
+      cancel: "Compute exactly ((9999991 * 9999989) - (9999990 ** 2)) + (sqrt(137) / log(7.5)) to 6 decimal places.",
+      decay: "Radioactive decay N0 = 2500 +/- 15, lam = 0.087 +/- 0.0025, t = 14.3 +/- 0.08. Compute N = N0 * exp(-(lam * t)) and its RSS error.",
+      bitwise: "For e = 0x510e527f, compute SHA-256 Sigma1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25) in 32-bit hex."
+    };
+    function setArenaPreset(key) { document.getElementById("arenaPrompt").value = ARENA_PRESETS[key]; }
+    setArenaPreset("pendulum");
+
+    async function runArena() {
+      const prompt = document.getElementById("arenaPrompt").value.trim();
+      const model = document.getElementById("arenaModel").value;
+      const btn = document.getElementById("arenaRunBtn");
+      const status = document.getElementById("arenaStatus");
+      if (!prompt) return;
+      btn.disabled = true; btn.textContent = "Running...";
+      status.textContent = "Calling Workers AI (Unassisted vs. CGRM Compiler) in parallel...";
+      document.getElementById("arenaSoloOut").textContent = "Thinking...";
+      document.getElementById("arenaCgrmOut").textContent = "Compiling to CGRM DSL & executing in float64...";
+      try {
+        const resp = await fetch("/api/arena", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt, model })
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          status.textContent = `Error (${resp.status}): ${data.error || "Request blocked"}`;
+          document.getElementById("arenaSoloOut").textContent = data.error || "Error";
+          document.getElementById("arenaCgrmOut").textContent = "";
+          return;
+        }
+        status.textContent = `Model: ${data.model} · Remaining quota this hour: ${data.remaining_quota}/12`;
+        document.getElementById("arenaSoloMeta").textContent = `${data.solo.latency_ms} ms`;
+        document.getElementById("arenaSoloOut").textContent = data.solo.reply || "(empty response)";
+        document.getElementById("arenaCgrmMeta").textContent = `LLM ${data.cgrm.llm_ms} ms · CGRM ${data.cgrm.cgrm_ms} ms`;
+        document.getElementById("arenaCgrmOut").textContent = JSON.stringify({
+          compiled_commands: data.cgrm.commands,
+          cgrm_exact_results: data.cgrm.results
+        }, null, 2);
+      } catch (err) {
+        status.textContent = `Network error: ${err.message}`;
+      } finally {
+        btn.disabled = false; btn.textContent = "Run Arena Battle";
+      }
+    }
   </script>
 </body>
 </html>
