@@ -1466,105 +1466,11 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
     }
     function setArenaPreset(key) {
       document.getElementById("arenaPrompt").value = ARENA_PRESETS[key];
-      const ARENA_HIST_KEY = "cgrm_arena_history_v1";
-    function loadArenaHistory() {
-      try { const arr = JSON.parse(localStorage.getItem(ARENA_HIST_KEY) || "[]"); return Array.isArray(arr) ? arr : []; }
-      catch { return []; }
-    }
-    function renderArenaHistory() {
-      const items = loadArenaHistory();
-      const panel = document.getElementById("arenaHistoryPanel");
-      const list = document.getElementById("arenaHistoryList");
-      list.textContent = "";
-      if (!items.length) { panel.style.display = "none"; return; }
-      panel.style.display = "block";
-      items.forEach((h) => {
-        const row = document.createElement("div");
-        row.className = "log-item";
-        row.style.cursor = "pointer";
-        row.title = "Click to reload this prompt into the Arena";
-        row.onclick = () => {
-          document.getElementById("arenaPrompt").value = h.prompt;
-          updateArenaCount();
-        };
-        const left = document.createElement("span");
-        const b = document.createElement("span");
-        b.className = "status status-pass";
-        b.textContent = h.ans;
-        left.appendChild(b);
-        left.appendChild(document.createTextNode(" " + h.prompt.slice(0, 72) + (h.prompt.length > 72 ? "..." : "")));
-        const right = document.createElement("span");
-        right.className = "mono";
-        right.style.color = "var(--ink-3)";
-        right.style.fontSize = "0.76rem";
-        right.textContent = `${h.soloS}s vs ${h.cgrmS}s · ${h.model}`;
-        row.appendChild(left);
-        row.appendChild(right);
-        list.appendChild(row);
-      });
-    }
-    function saveArenaHistory(entry) {
-      const items = [entry, ...loadArenaHistory()].slice(0, 10);
-      try { localStorage.setItem(ARENA_HIST_KEY, JSON.stringify(items)); } catch {}
-      renderArenaHistory();
-    }
-    function clearArenaHistory() {
-      try { localStorage.removeItem(ARENA_HIST_KEY); } catch {}
-      renderArenaHistory();
-    }
-    updateArenaCount();
-    renderArenaHistory();
+      updateArenaCount();
     }
     function clearArena() {
       document.getElementById("arenaPrompt").value = "";
-      const ARENA_HIST_KEY = "cgrm_arena_history_v1";
-    function loadArenaHistory() {
-      try { const arr = JSON.parse(localStorage.getItem(ARENA_HIST_KEY) || "[]"); return Array.isArray(arr) ? arr : []; }
-      catch { return []; }
-    }
-    function renderArenaHistory() {
-      const items = loadArenaHistory();
-      const panel = document.getElementById("arenaHistoryPanel");
-      const list = document.getElementById("arenaHistoryList");
-      list.textContent = "";
-      if (!items.length) { panel.style.display = "none"; return; }
-      panel.style.display = "block";
-      items.forEach((h) => {
-        const row = document.createElement("div");
-        row.className = "log-item";
-        row.style.cursor = "pointer";
-        row.title = "Click to reload this prompt into the Arena";
-        row.onclick = () => {
-          document.getElementById("arenaPrompt").value = h.prompt;
-          updateArenaCount();
-        };
-        const left = document.createElement("span");
-        const b = document.createElement("span");
-        b.className = "status status-pass";
-        b.textContent = h.ans;
-        left.appendChild(b);
-        left.appendChild(document.createTextNode(" " + h.prompt.slice(0, 72) + (h.prompt.length > 72 ? "..." : "")));
-        const right = document.createElement("span");
-        right.className = "mono";
-        right.style.color = "var(--ink-3)";
-        right.style.fontSize = "0.76rem";
-        right.textContent = `${h.soloS}s vs ${h.cgrmS}s · ${h.model}`;
-        row.appendChild(left);
-        row.appendChild(right);
-        list.appendChild(row);
-      });
-    }
-    function saveArenaHistory(entry) {
-      const items = [entry, ...loadArenaHistory()].slice(0, 10);
-      try { localStorage.setItem(ARENA_HIST_KEY, JSON.stringify(items)); } catch {}
-      renderArenaHistory();
-    }
-    function clearArenaHistory() {
-      try { localStorage.removeItem(ARENA_HIST_KEY); } catch {}
-      renderArenaHistory();
-    }
-    updateArenaCount();
-    renderArenaHistory();
+      updateArenaCount();
       document.getElementById("arenaSummary").classList.remove("show");
       document.getElementById("arenaSoloMeta").textContent = "—";
       document.getElementById("arenaCgrmMeta").textContent = "—";
