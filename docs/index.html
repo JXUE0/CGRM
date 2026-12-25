@@ -623,43 +623,53 @@
     <section class="block" id="arena">
       <h2>Live Cloud Arena — Unassisted LLM vs. LLM + CGRM</h2>
       <p class="lead">
-        Test a live open-weights model on <strong>Cloudflare Workers AI</strong> side-by-side: raw Chain-of-Thought on the left vs.
-        semantic compilation into CGRM's safe compact DSL (<code>Cl(0,0,1)</code> dual error theory + <code>u32</code> bitwise) on the right.
-        Protected by origin lock, per-IP rate limiting (12 runs/hr), and isolated per-request state.
+        Compare a live open-weights model on <strong>Cloudflare Workers AI</strong> side-by-side: raw Chain-of-Thought vs.
+        semantic compilation into CGRM's safe compact DSL (<code>Cl(0,0,1)</code> dual error theory + <code>u32</code> bitwise).
+        Origin-locked, rate-limited (12 runs/hr per IP), and isolated per request.
       </p>
 
       <div class="panel" style="margin-bottom:20px;">
-        <div class="preset-bar">
-          <button class="preset-btn" onclick="setArenaPreset('pendulum')">Pendulum Error Theory</button>
-          <button class="preset-btn" onclick="setArenaPreset('cancel')">10&#xB9;&#x2074; Cancellation + sqrt/log</button>
-          <button class="preset-btn" onclick="setArenaPreset('decay')">Radioactive Decay RSS</button>
-          <button class="preset-btn" onclick="setArenaPreset('bitwise')">SHA-256 Sigma1 Bitwise</button>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+          <div class="preset-bar" style="margin-bottom:0;">
+            <button class="preset-btn" onclick="setArenaPreset('pendulum')">Pendulum Error Theory</button>
+            <button class="preset-btn" onclick="setArenaPreset('cancel')">10&#xB9;&#x2074; Cancellation + sqrt/log</button>
+            <button class="preset-btn" onclick="setArenaPreset('decay')">Radioactive Decay RSS</button>
+            <button class="preset-btn" onclick="setArenaPreset('bitwise')">SHA-256 Sigma1 Bitwise</button>
+          </div>
+          <span id="arenaCharCount" class="mono" style="color:var(--ink-3);font-size:0.78rem;">0 / 400</span>
         </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
-          <input id="arenaPrompt" type="text" maxlength="400" style="flex:1;min-width:260px;padding:11px 13px;border:1px solid var(--border);border-radius:8px;font-family:var(--sans);font-size:0.93rem;background:#fff;color:var(--ink);" placeholder="Enter a math, physics error-propagation, or u32 bitwise problem (max 400 chars)..."/>
-          <select id="arenaModel" style="padding:11px 12px;border:1px solid var(--border);border-radius:8px;font-family:var(--mono);font-size:0.84rem;background:#fff;color:var(--ink);">
-            <option value="qwen-2.5-coder">Qwen 2.5 Coder 32B (Workers AI)</option>
-            <option value="llama-3.1-8b">Llama 3.1 8B Fast (Workers AI)</option>
-          </select>
-          <button class="btn-primary" id="arenaRunBtn" onclick="runArena()">Run Arena Battle</button>
+
+        <textarea id="arenaPrompt" rows="2" maxlength="400" oninput="updateArenaCount()" onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){runArena();}" style="width:100%;min-height:68px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;font-family:var(--sans);font-size:0.95rem;line-height:1.5;background:#ffffff;color:var(--ink);resize:vertical;outline:none;transition:border-color 0.15s;" onfocus="this.style.borderColor='var(--teal)'" onblur="this.style.borderColor='var(--border)'" placeholder="Type a math, physics (± error), or 32-bit bitwise problem — or click an example chip above..."></textarea>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;">
+          <div id="arenaStatus" style="font-family:var(--mono);font-size:0.8rem;color:var(--ink-3);">Ready · 12 runs/hr per IP · Zero eval() · Isolated ephemeral kernel.</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <select id="arenaModel" aria-label="Workers AI Model" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-family:var(--mono);font-size:0.82rem;background:#ffffff;color:var(--ink);">
+              <option value="qwen-2.5-coder">Qwen 2.5 Coder 32B (Workers AI)</option>
+              <option value="llama-3.1-8b">Llama 3.1 8B Fast (Workers AI)</option>
+            </select>
+            <button class="btn-secondary" type="button" onclick="clearArena()" style="padding:9px 13px;font-size:0.86rem;">Clear</button>
+            <button class="btn-primary" id="arenaRunBtn" onclick="runArena()" style="padding:9px 18px;font-size:0.88rem;">Run Arena Battle</button>
+          </div>
         </div>
-        <div id="arenaStatus" style="font-family:var(--mono);font-size:0.8rem;color:var(--ink-3);">Ready · Rate limit: 12 runs/hour per IP · Isolated ephemeral CGRM kernel.</div>
       </div>
 
       <div class="grid-2">
         <div class="panel">
-          <div class="panel-head">
-            <h3>Unassisted LLM (No Harness)</h3>
+          <div class="panel-head" style="margin-bottom:10px;">
+            <span class="status" style="background:var(--surface-tint);color:var(--ink-2);">RAW CoT</span>
+            <h3 style="margin:0;">Unassisted LLM</h3>
             <span id="arenaSoloMeta" class="mono" style="margin-left:auto;color:var(--ink-3);">—</span>
           </div>
-          <pre class="code" id="arenaSoloOut" style="min-height:170px;white-space:pre-wrap;">// Click "Run Arena Battle" to compare raw LLM reasoning against CGRM.</pre>
+          <pre class="code" id="arenaSoloOut" style="min-height:190px;max-height:360px;overflow-y:auto;white-space:pre-wrap;margin:0;">// Enter a problem above (or click a preset) and run the Arena.</pre>
         </div>
         <div class="panel">
-          <div class="panel-head">
-            <h3>Same LLM + CGRM Compact DSL</h3>
+          <div class="panel-head" style="margin-bottom:10px;">
+            <span class="status status-pass">CGRM f64 + DSL</span>
+            <h3 style="margin:0;">Same LLM + CGRM</h3>
             <span id="arenaCgrmMeta" class="mono" style="margin-left:auto;color:var(--teal);">—</span>
           </div>
-          <pre class="code" id="arenaCgrmOut" style="min-height:170px;white-space:pre-wrap;">// Compiled DSL commands and exact float64 / Cl(0,0,1) output appear here.</pre>
+          <pre class="code" id="arenaCgrmOut" style="min-height:190px;max-height:360px;overflow-y:auto;white-space:pre-wrap;margin:0;">// Compiled compact DSL and exact float64 / Cl(0,0,1) results appear here.</pre>
         </div>
       </div>
     </section>
@@ -1172,8 +1182,24 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
       decay: "Radioactive decay N0 = 2500 +/- 15, lam = 0.087 +/- 0.0025, t = 14.3 +/- 0.08. Compute N = N0 * exp(-(lam * t)) and its RSS error.",
       bitwise: "For e = 0x510e527f, compute SHA-256 Sigma1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25) in 32-bit hex."
     };
-    function setArenaPreset(key) { document.getElementById("arenaPrompt").value = ARENA_PRESETS[key]; }
-    setArenaPreset("pendulum");
+    function updateArenaCount() {
+      const len = document.getElementById("arenaPrompt").value.length;
+      document.getElementById("arenaCharCount").textContent = `${len} / 400`;
+    }
+    function setArenaPreset(key) {
+      document.getElementById("arenaPrompt").value = ARENA_PRESETS[key];
+      updateArenaCount();
+    }
+    function clearArena() {
+      document.getElementById("arenaPrompt").value = "";
+      updateArenaCount();
+      document.getElementById("arenaSoloMeta").textContent = "—";
+      document.getElementById("arenaCgrmMeta").textContent = "—";
+      document.getElementById("arenaSoloOut").textContent = "// Enter a problem above (or click a preset) and run the Arena.";
+      document.getElementById("arenaCgrmOut").textContent = "// Compiled compact DSL and exact float64 / Cl(0,0,1) results appear here.";
+      document.getElementById("arenaStatus").textContent = "Ready · 12 runs/hr per IP · Zero eval() · Isolated ephemeral kernel.";
+    }
+    updateArenaCount();
 
     async function runArena() {
       const prompt = document.getElementById("arenaPrompt").value.trim();
