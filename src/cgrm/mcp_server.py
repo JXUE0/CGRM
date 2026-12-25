@@ -73,8 +73,8 @@ def create_server(weights_path: str | Path | None = None) -> tuple[MCPServer, CG
         Nodes:
           - {"t": "num", "v": float}
           - {"t": "var", "name": str}
-          - {"t": "un", "op": "neg"|"not"|"abs"|"inv"|"rev"|"sqrt"|"sin"|"cos"|"exp"|"log", "a": expr}
-          - {"t": "bin", "op": "add"|"sub"|"mul"|"div"|"pow"|"geo"|"wedge"|"dot"|"and"|"or"|"eq"|"lt"|"gt", "a": expr, "b": expr}
+          - {"t": "un", "op": "neg"|"not"|"abs"|"inv"|"rev"|"sqrt"|"sin"|"cos"|"exp"|"log"|"bit_not", "a": expr}
+          - {"t": "bin", "op": "add"|"sub"|"mul"|"div"|"pow"|"geo"|"wedge"|"dot"|"and"|"or"|"eq"|"lt"|"gt"|"bit_xor"|"bit_and"|"bit_or"|"rotr32"|"add_mod32", "a": expr, "b": expr}
         """
         payload: dict[str, Any] = {"op": "eval", "expr": expr}
         if trace:

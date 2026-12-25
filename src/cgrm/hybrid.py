@@ -42,8 +42,9 @@ Comandos válidos:
    AST:
    - {"t":"num","v":<numero>}
    - {"t":"var","name":"<nombre>"}
-   - {"t":"un","op":"neg"|"not"|"abs"|"inv"|"rev"|"sqrt"|"sin"|"cos"|"exp"|"log","a":<AST>}
-   - {"t":"bin","op":"add"|"sub"|"mul"|"div"|"pow"|"geo"|"wedge"|"dot"|"and"|"or"|"eq"|"lt"|"gt","a":<AST>,"b":<AST>}
+   - {"t":"un","op":"neg"|"not"|"abs"|"inv"|"rev"|"sqrt"|"sin"|"cos"|"exp"|"log"|"bit_not","a":<AST>}
+   - {"t":"bin","op":"add"|"sub"|"mul"|"div"|"pow"|"geo"|"wedge"|"dot"|"and"|"or"|"eq"|"lt"|"gt"|"bit_xor"|"bit_and"|"bit_or"|"rotr32"|"add_mod32","a":<AST>,"b":<AST>}
+   (Para operaciones bitwise de 32 bits usa enteros decimales en JSON, nunca literales 0x...; CGRM devuelve también el campo "hex" exacto.)
 4) {"op":"state","action":"list_entities"|"clear"|"stats"|"verify"}
 
 Ejemplo con variables:

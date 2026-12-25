@@ -243,7 +243,13 @@ class CGRMEngine:
                 return _err_response(
                     CGRMError(code="ERR_DOMAIN", message="Evaluation produced a non-finite float64 result.")
                 )
-            return {"ok": True, "kind": "scalar", "value": val, **extra, "latency_ms": round(dt_ms, 4)}
+            out_scalar: dict[str, Any] = {"ok": True, "kind": "scalar", "value": val, **extra, "latency_ms": round(dt_ms, 4)}
+            if (
+                (isinstance(cmd.expr, UnaryNode) and cmd.expr.op == "bit_not")
+                or (isinstance(cmd.expr, BinaryNode) and cmd.expr.op in ("bit_xor", "bit_and", "bit_or", "rotr32", "add_mod32"))
+            ):
+                out_scalar["hex"] = f"0x{int(val) & 0xFFFFFFFF:08x}"
+            return out_scalar
         if isinstance(val, Multivector):
             mv_dict = val.to_dict()
             if not (
@@ -306,6 +312,18 @@ class CGRMEngine:
     @staticmethod
     def _is_scalar_or_dual(val: EvalValue) -> bool:
         return isinstance(val, DualNumber) or (isinstance(val, (int, float)) and not isinstance(val, bool))
+
+    @staticmethod
+    def _to_u32(val: EvalValue, op: str) -> int:
+        if not (isinstance(val, (int, float)) and not isinstance(val, bool)):
+            raise _DomainError(f"Bitwise operator '{op}' requires an unsigned 32-bit integer operand.")
+        fv = float(val)
+        if not math.isfinite(fv) or fv != math.trunc(fv) or fv < 0 or fv > 0xFFFFFFFF:
+            raise _DomainError(
+                f"Bitwise operator '{op}' requires an integer in [0, 4294967295], got {val}.",
+                hint="Pass exact unsigned 32-bit integers (0..4294967295).",
+            )
+        return int(fv)
 
     @staticmethod
     def _format_expr(node: ASTExpr) -> str:
@@ -432,6 +450,9 @@ class CGRMEngine:
                 res = a
             else:
                 raise _DomainError("Operator 'rev' requires a scalar, vector, or multivector.")
+        elif op == "bit_not":
+            res = float((~self._to_u32(a, op)) & 0xFFFFFFFF)
+            path = "bitwise_u32"
         elif op in ("sqrt", "sin", "cos", "exp", "log"):
             if isinstance(a, DualNumber):
                 res = getattr(a, op)()
@@ -578,6 +599,21 @@ class CGRMEngine:
                     res = float(res_p)
             else:
                 raise _DomainError("Operator 'pow' requires two scalars.")
+        elif op in ("bit_xor", "bit_and", "bit_or", "rotr32", "add_mod32"):
+            ua = self._to_u32(a, op)
+            ub = self._to_u32(b, op)
+            path = "bitwise_u32"
+            if op == "bit_xor":
+                res = float((ua ^ ub) & 0xFFFFFFFF)
+            elif op == "bit_and":
+                res = float((ua & ub) & 0xFFFFFFFF)
+            elif op == "bit_or":
+                res = float((ua | ub) & 0xFFFFFFFF)
+            elif op == "rotr32":
+                shift = ub & 31
+                res = float((((ua >> shift) | (ua << (32 - shift))) if shift else ua) & 0xFFFFFFFF)
+            else:  # add_mod32
+                res = float((ua + ub) & 0xFFFFFFFF)
         elif op in ("and", "or"):
             if isinstance(a, (bool, float, DualNumber)) and isinstance(b, (bool, float, DualNumber)):
                 va = a.val if isinstance(a, DualNumber) else a
