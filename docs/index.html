@@ -748,7 +748,7 @@
       <p class="lead">
         Side-by-side live battle on <strong>Cloudflare Workers AI</strong>: raw Chain-of-Thought on the left vs.
         exact deterministic execution in CGRM's compact DSL (<code>Cl(0,0,1)</code> dual error theory + <code>u32</code> bitwise) on the right.
-        Protected by <strong>Cloudflare Turnstile</strong>, strict origin lock, and native per-IP rate limiting (5 runs/min).
+        Protected by <strong>Cloudflare Turnstile</strong>, strict origin lock, and native per-IP rate limiting (3 runs/min).
       </p>
 
       <div class="arena-composer">
@@ -767,12 +767,12 @@
         <div class="arena-toolbar">
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
             <div class="cf-turnstile" data-sitekey="0x4AAAAAAHBrdBd_GXNh2Ym3" data-action="arena" data-theme="light" data-callback="onTurnstileOk" data-expired-callback="onTurnstileExpired"></div>
-            <div id="arenaStatus" class="mono" style="font-size:0.79rem;color:var(--ink-3);">Verify with Cloudflare Turnstile · 5 runs/min per IP.</div>
+            <div id="arenaStatus" class="mono" style="font-size:0.79rem;color:var(--ink-3);">Verify with Cloudflare Turnstile · 3 runs/min per IP.</div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <select id="arenaModel" aria-label="Workers AI Model" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-family:var(--mono);font-size:0.82rem;background:#ffffff;color:var(--ink);">
+              <option value="llama-3.1-8b">Llama 3.1 8B Fast (Default)</option>
               <option value="qwen-2.5-coder">Qwen 2.5 Coder 32B</option>
-              <option value="llama-3.1-8b">Llama 3.1 8B Fast</option>
             </select>
             <button class="btn-secondary" type="button" onclick="clearArena()" style="padding:9px 13px;font-size:0.86rem;">Clear</button>
             <button class="btn-primary" id="arenaRunBtn" onclick="runArena()" style="padding:9px 18px;font-size:0.88rem;">Run Arena Battle</button>
@@ -1482,7 +1482,7 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
       ph.style.color = "var(--ink-3)";
       ph.textContent = "Verified float64 / Cl(0,0,1) answer, error budget, and compiled compact DSL appear here.";
       card.appendChild(ph);
-      document.getElementById("arenaStatus").textContent = "Ready · 5 runs/min per IP.";
+      document.getElementById("arenaStatus").textContent = "Ready · 3 runs/min per IP.";
     }
     const ARENA_HIST_KEY = "cgrm_arena_history_v1";
     function loadArenaHistory() {
@@ -1563,7 +1563,7 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
           document.getElementById("arenaSoloOut").textContent = data.error || "Error";
           return;
         }
-        status.textContent = `${data.model} · Native rate limit: 5 runs/min per IP`;
+        status.textContent = `${data.model} · Native rate limit: 3 runs/min per IP`;
         document.getElementById("arenaSoloMeta").textContent = `${(data.solo.latency_ms / 1000).toFixed(2)} s`;
         document.getElementById("arenaSoloOut").textContent = cleanLatexForDisplay(data.solo.reply) || "(empty response)";
         const cgrmTotal = data.cgrm.llm_ms + data.cgrm.cgrm_ms;
