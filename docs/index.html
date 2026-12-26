@@ -35,7 +35,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
-  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+  <script>
+    if (["cgrm.xuestudios.com", "localhost", "127.0.0.1"].includes(location.hostname)) {
+      const s = document.createElement("script");
+      s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+      s.async = true;
+      s.defer = true;
+      document.head.appendChild(s);
+    }
+  </script>
   <style>
     :root {
       /* CGRM Identity Palette: Optical Crystal & Drafting Instrument */
@@ -814,6 +822,33 @@
         <div class="log-list" id="arenaHistoryList" style="max-height:190px;"></div>
       </div>
     </section>
+    <script>
+      (function () {
+        if (["cgrm.xuestudios.com", "localhost", "127.0.0.1"].includes(location.hostname)) return;
+        const sec = document.getElementById("arena");
+        if (!sec) return;
+        const composer = sec.querySelector(".arena-composer");
+        const grid = sec.querySelector(".grid-2");
+        if (grid) grid.style.display = "none";
+        if (composer) {
+          composer.textContent = "";
+          const wrap = document.createElement("div");
+          wrap.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:6px 2px;";
+          const p = document.createElement("div");
+          p.style.cssText = "color:var(--ink-2);font-size:0.94rem;max-width:600px;";
+          p.textContent = "The Live Cloud Arena (Workers AI + Cloudflare Turnstile) is origin-locked to cgrm.xuestudios.com for bot protection. The in-browser Float64Array Verifier Lab above runs 100% locally right here.";
+          const a = document.createElement("a");
+          a.className = "btn-primary";
+          a.href = "https://cgrm.xuestudios.com/#arena";
+          a.target = "_blank";
+          a.rel = "noopener";
+          a.textContent = "Open Live Cloud Arena ↗";
+          wrap.appendChild(p);
+          wrap.appendChild(a);
+          composer.appendChild(wrap);
+        }
+      })();
+    </script>
 
     <!-- ==================== 4. MULTI-MODEL BENCHMARKS ==================== -->
     <section class="block" id="benchmarks">
@@ -1461,8 +1496,10 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
     }
 
     function updateArenaCount() {
-      const len = document.getElementById("arenaPrompt").value.length;
-      document.getElementById("arenaCharCount").textContent = `${len} / 400`;
+      const el = document.getElementById("arenaPrompt");
+      const cnt = document.getElementById("arenaCharCount");
+      if (!el || !cnt) return;
+      cnt.textContent = `${el.value.length} / 400`;
     }
     function setArenaPreset(key) {
       document.getElementById("arenaPrompt").value = ARENA_PRESETS[key];
@@ -1532,31 +1569,6 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
     }
     updateArenaCount();
     renderArenaHistory();
-    if (!["cgrm.xuestudios.com", "localhost", "127.0.0.1"].includes(location.hostname)) {
-      const sec = document.getElementById("arena");
-      if (sec) {
-        const composer = sec.querySelector(".arena-composer");
-        const grid = sec.querySelector(".grid-2");
-        if (grid) grid.style.display = "none";
-        if (composer) {
-          composer.textContent = "";
-          const wrap = document.createElement("div");
-          wrap.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:6px 2px;";
-          const p = document.createElement("div");
-          p.style.cssText = "color:var(--ink-2);font-size:0.94rem;max-width:600px;";
-          p.textContent = "The Live Cloud Arena (Workers AI + Cloudflare Turnstile) is origin-locked to cgrm.xuestudios.com for bot protection. The in-browser Float64Array Verifier Lab above runs 100% locally right here.";
-          const a = document.createElement("a");
-          a.className = "btn-primary";
-          a.href = "https://cgrm.xuestudios.com/#arena";
-          a.target = "_blank";
-          a.rel = "noopener";
-          a.textContent = "Open Live Cloud Arena ↗";
-          wrap.appendChild(p);
-          wrap.appendChild(a);
-          composer.appendChild(wrap);
-        }
-      }
-    }
 
     async function runArena() {
       const prompt = document.getElementById("arenaPrompt").value.trim();
