@@ -1532,6 +1532,31 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
     }
     updateArenaCount();
     renderArenaHistory();
+    if (!["cgrm.xuestudios.com", "localhost", "127.0.0.1"].includes(location.hostname)) {
+      const sec = document.getElementById("arena");
+      if (sec) {
+        const composer = sec.querySelector(".arena-composer");
+        const grid = sec.querySelector(".grid-2");
+        if (grid) grid.style.display = "none";
+        if (composer) {
+          composer.textContent = "";
+          const wrap = document.createElement("div");
+          wrap.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:6px 2px;";
+          const p = document.createElement("div");
+          p.style.cssText = "color:var(--ink-2);font-size:0.94rem;max-width:600px;";
+          p.textContent = "The Live Cloud Arena (Workers AI + Cloudflare Turnstile) is origin-locked to cgrm.xuestudios.com for bot protection. The in-browser Float64Array Verifier Lab above runs 100% locally right here.";
+          const a = document.createElement("a");
+          a.className = "btn-primary";
+          a.href = "https://cgrm.xuestudios.com/#arena";
+          a.target = "_blank";
+          a.rel = "noopener";
+          a.textContent = "Open Live Cloud Arena ↗";
+          wrap.appendChild(p);
+          wrap.appendChild(a);
+          composer.appendChild(wrap);
+        }
+      }
+    }
 
     async function runArena() {
       const prompt = document.getElementById("arenaPrompt").value.trim();
