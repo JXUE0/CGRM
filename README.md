@@ -1,12 +1,14 @@
 # CGRM — Clifford Geometric Relational Model (Stateful Verifier Coprocessor)
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-cgrm.xuestudios.com-0F5C5C?style=flat-square)](https://cgrm.xuestudios.com/)
+[![Live Arena](https://img.shields.io/badge/Live%20Arena-cgrm.xuestudios.com-0F5C5C?style=flat-square)](https://cgrm.xuestudios.com/#arena)
+[![HF Weights](https://img.shields.io/badge/Hugging%20Face-XueStudios%2FCGRM--Cl128--ES-0F5C5C?style=flat-square)](https://huggingface.co/XueStudios/CGRM-Cl128-ES)
+[![HF Space](https://img.shields.io/badge/HF%20Space-XueStudios%2FCGRM--Verifier-0F5C5C?style=flat-square)](https://huggingface.co/spaces/XueStudios/CGRM-Verifier)
 [![License: MIT](https://img.shields.io/badge/License-MIT-12151C?style=flat-square)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square)](pyproject.toml)
-[![Rust cgrm-rs](https://img.shields.io/badge/Rust-cgrm--rs%201.0.0-B43E2F?style=flat-square)](cgrm-rs/Cargo.toml)
-[![Release v1.0.0](https://img.shields.io/badge/Release-v1.0.0-0F5C5C?style=flat-square)](https://github.com/JXUE0/CGRM/releases/tag/v1.0.0)
+[![Rust cgrm-rs](https://img.shields.io/badge/Rust-cgrm--rs%201.1.0-B43E2F?style=flat-square)](cgrm-rs/Cargo.toml)
+[![Release v1.1.0](https://img.shields.io/badge/Release-v1.1.0-0F5C5C?style=flat-square)](https://github.com/JXUE0/CGRM/releases/tag/v1.1.0)
 
-> **Web & Interactive Verifier Lab:** [https://cgrm.xuestudios.com/](https://cgrm.xuestudios.com/) · [Verifier Lab](https://cgrm.xuestudios.com/#lab) · [Benchmarks](https://cgrm.xuestudios.com/#benchmarks) · [Xue Studios](https://xuestudios.com/)
+> **Web & Live Arena:** [https://cgrm.xuestudios.com/](https://cgrm.xuestudios.com/) · [Live Arena](https://cgrm.xuestudios.com/#arena) · [HF Weights (`43,954` nodes)](https://huggingface.co/XueStudios/CGRM-Cl128-ES) · [HF Space](https://huggingface.co/spaces/XueStudios/CGRM-Verifier) · [Xue Studios](https://xuestudios.com/)
 
 **CGRM** is a deterministic, stateful `float64` algebraic and relational coprocessor built on Clifford Algebra (`Cl(128,0)` + `Cl(2,0)` rotors) and **Sherman-Morrison Recursive Least Squares** associative memory.
 
