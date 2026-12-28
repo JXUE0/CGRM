@@ -223,28 +223,46 @@ fn format_as_openai_sse(resp: &Value) -> String {
     format!("data: {chunk1}\n\ndata: {chunk2}\n\ndata: [DONE]\n\n")
 }
 
+fn is_loopback_origin(origin: &str) -> bool {
+    let low = origin.trim().to_ascii_lowercase();
+    low == "http://localhost"
+        || low == "http://127.0.0.1"
+        || low.starts_with("http://localhost:")
+        || low.starts_with("http://127.0.0.1:")
+}
+
 fn write_http_response(
     stream: &mut TcpStream,
     status: u16,
     content_type: &str,
     body: &[u8],
+    cors_origin: Option<&str>,
 ) {
     let reason = match status {
         200 => "OK",
         204 => "No Content",
         400 => "Bad Request",
+        403 => "Forbidden",
         404 => "Not Found",
         413 => "Payload Too Large",
         502 => "Bad Gateway",
         _ => "Error",
     };
+    let cors_headers = match cors_origin {
+        Some(orig) if is_loopback_origin(orig) => format!(
+            "Access-Control-Allow-Origin: {orig}\r\n\
+             Vary: Origin\r\n\
+             Access-Control-Allow-Headers: Content-Type, Authorization\r\n\
+             Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
+        ),
+        _ => String::new(),
+    };
     let header = format!(
         "HTTP/1.1 {status} {reason}\r\n\
          Content-Type: {content_type}\r\n\
          Content-Length: {}\r\n\
-         Access-Control-Allow-Origin: *\r\n\
-         Access-Control-Allow-Headers: Content-Type, Authorization\r\n\
-         Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
+         X-Content-Type-Options: nosniff\r\n\
+         {cors_headers}\
          Connection: close\r\n\r\n",
         body.len()
     );
@@ -266,7 +284,7 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
     }
     let parts: Vec<&str> = request_line.split_whitespace().collect();
     if parts.len() < 2 {
-        write_http_response(&mut stream, 400, "application/json", b"{\"error\":\"Malformed HTTP request\"}");
+        write_http_response(&mut stream, 400, "application/json", b"{\"error\":\"Malformed HTTP request\"}", None);
         return;
     }
     let method = parts[0];
@@ -274,6 +292,7 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
 
     let mut content_length: usize = 0;
     let mut auth_header: Option<String> = None;
+    let mut origin_header: Option<String> = None;
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line).unwrap_or(0) == 0 {
@@ -290,12 +309,39 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
                 content_length = vv.parse().unwrap_or(0);
             } else if kl == "authorization" {
                 auth_header = Some(vv.to_string());
+            } else if kl == "origin" {
+                origin_header = Some(vv.to_string());
             }
+        }
+    }
+    let cors_origin = origin_header.as_deref();
+
+    // Reject cross-origin browser requests from non-loopback origins
+    if let Some(orig) = cors_origin {
+        if !is_loopback_origin(orig) {
+            write_http_response(
+                &mut stream,
+                403,
+                "application/json",
+                b"{\"error\":\"Cross-origin access to local CGRM proxy is forbidden.\"}",
+                None,
+            );
+            return;
         }
     }
 
     if method == "OPTIONS" {
-        write_http_response(&mut stream, 204, "text/plain", b"");
+        write_http_response(&mut stream, 204, "text/plain", b"", cors_origin);
+        return;
+    }
+
+    // Strict route allowlist (prevents path traversal or arbitrary upstream forwarding)
+    let allowed_route = matches!(
+        (method, path),
+        ("GET", "/") | ("GET", "/health") | ("GET", "/v1/models") | ("POST", "/v1/chat/completions")
+    );
+    if !allowed_route || path.contains("..") {
+        write_http_response(&mut stream, 404, "application/json", b"{\"error\":\"Route not allowed on CGRM proxy.\"}", cors_origin);
         return;
     }
 
@@ -308,7 +354,7 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
             "always_active": cfg.always_active
         })
         .to_string();
-        write_http_response(&mut stream, 200, "application/json", body.as_bytes());
+        write_http_response(&mut stream, 200, "application/json", body.as_bytes(), cors_origin);
         return;
     }
 
@@ -320,7 +366,7 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
     };
     let target_url = format!("{upstream_base}{upstream_path}");
 
-    // Passthrough GET (e.g. /v1/models)
+    // Passthrough GET /v1/models
     if method == "GET" {
         let mut req = agent.get(&target_url);
         if let Some(ref a) = auth_header {
@@ -332,49 +378,27 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
                 let ct = resp.content_type().to_string();
                 let mut buf = Vec::new();
                 let _ = resp.into_reader().take(MAX_BODY_BYTES as u64).read_to_end(&mut buf);
-                write_http_response(&mut stream, status, &ct, &buf);
+                write_http_response(&mut stream, status, &ct, &buf, cors_origin);
             }
             Err(ureq::Error::Status(code, resp)) => {
                 let txt = resp.into_string().unwrap_or_default();
-                write_http_response(&mut stream, code, "application/json", txt.as_bytes());
+                write_http_response(&mut stream, code, "application/json", txt.as_bytes(), cors_origin);
             }
             Err(e) => {
                 let body = json!({"error": {"message": format!("Upstream error: {e}")}}).to_string();
-                write_http_response(&mut stream, 502, "application/json", body.as_bytes());
+                write_http_response(&mut stream, 502, "application/json", body.as_bytes(), cors_origin);
             }
         }
         return;
     }
 
     if content_length > MAX_BODY_BYTES {
-        write_http_response(&mut stream, 413, "application/json", b"{\"error\":\"Body exceeds 2 MiB limit\"}");
+        write_http_response(&mut stream, 413, "application/json", b"{\"error\":\"Body exceeds 2 MiB limit\"}", cors_origin);
         return;
     }
     let mut body_bytes = vec![0u8; content_length];
     if content_length > 0 && reader.read_exact(&mut body_bytes).is_err() {
-        write_http_response(&mut stream, 400, "application/json", b"{\"error\":\"Incomplete request body\"}");
-        return;
-    }
-
-    if method != "POST" || !path.ends_with("/chat/completions") {
-        // Generic POST passthrough
-        let mut req = agent.post(&target_url).set("Content-Type", "application/json");
-        if let Some(ref a) = auth_header {
-            req = req.set("Authorization", a);
-        }
-        match req.send_bytes(&body_bytes) {
-            Ok(resp) => {
-                let status = resp.status();
-                let ct = resp.content_type().to_string();
-                let mut buf = Vec::new();
-                let _ = resp.into_reader().take(MAX_BODY_BYTES as u64).read_to_end(&mut buf);
-                write_http_response(&mut stream, status, &ct, &buf);
-            }
-            Err(e) => {
-                let body = json!({"error": {"message": format!("Upstream error: {e}")}}).to_string();
-                write_http_response(&mut stream, 502, "application/json", body.as_bytes());
-            }
-        }
+        write_http_response(&mut stream, 400, "application/json", b"{\"error\":\"Incomplete request body\"}", cors_origin);
         return;
     }
 
@@ -382,7 +406,7 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
         Ok(v) => v,
         Err(e) => {
             let body = json!({"error": {"message": format!("Invalid JSON body: {e}")}}).to_string();
-            write_http_response(&mut stream, 400, "application/json", body.as_bytes());
+            write_http_response(&mut stream, 400, "application/json", body.as_bytes(), cors_origin);
             return;
         }
     };
@@ -407,15 +431,15 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
                 let ct = resp.content_type().to_string();
                 let mut buf = Vec::new();
                 let _ = resp.into_reader().take(MAX_BODY_BYTES as u64).read_to_end(&mut buf);
-                write_http_response(&mut stream, status, &ct, &buf);
+                write_http_response(&mut stream, status, &ct, &buf, cors_origin);
             }
             Err(ureq::Error::Status(code, resp)) => {
                 let txt = resp.into_string().unwrap_or_default();
-                write_http_response(&mut stream, code, "application/json", txt.as_bytes());
+                write_http_response(&mut stream, code, "application/json", txt.as_bytes(), cors_origin);
             }
             Err(e) => {
                 let body = json!({"error": {"message": format!("Upstream error: {e}")}}).to_string();
-                write_http_response(&mut stream, 502, "application/json", body.as_bytes());
+                write_http_response(&mut stream, 502, "application/json", body.as_bytes(), cors_origin);
             }
         }
         return;
@@ -445,13 +469,13 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
             Ok(r) => r,
             Err(e) => {
                 let body = json!({"error": {"message": e}}).to_string();
-                write_http_response(&mut stream, 502, "application/json", body.as_bytes());
+                write_http_response(&mut stream, 502, "application/json", body.as_bytes(), cors_origin);
                 return;
             }
         };
         if status != 200 {
             let body = resp.to_string();
-            write_http_response(&mut stream, status, "application/json", body.as_bytes());
+            write_http_response(&mut stream, status, "application/json", body.as_bytes(), cors_origin);
             return;
         }
         let assistant_text = resp
@@ -492,10 +516,10 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
 
     if client_wants_stream {
         let sse = format_as_openai_sse(&final_resp);
-        write_http_response(&mut stream, 200, "text/event-stream; charset=utf-8", sse.as_bytes());
+        write_http_response(&mut stream, 200, "text/event-stream; charset=utf-8", sse.as_bytes(), cors_origin);
     } else {
         let body = final_resp.to_string();
-        write_http_response(&mut stream, 200, "application/json", body.as_bytes());
+        write_http_response(&mut stream, 200, "application/json", body.as_bytes(), cors_origin);
     }
 }
 
