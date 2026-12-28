@@ -82,6 +82,10 @@ def test_cgrm_proxy_passive_and_active_backpack_e2e() -> None:
         else:
             raise AssertionError("CGRM backpack proxy did not become healthy in time")
 
+        # 0. Embedded Workbench UI served at GET /
+        ui_html = urllib.request.urlopen(f"http://127.0.0.1:{proxy_port}/", timeout=2).read().decode("utf-8")
+        assert "CGRM Scientific Workbench" in ui_html
+
         # 1. Passive fast-path: normal chat bypasses backpack with 0 extra system tokens
         req1 = urllib.request.Request(
             f"http://127.0.0.1:{proxy_port}/v1/chat/completions",

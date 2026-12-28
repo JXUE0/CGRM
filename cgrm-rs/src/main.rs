@@ -218,7 +218,8 @@ fn main() {
             let mut eng = CgrmEngine::new(model);
             println!("{}", eng.execute_json(raw));
         }
-        "proxy" => {
+        "proxy" | "ui" => {
+            let open_browser = mode == "ui";
             let mut upstream = env::var("CGRM_UPSTREAM")
                 .unwrap_or_else(|_| "http://127.0.0.1:1337/v1".to_string());
             let mut port: u16 = env::var("CGRM_PROXY_PORT")
@@ -244,6 +245,18 @@ fn main() {
                     _ => i += 1,
                 }
             }
+            if open_browser {
+                let url = format!("http://127.0.0.1:{port}/");
+                eprintln!("[cgrm-rs] Opening CGRM Scientific Workbench at {url}");
+                #[cfg(target_os = "windows")]
+                let _ = std::process::Command::new("cmd")
+                    .args(["/C", "start", "", &url])
+                    .spawn();
+                #[cfg(target_os = "macos")]
+                let _ = std::process::Command::new("open").arg(&url).spawn();
+                #[cfg(all(unix, not(target_os = "macos")))]
+                let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+            }
             let cfg = proxy::ProxyConfig {
                 upstream,
                 port,
@@ -256,7 +269,7 @@ fn main() {
         }
         "bench" => run_bench(&weights_dir),
         _ => {
-            eprintln!("Usage: cgrm [mcp | proxy [--upstream URL] [--port 8765] [--always-active] | init [client] | exec '<json>' | bench]");
+            eprintln!("Usage: cgrm [ui | proxy [--upstream URL] [--port 8765] [--always-active] | mcp | init [client] | exec '<json>' | bench]");
             std::process::exit(2);
         }
     }

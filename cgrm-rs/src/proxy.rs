@@ -19,6 +19,7 @@ use crate::model::CgrmModel;
 
 const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 const MAX_BACKPACK_ROUNDS: usize = 4;
+const UI_HTML: &str = include_str!("ui.html");
 
 const BACKPACK_SYSTEM_PROMPT: &str = "\
 CGRM scientific verifier backpack is active. For exact float64 math, SI unit validation, \
@@ -338,14 +339,19 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
     // Strict route allowlist (prevents path traversal or arbitrary upstream forwarding)
     let allowed_route = matches!(
         (method, path),
-        ("GET", "/") | ("GET", "/health") | ("GET", "/v1/models") | ("POST", "/v1/chat/completions")
+        ("GET", "/") | ("GET", "/ui") | ("GET", "/health") | ("GET", "/v1/models") | ("POST", "/v1/chat/completions")
     );
     if !allowed_route || path.contains("..") {
         write_http_response(&mut stream, 404, "application/json", b"{\"error\":\"Route not allowed on CGRM proxy.\"}", cors_origin);
         return;
     }
 
-    if method == "GET" && (path == "/health" || path == "/") {
+    if method == "GET" && (path == "/" || path == "/ui") {
+        write_http_response(&mut stream, 200, "text/html; charset=utf-8", UI_HTML.as_bytes(), cors_origin);
+        return;
+    }
+
+    if method == "GET" && path == "/health" {
         let body = json!({
             "ok": true,
             "service": "cgrm-backpack-proxy",
@@ -411,21 +417,35 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
         }
     };
 
+    let mode_override = payload
+        .as_object_mut()
+        .and_then(|obj| obj.remove("cgrm_mode"))
+        .and_then(|v| v.as_str().map(|s| s.to_string()));
+
     let messages = payload
         .get("messages")
         .and_then(|m| m.as_array())
         .cloned()
         .unwrap_or_default();
     let user_prompt = last_user_text(&messages);
-    let active = cfg.always_active || needs_cgrm_backpack(&user_prompt);
+    let active = match mode_override.as_deref() {
+        Some("off") => false,
+        Some("always") => true,
+        _ => cfg.always_active || needs_cgrm_backpack(&user_prompt),
+    };
 
     // 1. PASSIVE FAST-PATH (0 extra tokens, raw upstream response including streaming)
     if !active {
+        let forward_bytes = if mode_override.is_some() {
+            payload.to_string().into_bytes()
+        } else {
+            body_bytes
+        };
         let mut req = agent.post(&target_url).set("Content-Type", "application/json");
         if let Some(ref a) = auth_header {
             req = req.set("Authorization", a);
         }
-        match req.send_bytes(&body_bytes) {
+        match req.send_bytes(&forward_bytes) {
             Ok(resp) => {
                 let status = resp.status();
                 let ct = resp.content_type().to_string();
@@ -460,6 +480,7 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
     let mut total_cgrm_ms = 0.0f64;
     let mut total_cgrm_calls = 0usize;
     let mut rounds_used = 0usize;
+    let mut trace_steps: Vec<Value> = Vec::new();
     let mut final_resp = json!({});
 
     for round in 1..=MAX_BACKPACK_ROUNDS {
@@ -491,6 +512,12 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
         let (results, dt_ms) = execute_cgrm_blocks(&mut eng, &blocks);
         total_cgrm_ms += dt_ms;
         total_cgrm_calls += results.len();
+        trace_steps.push(json!({
+            "round": round,
+            "blocks": blocks,
+            "results": results,
+            "cgrm_ms": (dt_ms * 10000.0).round() / 10000.0
+        }));
 
         conv_messages.push(json!({"role": "assistant", "content": assistant_text}));
         let res_json = serde_json::to_string(&results).unwrap_or_else(|_| "[]".into());
@@ -509,7 +536,8 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
                 "active": true,
                 "rounds": rounds_used,
                 "cgrm_calls": total_cgrm_calls,
-                "cgrm_ms": (total_cgrm_ms * 10000.0).round() / 10000.0
+                "cgrm_ms": (total_cgrm_ms * 10000.0).round() / 10000.0,
+                "trace": trace_steps
             }),
         );
     }
