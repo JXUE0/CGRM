@@ -22,13 +22,16 @@ const MAX_BACKPACK_ROUNDS: usize = 4;
 const UI_HTML: &str = include_str!("ui.html");
 
 const BACKPACK_SYSTEM_PROMPT: &str = "\
-CGRM scientific verifier backpack is active. For exact float64 math, SI unit validation, \
-CODATA 2022 constants (c_0, h_planck, hbar, k_B, N_A, R_gas, e_charge, G_grav, g_0, pi), \
-IUPAC molar_mass(Formula), Cl(0,0,1) error propagation, solve(expr,var,x0), integrate(expr,var,a,b), \
-or u32 bitwise ops, emit a JSON array of commands inside <cgrm>...</cgrm> and stop. \
-Example: <cgrm>[{\"op\":\"assert\",\"s\":\"L\",\"r\":\"v\",\"o\":145,\"err\":0.4,\"unit\":\"cm\"},\
-{\"op\":\"eval\",\"code\":\"2*pi*sqrt(L/g_0)\"}]</cgrm>. \
-You will receive exact verified outputs in <res>...</res>; then write your concise final answer.";
+You have the CGRM exact scientific verifier attached. NEVER compute physics, chemistry, or math in your head and NEVER write Python code or <res> tags. \
+Your ONLY job on turn 1 is to output a valid JSON array inside <cgrm>...</cgrm> and STOP immediately. \
+Commands:\n\
+- Bind value with SI unit & optional error: {\"op\":\"assert\",\"s\":\"L\",\"r\":\"v\",\"o\":145,\"err\":0.4,\"unit\":\"cm\"}\n\
+- Evaluate in exact float64/SI: {\"op\":\"eval\",\"code\":\"2*pi*sqrt(L/g_0)\"}\n\
+Built-in SI constants: pi, c_0, h_planck, hbar, k_B, N_A, R_gas, e_charge, G_grav, g_0. \
+Built-in functions: molar_mass(N2), solve(expr,var,x0), integrate(expr,var,a,b), sqrt, sin, cos, tan, exp, log, log10.\n\
+Example output:\n\
+<cgrm>[{\"op\":\"assert\",\"s\":\"L\",\"r\":\"v\",\"o\":145,\"err\":0.4,\"unit\":\"cm\"},{\"op\":\"eval\",\"code\":\"2*pi*sqrt(L/g_0)\"}]</cgrm>\n\
+After you receive <res>...</res>, write your concise final answer using ONLY the verified numbers and SI units.";
 
 #[derive(Debug, Clone)]
 pub struct ProxyConfig {
@@ -82,7 +85,7 @@ pub fn needs_cgrm_backpack(text: &str) -> bool {
     UNIT_MARKERS.iter().any(|u| padded.contains(u))
 }
 
-/// Extract all `<cgrm>...</cgrm>` inner blocks from an assistant message.
+/// Extract all `<cgrm>...</cgrm>` inner blocks from an assistant message (also tolerates unclosed `<cgrm>[...]` if cut by stop token).
 pub fn extract_cgrm_blocks(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = text;
@@ -95,6 +98,10 @@ pub fn extract_cgrm_blocks(text: &str) -> Vec<String> {
             }
             rest = &after[end + 7..];
         } else {
+            let inner = after.trim();
+            if !inner.is_empty() {
+                out.push(inner.to_string());
+            }
             break;
         }
     }

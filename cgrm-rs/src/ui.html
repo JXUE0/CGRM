@@ -53,6 +53,7 @@
   .topbar-badges { display: flex; gap: 8px; align-items: center; }
   .pill { font-family: var(--mono); font-size: 11.5px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--ink-2); }
   .pill.teal { background: var(--teal-soft); border-color: var(--teal-border); color: #5eead4; }
+  .pill.warn { background: rgba(226, 164, 76, 0.14); border-color: rgba(226, 164, 76, 0.4); color: var(--amber); }
   .messages { flex: 1; overflow-y: auto; padding: 24px 28px; display: flex; flex-direction: column; gap: 18px; }
   .empty-state { margin: auto; text-align: center; max-width: 560px; padding: 20px; }
   .empty-state h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; margin-bottom: 8px; }
@@ -270,11 +271,12 @@ function updateInspector(meta, totalMs) {
     document.getElementById("inspTrace").textContent = "// Passive passthrough: zero CGRM prompt or kernel overhead.";
     return;
   }
-  statusEl.textContent = "VERIFIED";
-  statusEl.className = "pill teal";
-  routePill.textContent = `Router: ACTIVE · ${meta.cgrm_ms} ms`;
-  routePill.className = "pill teal";
-  document.getElementById("inspRoute").textContent = "Scientific Backpack";
+  const verified = Number(meta.cgrm_calls || 0) > 0;
+  statusEl.textContent = verified ? "VERIFIED" : "UNVERIFIED";
+  statusEl.className = verified ? "pill teal" : "pill warn";
+  routePill.textContent = verified ? `Router: ACTIVE · ${meta.cgrm_ms} ms` : "Router: ACTIVE (LLM skipped <cgrm>)";
+  routePill.className = verified ? "pill teal" : "pill warn";
+  document.getElementById("inspRoute").textContent = verified ? "Scientific Backpack" : "Skipped by LLM";
   document.getElementById("inspRounds").textContent = String(meta.rounds || 0);
   document.getElementById("inspCalls").textContent = String(meta.cgrm_calls || 0);
   document.getElementById("inspKernelMs").textContent = `${Number(meta.cgrm_ms || 0).toFixed(3)} ms`;
@@ -330,9 +332,12 @@ function renderMessages() {
       const metaRow = document.createElement("div");
       metaRow.className = "msg-meta";
       if (m.backpack) {
+        const okCalls = Number(m.backpack.cgrm_calls || 0) > 0;
         const badge = document.createElement("span");
-        badge.className = "pill teal";
-        badge.textContent = `CGRM Verified · ${m.backpack.cgrm_calls} calls · ${Number(m.backpack.cgrm_ms).toFixed(2)} ms`;
+        badge.className = okCalls ? "pill teal" : "pill warn";
+        badge.textContent = okCalls
+          ? `CGRM Verified · ${m.backpack.cgrm_calls} calls · ${Number(m.backpack.cgrm_ms).toFixed(2)} ms`
+          : "Unverified · LLM did not emit <cgrm>";
         metaRow.appendChild(badge);
       } else {
         const badge = document.createElement("span");
