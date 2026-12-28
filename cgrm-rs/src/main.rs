@@ -183,7 +183,8 @@ fn print_mcp_init(client: &str) {
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-    let mode = args.get(1).map(|s| s.as_str()).unwrap_or("mcp");
+    // Double-clicking cgrm.exe (no arguments) opens the Scientific Workbench UI directly.
+    let mode = args.get(1).map(|s| s.as_str()).unwrap_or("ui");
 
     let weights_dir = env::var("CGRM_DATA_DIR")
         .map(PathBuf::from)
@@ -211,12 +212,20 @@ fn main() {
         }
         "exec" => {
             let Some(raw) = args.get(2) else {
-                eprintln!("Usage: cgrm exec '<json-command>'");
+                eprintln!("Usage: cgrm exec '<json-command-or-array>'");
                 std::process::exit(2);
             };
             let (model, _) = load_model_from_dir(&weights_dir);
             let mut eng = CgrmEngine::new(model);
-            println!("{}", eng.execute_json(raw));
+            if let Ok(serde_json::Value::Array(items)) = serde_json::from_str::<serde_json::Value>(raw) {
+                let results: Vec<serde_json::Value> = items
+                    .iter()
+                    .map(|item| eng.execute_json(&item.to_string()))
+                    .collect();
+                println!("{}", serde_json::Value::Array(results));
+            } else {
+                println!("{}", eng.execute_json(raw));
+            }
         }
         "proxy" | "ui" => {
             let open_browser = mode == "ui";
