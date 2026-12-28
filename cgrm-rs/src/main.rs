@@ -3,6 +3,7 @@ mod dual;
 mod engine;
 mod mcp;
 mod model;
+mod proxy;
 mod schema;
 mod science;
 
@@ -217,9 +218,45 @@ fn main() {
             let mut eng = CgrmEngine::new(model);
             println!("{}", eng.execute_json(raw));
         }
+        "proxy" => {
+            let mut upstream = env::var("CGRM_UPSTREAM")
+                .unwrap_or_else(|_| "http://127.0.0.1:1337/v1".to_string());
+            let mut port: u16 = env::var("CGRM_PROXY_PORT")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(8765);
+            let mut always_active = false;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--upstream" if i + 1 < args.len() => {
+                        upstream = args[i + 1].clone();
+                        i += 2;
+                    }
+                    "--port" if i + 1 < args.len() => {
+                        port = args[i + 1].parse().unwrap_or(8765);
+                        i += 2;
+                    }
+                    "--always-active" => {
+                        always_active = true;
+                        i += 1;
+                    }
+                    _ => i += 1,
+                }
+            }
+            let cfg = proxy::ProxyConfig {
+                upstream,
+                port,
+                always_active,
+            };
+            if let Err(e) = proxy::run_proxy_server(cfg) {
+                eprintln!("[cgrm-rs] proxy error: {e}");
+                std::process::exit(1);
+            }
+        }
         "bench" => run_bench(&weights_dir),
         _ => {
-            eprintln!("Usage: cgrm [mcp | init [client] | exec '<json>' | bench]");
+            eprintln!("Usage: cgrm [mcp | proxy [--upstream URL] [--port 8765] [--always-active] | init [client] | exec '<json>' | bench]");
             std::process::exit(2);
         }
     }
@@ -444,5 +481,32 @@ mod tests {
         let rint = eng.execute_json(&json!({"op":"eval","code":"integrate(exp(-(x ** 2)), x, 0, 1)"}).to_string());
         assert_eq!(rint["ok"], true);
         assert!((rint["value"].as_f64().unwrap() - 0.7468241328124271).abs() < 1e-13);
+    }
+
+    #[test]
+    fn test_backpack_router_and_tag_interception() {
+        use crate::proxy::{execute_cgrm_blocks, extract_cgrm_blocks, needs_cgrm_backpack};
+
+        // Passive fast-path: normal chat should NOT activate the backpack
+        assert!(!needs_cgrm_backpack("Hello, how are you?"));
+        assert!(!needs_cgrm_backpack("Write a short email thanking my colleague."));
+        assert!(!needs_cgrm_backpack("Who was Isaac Newton?"));
+
+        // Active backpack path: scientific / math / unit prompts
+        assert!(needs_cgrm_backpack("Pendulum L = 145 +/- 0.4 cm, find period T."));
+        assert!(needs_cgrm_backpack("Compute the molar mass of Ca(OH)2 and RMS speed at 25 degC."));
+        assert!(needs_cgrm_backpack("Solve x - 0.2*sin(x) - 1 = 0"));
+        assert!(needs_cgrm_backpack("What is 999983 * 999979 - 999981^2?"));
+
+        // Tag extraction + in-memory execution
+        let llm_out = "Let me verify this in CGRM:\n<cgrm>[{\"op\":\"assert\",\"s\":\"L\",\"r\":\"v\",\"o\":145,\"err\":0.4,\"unit\":\"cm\"},{\"op\":\"eval\",\"code\":\"2*pi*sqrt(L/g_0)\"}]</cgrm>";
+        let blocks = extract_cgrm_blocks(llm_out);
+        assert_eq!(blocks.len(), 1);
+        let mut eng = CgrmEngine::new(CgrmModel::new(16));
+        let (results, _ms) = execute_cgrm_blocks(&mut eng, &blocks);
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0]["unit"], "m");
+        assert_eq!(results[1]["ok"], true);
+        assert_eq!(results[1]["unit"], "s");
     }
 }
