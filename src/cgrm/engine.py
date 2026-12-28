@@ -11,9 +11,30 @@ from typing import Any, Union
 import torch
 import torch.nn.functional as F
 
-from cgrm.dsl import DSLSyntaxError, IndexedVarNode, parse_dsl_program
+from cgrm.dsl import (
+    DSLSyntaxError,
+    IndexedVarNode,
+    IntegrateNode,
+    MolarMassNode,
+    SolveNode,
+    parse_dsl_program,
+)
 from cgrm.dual import DualNumber
 from cgrm.model import CGRMCompleteModel, strip_accents
+from cgrm.science import (
+    CODATA_CONSTANTS,
+    GAUSS_LEGENDRE_16,
+    ZERO_DIMS,
+    Dims,
+    DimensionError,
+    compute_molar_mass_kg_per_mol,
+    dims_add,
+    dims_neg,
+    dims_scale,
+    dims_sqrt,
+    dims_sub,
+    format_dims,
+)
 from cgrm.schema import (
     ASTExpr,
     AssertCmd,
@@ -35,6 +56,21 @@ class _DomainError(Exception):
         super().__init__(message)
         self.message = message
         self.hint = hint
+
+
+class _DimensionError(Exception):
+    def __init__(self, message: str, hint: str | None = None):
+        super().__init__(message)
+        self.message = message
+        self.hint = hint
+
+
+@dataclass(frozen=True)
+class Quantity:
+    """Scalar or DualNumber carrying exact 7-base SI dimensions."""
+
+    val: Union[float, DualNumber]
+    dims: Dims
 
 
 @dataclass
@@ -59,7 +95,17 @@ class Multivector:
         }
 
 
-EvalValue = Union[float, bool, DualNumber, torch.Tensor, Multivector]
+EvalValue = Union[float, bool, DualNumber, Quantity, torch.Tensor, Multivector]
+
+
+def _unwrap_qty(v: EvalValue) -> tuple[EvalValue, Dims]:
+    if isinstance(v, Quantity):
+        return v.val, v.dims
+    return v, ZERO_DIMS
+
+
+def _wrap_qty(v: Union[float, DualNumber], dims: Dims) -> Union[float, DualNumber, Quantity]:
+    return Quantity(v, dims) if dims != ZERO_DIMS else v
 
 
 def _err_response(err: CGRMError) -> dict[str, Any]:
@@ -131,7 +177,7 @@ class CGRMEngine:
     # -----------------------------------------------------------------
     def _exec_assert(self, cmd: AssertCmd) -> dict[str, Any]:
         if isinstance(cmd.o, float):
-            res = self.model.assert_scalar(cmd.s, cmd.r, cmd.o, err=cmd.err)
+            res = self.model.assert_scalar(cmd.s, cmd.r, cmd.o, err=cmd.err, unit=cmd.unit)
             if not res["ok"]:
                 return _err_response(
                     CGRMError(code=res["code"], message=res["message"], hint=res.get("hint"))
@@ -221,6 +267,11 @@ class CGRMEngine:
     # -----------------------------------------------------------------
     # 3. EVAL (Exact float64 Scalar / Logical / Clifford AST)
     # -----------------------------------------------------------------
+    def _merged_sigmas(self) -> dict[str, float]:
+        sigmas = {k: c.err for k, c in CODATA_CONSTANTS.items() if c.err > 0.0}
+        sigmas.update(self.model.scalar_err_store)
+        return sigmas
+
     @torch.no_grad()
     def _exec_eval(self, cmd: EvalCmd) -> dict[str, Any]:
         t0 = time.perf_counter()
@@ -230,6 +281,10 @@ class CGRMEngine:
         assert cmd.expr is not None
         try:
             val = self._eval_node(cmd.expr, prefer_vector=False, trace_log=trace_log)
+        except _DimensionError as exc:
+            return _err_response(CGRMError(code="ERR_DIMENSION_MISMATCH", message=exc.message, hint=exc.hint))
+        except DimensionError as exc:
+            return _err_response(CGRMError(code="ERR_DIMENSION_MISMATCH", message=str(exc)))
         except _DomainError as exc:
             return _err_response(CGRMError(code="ERR_DOMAIN", message=exc.message, hint=exc.hint))
         except (ZeroDivisionError, OverflowError, ValueError) as exc:
@@ -237,6 +292,10 @@ class CGRMEngine:
 
         dt_ms = (time.perf_counter() - t0) * 1000.0
         extra: dict[str, Any] = {"trace": trace_log} if trace_log is not None else {}
+        val, out_dims = _unwrap_qty(val)
+        if out_dims != ZERO_DIMS:
+            extra["unit"] = format_dims(out_dims)
+
         if isinstance(val, bool):
             if cmd.bind is not None:
                 return _err_response(
@@ -248,9 +307,11 @@ class CGRMEngine:
                 )
             return {"ok": True, "kind": "bool", "value": val, **extra, "latency_ms": round(dt_ms, 4)}
         if isinstance(val, DualNumber):
-            prop = val.propagate_uncertainty(self.model.scalar_err_store)
+            prop = val.propagate_uncertainty(self._merged_sigmas())
             if cmd.bind is not None:
-                bound_res = self.model.assert_scalar(cmd.bind, "bound", float(prop["value"]), err=float(prop["err_rss"]))
+                bound_res = self.model.assert_scalar(
+                    cmd.bind, "bound", float(prop["value"]), err=float(prop["err_rss"]), dims_override=out_dims
+                )
                 if not bound_res["ok"]:
                     return _err_response(CGRMError(code=bound_res["code"], message=bound_res["message"]))
                 extra["bound"] = bound_res["entity"]
@@ -261,7 +322,7 @@ class CGRMEngine:
                     CGRMError(code="ERR_DOMAIN", message="Evaluation produced a non-finite float64 result.")
                 )
             if cmd.bind is not None:
-                bound_res = self.model.assert_scalar(cmd.bind, "bound", val)
+                bound_res = self.model.assert_scalar(cmd.bind, "bound", val, dims_override=out_dims)
                 if not bound_res["ok"]:
                     return _err_response(CGRMError(code=bound_res["code"], message=bound_res["message"]))
                 extra["bound"] = bound_res["entity"]
@@ -337,29 +398,41 @@ class CGRMEngine:
         bound_summary: dict[str, Any] = {}
         try:
             for iter_idx in range(cmd.repeat):
-                loop_vars = {"i": float(iter_idx)}
+                loop_vars: dict[str, EvalValue] = {"i": float(iter_idx)}
                 for stmt in stmts:
                     val = self._eval_node(stmt.expr, prefer_vector=False, trace_log=trace_log, loop_vars=loop_vars)
                     last_val = val
                     last_expr = stmt.expr
                     if stmt.target is not None:
-                        if isinstance(val, DualNumber):
-                            prop = val.propagate_uncertainty(self.model.scalar_err_store)
-                            bres = self.model.assert_scalar(stmt.target, "bound", float(prop["value"]), err=float(prop["err_rss"]))
+                        raw_v, v_dims = _unwrap_qty(val)
+                        if isinstance(raw_v, DualNumber):
+                            prop = raw_v.propagate_uncertainty(self._merged_sigmas())
+                            bres = self.model.assert_scalar(
+                                stmt.target, "bound", float(prop["value"]), err=float(prop["err_rss"]), dims_override=v_dims
+                            )
                             if not bres["ok"]:
                                 raise _DomainError(bres["message"])
-                            bound_summary[stmt.target] = {"value": prop["value"], "err_rss": prop["err_rss"]}
-                        elif self._is_scalar(val):
-                            fval = float(val)
-                            bres = self.model.assert_scalar(stmt.target, "bound", fval)
+                            entry: dict[str, Any] = {"value": prop["value"], "err_rss": prop["err_rss"]}
+                            if v_dims != ZERO_DIMS:
+                                entry["unit"] = format_dims(v_dims)
+                            bound_summary[stmt.target] = entry
+                        elif self._is_scalar(raw_v):
+                            fval = float(raw_v)
+                            bres = self.model.assert_scalar(stmt.target, "bound", fval, dims_override=v_dims)
                             if not bres["ok"]:
                                 raise _DomainError(bres["message"])
                             if self._is_bitwise_expr(stmt.expr):
                                 bound_summary[stmt.target] = f"0x{int(fval) & 0xFFFFFFFF:08x}"
+                            elif v_dims != ZERO_DIMS:
+                                bound_summary[stmt.target] = {"value": fval, "unit": format_dims(v_dims)}
                             else:
                                 bound_summary[stmt.target] = fval
                         else:
                             raise _DomainError(f"Cannot bind non-scalar result to '{stmt.target}' in DSL.")
+        except _DimensionError as exc:
+            return _err_response(CGRMError(code="ERR_DIMENSION_MISMATCH", message=exc.message, hint=exc.hint))
+        except DimensionError as exc:
+            return _err_response(CGRMError(code="ERR_DIMENSION_MISMATCH", message=str(exc)))
         except _DomainError as exc:
             return _err_response(CGRMError(code="ERR_DOMAIN", message=exc.message, hint=exc.hint))
         except (ZeroDivisionError, OverflowError, ValueError) as exc:
@@ -374,15 +447,19 @@ class CGRMEngine:
         if bound_summary:
             extra["bound_vars"] = bound_summary
 
-        if isinstance(last_val, DualNumber):
-            prop = last_val.propagate_uncertainty(self.model.scalar_err_store)
+        last_raw, last_dims = _unwrap_qty(last_val)
+        if last_dims != ZERO_DIMS:
+            extra["unit"] = format_dims(last_dims)
+
+        if isinstance(last_raw, DualNumber):
+            prop = last_raw.propagate_uncertainty(self._merged_sigmas())
             return {"ok": True, "kind": "dual", **prop, **extra, "latency_ms": round(dt_ms, 4)}
-        if isinstance(last_val, bool):
-            return {"ok": True, "kind": "bool", "value": last_val, **extra, "latency_ms": round(dt_ms, 4)}
-        if isinstance(last_val, float):
-            out: dict[str, Any] = {"ok": True, "kind": "scalar", "value": last_val, **extra, "latency_ms": round(dt_ms, 4)}
+        if isinstance(last_raw, bool):
+            return {"ok": True, "kind": "bool", "value": last_raw, **extra, "latency_ms": round(dt_ms, 4)}
+        if isinstance(last_raw, float):
+            out: dict[str, Any] = {"ok": True, "kind": "scalar", "value": last_raw, **extra, "latency_ms": round(dt_ms, 4)}
             if last_expr is not None and self._is_bitwise_expr(last_expr):
-                out["hex"] = f"0x{int(last_val) & 0xFFFFFFFF:08x}"
+                out["hex"] = f"0x{int(last_raw) & 0xFFFFFFFF:08x}"
             return out
         return _err_response(CGRMError(code="ERR_DOMAIN", message="Unexpected DSL evaluation result type."))
 
@@ -393,7 +470,7 @@ class CGRMEngine:
             or (isinstance(node, BinaryNode) and node.op in ("bit_xor", "bit_and", "bit_or", "rotr32", "add_mod32"))
         )
 
-    def _lookup_var(self, name: str, prefer_vector: bool, loop_vars: dict[str, float] | None = None) -> EvalValue:
+    def _lookup_var(self, name: str, prefer_vector: bool, loop_vars: dict[str, EvalValue] | None = None) -> EvalValue:
         if not prefer_vector and loop_vars is not None and name in loop_vars:
             return loop_vars[name]
         canon = self._resolve_entity(name) or name.strip().lower()
@@ -408,9 +485,13 @@ class CGRMEngine:
 
         if canon in self.model.scalar_store:
             val = float(self.model.scalar_store[canon][1])
-            if canon in self.model.scalar_err_store:
-                return DualNumber.variable(canon, val)
-            return val
+            dims = self.model.scalar_dims_store.get(canon, ZERO_DIMS)
+            inner: Union[float, DualNumber] = DualNumber.variable(canon, val) if canon in self.model.scalar_err_store else val
+            return _wrap_qty(inner, dims)
+        if name in CODATA_CONSTANTS:
+            c = CODATA_CONSTANTS[name]
+            inner_c: Union[float, DualNumber] = DualNumber.variable(name, c.value) if c.err > 0.0 else c.value
+            return _wrap_qty(inner_c, c.dims)
         v = self.model.vec(canon)
         if v is not None:
             return v.to(dtype=torch.float64)
@@ -464,44 +545,57 @@ class CGRMEngine:
     ) -> None:
         if trace_log is None:
             return
-        if isinstance(result, DualNumber):
-            prop = result.propagate_uncertainty(self.model.scalar_err_store)
+        raw_res, res_dims = _unwrap_qty(result)
+        if isinstance(raw_res, DualNumber):
+            prop = raw_res.propagate_uncertainty(self._merged_sigmas())
             val_repr: Any = {"value": prop["value"], "err_rss": prop["err_rss"], "partials": prop["partials"]}
-        elif isinstance(result, Multivector):
-            val_repr = result.to_dict()
-        elif isinstance(result, torch.Tensor):
-            val_repr = {"vector_norm": round(float(torch.norm(result).item()), 6)}
+        elif isinstance(raw_res, Multivector):
+            val_repr = raw_res.to_dict()
+        elif isinstance(raw_res, torch.Tensor):
+            val_repr = {"vector_norm": round(float(torch.norm(raw_res).item()), 6)}
         else:
-            val_repr = result
-        trace_log.append({
+            val_repr = raw_res
+        entry: dict[str, Any] = {
             "step": len(trace_log) + 1,
             "op": op,
             "expr": self._format_expr(node),
             "result": val_repr,
             "path": path,
-        })
+        }
+        if res_dims != ZERO_DIMS:
+            entry["unit"] = format_dims(res_dims)
+        trace_log.append(entry)
 
     def _eval_node(
         self,
         node: Any,
         prefer_vector: bool = False,
         trace_log: list[dict[str, Any]] | None = None,
-        loop_vars: dict[str, float] | None = None,
+        loop_vars: dict[str, EvalValue] | None = None,
     ) -> EvalValue:
         if isinstance(node, ConstNode):
             return float(node.v)
+        if isinstance(node, MolarMassNode):
+            mass_si = compute_molar_mass_kg_per_mol(node.formula)
+            return Quantity(mass_si, (0, 1, 0, 0, 0, -1, 0))
+        if isinstance(node, SolveNode):
+            return self._eval_solve(node, loop_vars=loop_vars)
+        if isinstance(node, IntegrateNode):
+            return self._eval_integrate(node, loop_vars=loop_vars)
         if isinstance(node, IndexedVarNode):
-            idx_val = self._eval_node(node.index, prefer_vector=False, trace_log=None, loop_vars=loop_vars)
-            if not self._is_scalar(idx_val) or float(idx_val) != math.trunc(float(idx_val)) or float(idx_val) < 0:
-                raise _DomainError(f"Index for '{node.base}[...]' must be a non-negative integer, got {idx_val}.")
-            target_name = f"{node.base}{int(idx_val)}"
+            idx_raw, idx_dims = _unwrap_qty(self._eval_node(node.index, prefer_vector=False, trace_log=None, loop_vars=loop_vars))
+            if idx_dims != ZERO_DIMS or not self._is_scalar(idx_raw) or float(idx_raw) != math.trunc(float(idx_raw)) or float(idx_raw) < 0:
+                raise _DomainError(f"Index for '{node.base}[...]' must be a dimensionless non-negative integer, got {idx_raw}.")
+            target_name = f"{node.base}{int(idx_raw)}"
             res = self._lookup_var(target_name, prefer_vector=prefer_vector, loop_vars=None)
-            path = "dual_cl001" if isinstance(res, DualNumber) else ("clifford_cl128" if isinstance(res, torch.Tensor) else "scalar_f64")
+            raw_r, _ = _unwrap_qty(res)
+            path = "dual_cl001" if isinstance(raw_r, DualNumber) else ("clifford_cl128" if isinstance(raw_r, torch.Tensor) else "scalar_f64")
             self._record_trace(trace_log, "var", VarNode(name=target_name), res, path)
             return res
         if isinstance(node, VarNode):
             res = self._lookup_var(node.name, prefer_vector=prefer_vector, loop_vars=loop_vars)
-            path = "dual_cl001" if isinstance(res, DualNumber) else ("clifford_cl128" if isinstance(res, torch.Tensor) else "scalar_f64")
+            raw_r, _ = _unwrap_qty(res)
+            path = "dual_cl001" if isinstance(raw_r, DualNumber) else ("clifford_cl128" if isinstance(raw_r, torch.Tensor) else "scalar_f64")
             self._record_trace(trace_log, "var", node, res, path)
             return res
         if isinstance(node, UnaryNode):
@@ -510,37 +604,107 @@ class CGRMEngine:
             return self._eval_binary(node, prefer_vector=prefer_vector, trace_log=trace_log, loop_vars=loop_vars)
         raise _DomainError(f"Unsupported AST node: {type(node).__name__}")
 
+    def _eval_solve(self, node: SolveNode, loop_vars: dict[str, EvalValue] | None = None) -> float:
+        x0_val, x0_dims = _unwrap_qty(self._eval_node(node.x0, prefer_vector=False, trace_log=None, loop_vars=loop_vars))
+        if x0_dims != ZERO_DIMS or not self._is_scalar_or_dual(x0_val):
+            raise _DomainError("solve() initial guess x0 must be a dimensionless scalar.")
+        x = float(x0_val.val if isinstance(x0_val, DualNumber) else x0_val)
+        base_vars = dict(loop_vars) if loop_vars else {}
+        solve_key = f"__solve_{node.var}"
+        for _ in range(64):
+            local = dict(base_vars)
+            local[node.var] = DualNumber.variable(solve_key, x)
+            out_raw, _ = _unwrap_qty(self._eval_node(node.expr, prefer_vector=False, trace_log=None, loop_vars=local))
+            if isinstance(out_raw, DualNumber):
+                fx = out_raw.val
+                dfx = out_raw.partials.get(solve_key, 0.0)
+            elif self._is_scalar(out_raw):
+                fx = float(out_raw)
+                dfx = 0.0
+            else:
+                raise _DomainError("solve() expression must evaluate to a scalar.")
+            if abs(fx) < 1e-13:
+                return x
+            if abs(dfx) < 1e-15 or not math.isfinite(dfx):
+                raise _DomainError(f"solve() zero or non-finite derivative at {node.var}={x}.")
+            step = fx / dfx
+            x_next = x - step
+            if not math.isfinite(x_next):
+                raise _DomainError("solve() diverged to a non-finite value.")
+            x = x_next
+            if abs(step) <= 1e-13 * max(1.0, abs(x)):
+                return x
+        raise _DomainError(f"solve() did not converge within 64 Newton-Raphson iterations (last {node.var}={x}).")
+
+    def _eval_integrate(self, node: IntegrateNode, loop_vars: dict[str, EvalValue] | None = None) -> float:
+        a_val, a_dims = _unwrap_qty(self._eval_node(node.a, prefer_vector=False, trace_log=None, loop_vars=loop_vars))
+        b_val, b_dims = _unwrap_qty(self._eval_node(node.b, prefer_vector=False, trace_log=None, loop_vars=loop_vars))
+        if a_dims != ZERO_DIMS or b_dims != ZERO_DIMS or not (self._is_scalar_or_dual(a_val) and self._is_scalar_or_dual(b_val)):
+            raise _DomainError("integrate() bounds a and b must be dimensionless scalars.")
+        fa = float(a_val.val if isinstance(a_val, DualNumber) else a_val)
+        fb = float(b_val.val if isinstance(b_val, DualNumber) else b_val)
+        if fa == fb:
+            return 0.0
+        base_vars = dict(loop_vars) if loop_vars else {}
+        panels = 8
+        h = (fb - fa) / panels
+        total = 0.0
+        for p in range(panels):
+            x_lo = fa + p * h
+            mid = x_lo + 0.5 * h
+            half = 0.5 * h
+            panel_sum = 0.0
+            for xi, wi in GAUSS_LEGENDRE_16:
+                local = dict(base_vars)
+                local[node.var] = mid + half * xi
+                y_raw, _ = _unwrap_qty(self._eval_node(node.expr, prefer_vector=False, trace_log=None, loop_vars=local))
+                if isinstance(y_raw, DualNumber):
+                    yv = y_raw.val
+                elif self._is_scalar(y_raw):
+                    yv = float(y_raw)
+                else:
+                    raise _DomainError("integrate() integrand must evaluate to a scalar.")
+                panel_sum += wi * yv
+            total += half * panel_sum
+        if not math.isfinite(total):
+            raise _DomainError("integrate() produced a non-finite result.")
+        return total
+
     def _eval_unary(
         self,
         node: UnaryNode,
         prefer_vector: bool = False,
         trace_log: list[dict[str, Any]] | None = None,
-        loop_vars: dict[str, float] | None = None,
+        loop_vars: dict[str, EvalValue] | None = None,
     ) -> EvalValue:
         op = node.op
         child_pref = prefer_vector and op in ("neg", "inv", "rev")
-        a = self._eval_node(node.a, prefer_vector=child_pref, trace_log=trace_log, loop_vars=loop_vars)
+        a_full = self._eval_node(node.a, prefer_vector=child_pref, trace_log=trace_log, loop_vars=loop_vars)
+        a, da = _unwrap_qty(a_full)
         res: EvalValue
+        out_dims: Dims = ZERO_DIMS
         path = "dual_cl001" if isinstance(a, DualNumber) else ("clifford_cl128" if isinstance(a, (torch.Tensor, Multivector)) else "scalar_f64")
         if op == "neg":
             if isinstance(a, DualNumber):
-                res = a.neg()
+                res, out_dims = a.neg(), da
             elif self._is_scalar(a):
-                res = -float(a)
+                res, out_dims = -float(a), da
             elif isinstance(a, torch.Tensor):
                 res = -a
             else:
                 raise _DomainError("Operator 'neg' requires a scalar or vector.")
         elif op == "abs":
             if isinstance(a, DualNumber):
-                res = a.abs()
+                res, out_dims = a.abs(), da
             elif self._is_scalar(a):
-                res = abs(float(a))
+                res, out_dims = abs(float(a)), da
             elif isinstance(a, torch.Tensor):
                 res = float(torch.norm(a).item())
             else:
                 raise _DomainError("Operator 'abs' requires a scalar or vector.")
         elif op == "not":
+            if da != ZERO_DIMS:
+                raise _DimensionError(f"Logical 'not' requires a dimensionless operand, got [{format_dims(da)}].")
             if isinstance(a, bool):
                 res = not a
             elif isinstance(a, DualNumber):
@@ -553,11 +717,11 @@ class CGRMEngine:
                 raise _DomainError("Operator 'not' requires a boolean or scalar.")
         elif op == "inv":
             if isinstance(a, DualNumber):
-                res = a.inv()
+                res, out_dims = a.inv(), dims_neg(da)
             elif self._is_scalar(a):
                 if float(a) == 0.0:
                     raise _DomainError("Division by zero in 'inv(0)'.", hint="Operand must be non-zero.")
-                res = 1.0 / float(a)
+                res, out_dims = 1.0 / float(a), dims_neg(da)
             elif isinstance(a, torch.Tensor):
                 norm_sq = float((a @ a).item())
                 if norm_sq == 0.0 or not math.isfinite(norm_sq):
@@ -569,13 +733,22 @@ class CGRMEngine:
             if isinstance(a, Multivector):
                 res = Multivector(scalar=a.scalar, bivector=-a.bivector, reversed=not a.reversed)
             elif self._is_scalar_or_dual(a) or isinstance(a, torch.Tensor):
-                res = a
+                res, out_dims = a, da
             else:
                 raise _DomainError("Operator 'rev' requires a scalar, vector, or multivector.")
         elif op == "bit_not":
+            if da != ZERO_DIMS:
+                raise _DimensionError(f"Bitwise 'bit_not' requires a dimensionless u32 operand, got [{format_dims(da)}].")
             res = float((~self._to_u32(a, op)) & 0xFFFFFFFF)
             path = "bitwise_u32"
-        elif op in ("sqrt", "sin", "cos", "exp", "log"):
+        elif op in ("sqrt", "sin", "cos", "tan", "exp", "log", "log10"):
+            if op == "sqrt":
+                out_dims = dims_sqrt(da)
+            elif da != ZERO_DIMS:
+                raise _DimensionError(
+                    f"Transcendental '{op}()' requires a dimensionless operand, got [{format_dims(da)}].",
+                    hint="Divide by a matching reference unit or convert angles to rad/deg before applying transcendental functions.",
+                )
             if isinstance(a, DualNumber):
                 res = getattr(a, op)()
             elif self._is_scalar(a):
@@ -588,6 +761,14 @@ class CGRMEngine:
                     if fa <= 0.0:
                         raise _DomainError("log() requires a strictly positive operand.")
                     res = math.log(fa)
+                elif op == "log10":
+                    if fa <= 0.0:
+                        raise _DomainError("log10() requires a strictly positive operand.")
+                    res = math.log10(fa)
+                elif op == "tan":
+                    if abs(math.cos(fa)) < 1e-15:
+                        raise _DomainError("tan() singularity near pi/2 + k*pi.")
+                    res = math.tan(fa)
                 else:
                     res = getattr(math, op)(fa)
                     if not math.isfinite(res):
@@ -596,8 +777,9 @@ class CGRMEngine:
                 raise _DomainError(f"Operator '{op}' requires a scalar operand.")
         else:
             raise _DomainError(f"Unknown unary operator '{op}'.")
-        self._record_trace(trace_log, op, node, res, path)
-        return res
+        wrapped = _wrap_qty(res, out_dims) if isinstance(res, (float, DualNumber)) else res
+        self._record_trace(trace_log, op, node, wrapped, path)
+        return wrapped
 
     def _eval_binary(
         self,
@@ -655,13 +837,24 @@ class CGRMEngine:
                 hint="Only 'rev' can wrap a 'geo' multivector, or use 'dot'/'wedge' for scalar results.",
             )
 
+        a_raw, da = _unwrap_qty(a)
+        b_raw, db = _unwrap_qty(b)
+        a, b = a_raw, b_raw
+        out_dims: Dims = ZERO_DIMS
+
         res: EvalValue
         path = "scalar_f64"
         if op in ("add", "sub"):
             if self._is_scalar_or_dual(a) and self._is_scalar_or_dual(b):
+                if da != db:
+                    raise _DimensionError(
+                        f"Cannot {op} incompatible SI dimensions [{format_dims(da)}] and [{format_dims(db)}].",
+                        hint="Convert both operands to matching SI dimensions before adding or subtracting.",
+                    )
+                out_dims = da
                 if isinstance(a, DualNumber) or isinstance(b, DualNumber):
-                    da, db = DualNumber.lift(a), DualNumber.lift(b)
-                    res = da.sub(db) if op == "sub" else da.add(db)
+                    da_n, db_n = DualNumber.lift(a), DualNumber.lift(b)
+                    res = da_n.sub(db_n) if op == "sub" else da_n.add(db_n)
                     path = "dual_cl001"
                 else:
                     fa, fb = float(a), float(b)
@@ -676,6 +869,7 @@ class CGRMEngine:
                 raise _DomainError(f"Operator '{op}' requires matching scalar or vector operands.")
         elif op == "mul":
             if self._is_scalar_or_dual(a) and self._is_scalar_or_dual(b):
+                out_dims = dims_add(da, db)
                 if isinstance(a, DualNumber) or isinstance(b, DualNumber):
                     res = DualNumber.lift(a).mul(b)
                     path = "dual_cl001"
@@ -697,6 +891,7 @@ class CGRMEngine:
                 raise _DomainError("Operator 'mul' requires scalars or scalar × vector.")
         elif op == "div":
             if self._is_scalar_or_dual(a) and self._is_scalar_or_dual(b):
+                out_dims = dims_sub(da, db)
                 if isinstance(a, DualNumber) or isinstance(b, DualNumber):
                     res = DualNumber.lift(a).div(b)
                     path = "dual_cl001"
@@ -710,6 +905,13 @@ class CGRMEngine:
                 raise _DomainError("Operator 'div' requires two scalars.")
         elif op == "pow":
             if self._is_scalar_or_dual(a) and self._is_scalar_or_dual(b):
+                if db != ZERO_DIMS:
+                    raise _DimensionError(f"Exponent in 'pow' must be dimensionless, got [{format_dims(db)}].")
+                exp_val = b.val if isinstance(b, DualNumber) else float(b)
+                if da != ZERO_DIMS:
+                    if isinstance(b, DualNumber) and b.partials:
+                        raise _DimensionError("Uncertain exponent cannot be applied to a dimensional quantity.")
+                    out_dims = dims_scale(da, exp_val)
                 if isinstance(a, DualNumber) or isinstance(b, DualNumber):
                     res = DualNumber.lift(a).pow(b)
                     path = "dual_cl001"
@@ -724,6 +926,8 @@ class CGRMEngine:
             else:
                 raise _DomainError("Operator 'pow' requires two scalars.")
         elif op in ("bit_xor", "bit_and", "bit_or", "rotr32", "add_mod32"):
+            if da != ZERO_DIMS or db != ZERO_DIMS:
+                raise _DimensionError(f"Bitwise operator '{op}' requires dimensionless u32 operands.")
             ua = self._to_u32(a, op)
             ub = self._to_u32(b, op)
             path = "bitwise_u32"
@@ -739,6 +943,8 @@ class CGRMEngine:
             else:  # add_mod32
                 res = float((ua + ub) & 0xFFFFFFFF)
         elif op in ("and", "or"):
+            if da != ZERO_DIMS or db != ZERO_DIMS:
+                raise _DimensionError(f"Logical operator '{op}' requires dimensionless operands.")
             if isinstance(a, (bool, float, DualNumber)) and isinstance(b, (bool, float, DualNumber)):
                 va = a.val if isinstance(a, DualNumber) else a
                 vb = b.val if isinstance(b, DualNumber) else b
@@ -749,6 +955,10 @@ class CGRMEngine:
                 raise _DomainError(f"Operator '{op}' requires boolean or scalar operands.")
         elif op in ("eq", "lt", "gt"):
             if self._is_scalar_or_dual(a) and self._is_scalar_or_dual(b):
+                if da != db:
+                    raise _DimensionError(
+                        f"Cannot compare incompatible SI dimensions [{format_dims(da)}] and [{format_dims(db)}]."
+                    )
                 fa = a.val if isinstance(a, DualNumber) else float(a)
                 fb = b.val if isinstance(b, DualNumber) else float(b)
                 if not (math.isfinite(fa) and math.isfinite(fb)):
@@ -762,8 +972,9 @@ class CGRMEngine:
         else:
             raise _DomainError(f"Unknown binary operator '{op}'.")
 
-        self._record_trace(trace_log, op, node, res, path)
-        return res
+        wrapped = _wrap_qty(res, out_dims) if isinstance(res, (float, DualNumber)) else res
+        self._record_trace(trace_log, op, node, wrapped, path)
+        return wrapped
 
     # -----------------------------------------------------------------
     # 4. STATE

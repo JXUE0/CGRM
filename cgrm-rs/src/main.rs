@@ -3,7 +3,9 @@ mod dual;
 mod engine;
 mod mcp;
 mod model;
+mod proxy;
 mod schema;
+mod science;
 
 use std::env;
 use std::path::{Path, PathBuf};
@@ -216,9 +218,58 @@ fn main() {
             let mut eng = CgrmEngine::new(model);
             println!("{}", eng.execute_json(raw));
         }
+        "proxy" | "ui" => {
+            let open_browser = mode == "ui";
+            let mut upstream = env::var("CGRM_UPSTREAM")
+                .unwrap_or_else(|_| "http://127.0.0.1:1337/v1".to_string());
+            let mut port: u16 = env::var("CGRM_PROXY_PORT")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(8765);
+            let mut always_active = false;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--upstream" if i + 1 < args.len() => {
+                        upstream = args[i + 1].clone();
+                        i += 2;
+                    }
+                    "--port" if i + 1 < args.len() => {
+                        port = args[i + 1].parse().unwrap_or(8765);
+                        i += 2;
+                    }
+                    "--always-active" => {
+                        always_active = true;
+                        i += 1;
+                    }
+                    _ => i += 1,
+                }
+            }
+            if open_browser {
+                let url = format!("http://127.0.0.1:{port}/");
+                eprintln!("[cgrm-rs] Opening CGRM Scientific Workbench at {url}");
+                #[cfg(target_os = "windows")]
+                let _ = std::process::Command::new("cmd")
+                    .args(["/C", "start", "", &url])
+                    .spawn();
+                #[cfg(target_os = "macos")]
+                let _ = std::process::Command::new("open").arg(&url).spawn();
+                #[cfg(all(unix, not(target_os = "macos")))]
+                let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+            }
+            let cfg = proxy::ProxyConfig {
+                upstream,
+                port,
+                always_active,
+            };
+            if let Err(e) = proxy::run_proxy_server(cfg) {
+                eprintln!("[cgrm-rs] proxy error: {e}");
+                std::process::exit(1);
+            }
+        }
         "bench" => run_bench(&weights_dir),
         _ => {
-            eprintln!("Usage: cgrm [mcp | init [client] | exec '<json>' | bench]");
+            eprintln!("Usage: cgrm [ui | proxy [--upstream URL] [--port 8765] [--always-active] | mcp | init [client] | exec '<json>' | bench]");
             std::process::exit(2);
         }
     }
@@ -380,11 +431,11 @@ mod tests {
             w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
         }
         for (reg, &val) in ["a", "b", "c", "d", "e", "f", "g", "h"].iter().zip(h0.iter()) {
-            eng.model.assert_scalar(reg, "value", val as f64, None);
+            eng.model.assert_scalar(reg, "value", val as f64, None, None, None);
         }
         for i in 0..64 {
-            eng.model.assert_scalar(&format!("k{i}"), "value", k64[i] as f64, None);
-            eng.model.assert_scalar(&format!("w{i}"), "value", w[i] as f64, None);
+            eng.model.assert_scalar(&format!("k{i}"), "value", k64[i] as f64, None, None, None);
+            eng.model.assert_scalar(&format!("w{i}"), "value", w[i] as f64, None, None, None);
         }
         let code = "s1 = rotr32(e,6) ^ rotr32(e,11) ^ rotr32(e,25); ch = (e & f) ^ (~e & g); t1 = add_mod32(h, s1, ch, k[i], w[i]); s0 = rotr32(a,2) ^ rotr32(a,13) ^ rotr32(a,22); maj = (a & b) ^ (a & c) ^ (b & c); t2 = add_mod32(s0, maj); h = g; g = f; f = e; e = add_mod32(d, t1); d = c; c = b; b = a; a = add_mod32(t1, t2)";
         let r = eng.execute_json(&json!({"op":"eval","repeat":64,"code":code}).to_string());
@@ -397,5 +448,78 @@ mod tests {
             digest.push_str(&format!("{:08x}", h0[idx].wrapping_add(v)));
         }
         assert_eq!(digest, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+
+    #[test]
+    fn test_science_si_codata_periodic_solvers() {
+        let mut eng = CgrmEngine::new(CgrmModel::new(16));
+
+        // 1. Pendulum SI unit conversion (cm -> m) + Dual error theory
+        let r1 = eng.execute_json(&json!({"op":"assert","s":"L","r":"len","o":145.0,"err":0.4,"unit":"cm"}).to_string());
+        assert_eq!(r1["ok"], true);
+        assert_eq!(r1["unit"], "m");
+        assert!((r1["value"].as_f64().unwrap() - 1.45).abs() < 1e-12);
+
+        let r2 = eng.execute_json(&json!({"op":"assert","s":"g","r":"acc","o":9.80665,"err":0.005,"unit":"m/s^2"}).to_string());
+        assert_eq!(r2["ok"], true);
+        let rt = eng.execute_json(&json!({"op":"eval","code":"2 * pi * sqrt(L / g)"}).to_string());
+        assert_eq!(rt["ok"], true);
+        assert_eq!(rt["kind"], "dual");
+        assert_eq!(rt["unit"], "s");
+        assert!((rt["value"].as_f64().unwrap() - 2.0 * std::f64::consts::PI * (1.45_f64 / 9.80665).sqrt()).abs() < 1e-12);
+
+        // 2. Dimension mismatch & physical bound guardrails
+        let bad = eng.execute_json(&json!({"op":"eval","code":"L + g"}).to_string());
+        assert_eq!(bad["ok"], false);
+        assert_eq!(bad["code"], "ERR_DIMENSION_MISMATCH");
+
+        let cold = eng.execute_json(&json!({"op":"assert","s":"Tbad","r":"temp","o":-280.0,"unit":"degC"}).to_string());
+        assert_eq!(cold["ok"], false);
+        assert_eq!(cold["code"], "ERR_PHYSICAL_BOUND");
+
+        // 3. CODATA + Periodic table: N2 RMS speed at 25 degC -> m/s
+        eng.execute_json(&json!({"op":"assert","s":"T","r":"temp","o":25.0,"unit":"degC"}).to_string());
+        let rv = eng.execute_json(&json!({"op":"eval","code":"sqrt(3 * R_gas * T / molar_mass(N2))"}).to_string());
+        assert_eq!(rv["ok"], true);
+        assert_eq!(rv["unit"], "m/s");
+        let exp_v = (3.0_f64 * 8.31446261815324 * 298.15 / (2.0 * 14.007e-3)).sqrt();
+        assert!((rv["value"].as_f64().unwrap() - exp_v).abs() < 1e-10);
+
+        // 4. Dual Newton-Raphson Kepler solver & Gauss-Legendre Gaussian integral
+        let rsol = eng.execute_json(&json!({"op":"eval","code":"solve(x - 0.2 * sin(x) - 1.0, x, 1.0)"}).to_string());
+        assert_eq!(rsol["ok"], true);
+        let root = rsol["value"].as_f64().unwrap();
+        assert!((root - 0.2 * root.sin() - 1.0).abs() < 1e-13);
+
+        let rint = eng.execute_json(&json!({"op":"eval","code":"integrate(exp(-(x ** 2)), x, 0, 1)"}).to_string());
+        assert_eq!(rint["ok"], true);
+        assert!((rint["value"].as_f64().unwrap() - 0.7468241328124271).abs() < 1e-13);
+    }
+
+    #[test]
+    fn test_backpack_router_and_tag_interception() {
+        use crate::proxy::{execute_cgrm_blocks, extract_cgrm_blocks, needs_cgrm_backpack};
+
+        // Passive fast-path: normal chat should NOT activate the backpack
+        assert!(!needs_cgrm_backpack("Hello, how are you?"));
+        assert!(!needs_cgrm_backpack("Write a short email thanking my colleague."));
+        assert!(!needs_cgrm_backpack("Who was Isaac Newton?"));
+
+        // Active backpack path: scientific / math / unit prompts
+        assert!(needs_cgrm_backpack("Pendulum L = 145 +/- 0.4 cm, find period T."));
+        assert!(needs_cgrm_backpack("Compute the molar mass of Ca(OH)2 and RMS speed at 25 degC."));
+        assert!(needs_cgrm_backpack("Solve x - 0.2*sin(x) - 1 = 0"));
+        assert!(needs_cgrm_backpack("What is 999983 * 999979 - 999981^2?"));
+
+        // Tag extraction + in-memory execution
+        let llm_out = "Let me verify this in CGRM:\n<cgrm>[{\"op\":\"assert\",\"s\":\"L\",\"r\":\"v\",\"o\":145,\"err\":0.4,\"unit\":\"cm\"},{\"op\":\"eval\",\"code\":\"2*pi*sqrt(L/g_0)\"}]</cgrm>";
+        let blocks = extract_cgrm_blocks(llm_out);
+        assert_eq!(blocks.len(), 1);
+        let mut eng = CgrmEngine::new(CgrmModel::new(16));
+        let (results, _ms) = execute_cgrm_blocks(&mut eng, &blocks);
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0]["unit"], "m");
+        assert_eq!(results[1]["ok"], true);
+        assert_eq!(results[1]["unit"], "s");
     }
 }

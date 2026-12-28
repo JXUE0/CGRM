@@ -301,6 +301,7 @@ class CGRMCompleteModel(nn.Module):
         self.dynamic_facts_count: int = 0
         self.scalar_store: dict[str, tuple[str, float]] = {}
         self.scalar_err_store: dict[str, float] = {}
+        self.scalar_dims_store: dict[str, tuple[int, int, int, int, int, int, int]] = {}
         self.dynamic_triples: list[tuple[str, str, str, float]] = []
         self._replay_log: list[tuple[str, str, str, float]] = []
         self._session_added_edges: set[tuple[str, str, str]] = set()
@@ -476,7 +477,17 @@ class CGRMCompleteModel(nn.Module):
         return None
 
     @torch.no_grad()
-    def assert_scalar(self, s: str, r: str, value: float, err: float | None = None) -> dict:
+    def assert_scalar(
+        self,
+        s: str,
+        r: str,
+        value: float,
+        err: float | None = None,
+        unit: str | None = None,
+        dims_override: tuple[int, int, int, int, int, int, int] | None = None,
+    ) -> dict:
+        from cgrm.science import ZERO_DIMS, DimensionError, format_dims, parse_unit
+
         t0 = time.perf_counter()
         canon_s = (
             self.resolve_word(s)
@@ -501,14 +512,43 @@ class CGRMCompleteModel(nn.Module):
                     "message": f"Uncertainty 'err' for '{canon_s}' must be finite and >= 0.",
                     "hint": "Provide a non-negative finite float64 uncertainty.",
                 }
+
+        dims = dims_override if dims_override is not None else ZERO_DIMS
+        if unit is not None:
+            try:
+                spec = parse_unit(unit)
+            except DimensionError as exc:
+                return {
+                    "ok": False,
+                    "code": "ERR_DIMENSION_MISMATCH",
+                    "message": str(exc),
+                    "hint": "Use valid SI units such as 'm', 'kg', 's', 'm/s^2', 'J', 'K', 'degC', 'mol', 'eV'.",
+                }
+            val_f = val_f * spec.scale + spec.offset
+            if err_f is not None:
+                err_f = err_f * abs(spec.scale)
+            dims = spec.dims
+            if spec.is_temperature_abs and val_f < 0.0:
+                return {
+                    "ok": False,
+                    "code": "ERR_PHYSICAL_BOUND",
+                    "message": f"Physical bound violation: absolute temperature '{canon_s}' = {val_f:.4f} K < 0 K.",
+                    "hint": "Absolute thermodynamic temperature cannot be negative in Kelvin.",
+                }
+
         self.scalar_store[canon_s] = (r, val_f)
         if err_f is not None and err_f > 0.0:
             self.scalar_err_store[canon_s] = err_f
         else:
             self.scalar_err_store.pop(canon_s, None)
+        if dims != ZERO_DIMS:
+            self.scalar_dims_store[canon_s] = dims
+        else:
+            self.scalar_dims_store.pop(canon_s, None)
+
         self._known_relations_cache = None
         dt_ms = (time.perf_counter() - t0) * 1000.0
-        out = {
+        out: dict = {
             "ok": True,
             "kind": "scalar",
             "entity": canon_s,
@@ -518,6 +558,8 @@ class CGRMCompleteModel(nn.Module):
         }
         if err_f is not None and err_f > 0.0:
             out["err"] = err_f
+        if unit is not None or dims != ZERO_DIMS:
+            out["unit"] = format_dims(dims)
         return out
 
     def _is_base_antonym(self, a: str, b: str) -> bool:
@@ -710,6 +752,7 @@ class CGRMCompleteModel(nn.Module):
         self.context_vector.zero_()
         self.scalar_store.clear()
         self.scalar_err_store.clear()
+        self.scalar_dims_store.clear()
         self.active_topic = None
         self.dynamic_facts_count = 0
 

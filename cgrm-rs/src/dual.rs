@@ -137,6 +137,29 @@ impl DualNumber {
         Ok(Self { val, partials })
     }
 
+    pub fn tan(&self) -> Result<Self, String> {
+        let c = self.val.cos();
+        if c.abs() < 1e-15 {
+            return Err("tan() singularity near pi/2 + k*pi.".into());
+        }
+        let val = self.val.tan();
+        let sec2 = 1.0 / (c * c);
+        let partials = clean_partials(self.partials.iter().map(|(k, g)| (k.clone(), sec2 * g)).collect());
+        check_finite(val, &partials, "tan")?;
+        Ok(Self { val, partials })
+    }
+
+    pub fn log10(&self) -> Result<Self, String> {
+        if self.val <= 0.0 {
+            return Err("log10() requires a strictly positive operand.".into());
+        }
+        let val = self.val.log10();
+        let scale = 1.0 / (self.val * std::f64::consts::LN_10);
+        let partials = clean_partials(self.partials.iter().map(|(k, g)| (k.clone(), scale * g)).collect());
+        check_finite(val, &partials, "log10")?;
+        Ok(Self { val, partials })
+    }
+
     pub fn add(&self, b: &Self) -> Result<Self, String> {
         let val = self.val + b.val;
         let mut partials = self.partials.clone();

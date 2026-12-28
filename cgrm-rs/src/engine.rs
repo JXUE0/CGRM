@@ -1,6 +1,6 @@
 //! Transport-agnostic execution engine for CGRM's 4-primitive contract in pure f64.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use serde_json::{json, Value};
@@ -14,6 +14,10 @@ use crate::model::{
 use crate::schema::{
     normalize_identifier, strip_accents, validate_command, AssertObject, AstExpr, CgrmCommand,
     CgrmError,
+};
+use crate::science::{
+    codata_sigmas, compute_molar_mass_kg_per_mol, dims_add, dims_neg, dims_scale, dims_sqrt,
+    dims_sub, format_dims, lookup_codata, Dims, GAUSS_LEGENDRE_16, ZERO_DIMS,
 };
 
 #[derive(Debug, Clone)]
@@ -44,21 +48,28 @@ impl Multivector {
 
 #[derive(Debug, Clone)]
 enum EvalValue {
-    Scalar(f64),
-    Dual(DualNumber),
+    Scalar(f64, Dims),
+    Dual(DualNumber, Dims),
     Bool(bool),
     Vector(Vec<f64>),
     Multivector(Multivector),
 }
 
 fn to_u32(val: &EvalValue, op: &str) -> Result<u32, CgrmError> {
-    let EvalValue::Scalar(x) = val else {
+    let EvalValue::Scalar(x, dims) = val else {
         return Err(CgrmError::new(
             "ERR_DOMAIN",
             format!("Bitwise operator '{op}' requires an unsigned 32-bit integer operand."),
             None,
         ));
     };
+    if *dims != ZERO_DIMS {
+        return Err(CgrmError::new(
+            "ERR_DIMENSION_MISMATCH",
+            format!("Bitwise operator '{op}' requires a dimensionless u32 operand, got [{}].", format_dims(*dims)),
+            None,
+        ));
+    }
     if !x.is_finite() || x.trunc() != *x || *x < 0.0 || *x > (u32::MAX as f64) {
         return Err(CgrmError::new(
             "ERR_DOMAIN",
@@ -161,7 +172,9 @@ impl CgrmEngine {
 
     pub fn execute(&mut self, cmd: CgrmCommand) -> Value {
         match cmd {
-            CgrmCommand::Assert { s, r, o, w, err } => self.exec_assert(&s, &r, o, w, err),
+            CgrmCommand::Assert { s, r, o, w, err, unit } => {
+                self.exec_assert(&s, &r, o, w, err, unit.as_deref())
+            }
             CgrmCommand::Query { s, r, o, top_k } => self.exec_query(&s, &r, &o, top_k),
             CgrmCommand::Eval {
                 expr,
@@ -174,10 +187,18 @@ impl CgrmEngine {
         }
     }
 
-    fn exec_assert(&mut self, s: &str, r: &str, o: AssertObject, w: f64, err: Option<f64>) -> Value {
+    fn exec_assert(
+        &mut self,
+        s: &str,
+        r: &str,
+        o: AssertObject,
+        w: f64,
+        err: Option<f64>,
+        unit: Option<&str>,
+    ) -> Value {
         match o {
             AssertObject::Scalar(v) => {
-                let res = self.model.assert_scalar(s, r, v, err);
+                let res = self.model.assert_scalar(s, r, v, err, unit, None);
                 if !res["ok"].as_bool().unwrap_or(false) {
                     let e = CgrmError::new(
                         res["code"].as_str().unwrap_or("ERR_DOMAIN"),
@@ -325,6 +346,17 @@ impl CgrmEngine {
         })
     }
 
+    fn merged_sigmas(&self) -> HashMap<String, f64> {
+        let mut sigmas: HashMap<String, f64> = codata_sigmas()
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect();
+        for (k, v) in &self.model.scalar_err_store {
+            sigmas.insert(k.clone(), *v);
+        }
+        sigmas
+    }
+
     fn exec_eval(
         &mut self,
         expr: Option<&AstExpr>,
@@ -356,20 +388,24 @@ impl CgrmEngine {
                 }
                 json!({ "ok": true, "kind": "bool", "value": b, "latency_ms": dt_ms })
             }
-            EvalValue::Dual(d) => {
-                let mut prop = d.propagate_json(&self.model.scalar_err_store);
+            EvalValue::Dual(d, dims) => {
+                let sigmas = self.merged_sigmas();
+                let mut prop = d.propagate_json(&sigmas);
                 if let Some(bname) = bind {
                     let v = prop["value"].as_f64().unwrap_or(0.0);
                     let e = prop["err_rss"].as_f64().unwrap_or(0.0);
-                    let bres = self.model.assert_scalar(bname, "bound", v, Some(e));
+                    let bres = self.model.assert_scalar(bname, "bound", v, Some(e), None, Some(dims));
                     prop["bound"] = bres["entity"].clone();
                 }
                 prop["ok"] = json!(true);
                 prop["kind"] = json!("dual");
+                if dims != ZERO_DIMS {
+                    prop["unit"] = json!(format_dims(dims));
+                }
                 prop["latency_ms"] = json!(dt_ms);
                 prop
             }
-            EvalValue::Scalar(x) => {
+            EvalValue::Scalar(x, dims) => {
                 if !x.is_finite() {
                     return err_resp(&CgrmError::new(
                         "ERR_DOMAIN",
@@ -378,8 +414,11 @@ impl CgrmEngine {
                     ));
                 }
                 let mut obj = json!({ "ok": true, "kind": "scalar", "value": x, "latency_ms": dt_ms });
+                if dims != ZERO_DIMS {
+                    obj["unit"] = json!(format_dims(dims));
+                }
                 if let Some(bname) = bind {
-                    let bres = self.model.assert_scalar(bname, "bound", x, None);
+                    let bres = self.model.assert_scalar(bname, "bound", x, None, None, Some(dims));
                     obj["bound"] = bres["entity"].clone();
                 }
                 if is_bitwise_ast(expr) {
@@ -452,30 +491,39 @@ impl CgrmEngine {
                 ));
             }
         };
-        let mut last_val = EvalValue::Scalar(0.0);
+        let mut last_val = EvalValue::Scalar(0.0, ZERO_DIMS);
         let mut last_is_bit = false;
         let mut bound_map = serde_json::Map::new();
 
         for iter_idx in 0..repeat {
+            let mut loop_vars: HashMap<String, EvalValue> = HashMap::new();
+            loop_vars.insert("i".into(), EvalValue::Scalar(iter_idx as f64, ZERO_DIMS));
             for stmt in &stmts {
-                let val = match self.eval_dsl(&stmt.expr, false, trace_log.as_deref_mut(), Some(iter_idx)) {
+                let val = match self.eval_dsl(&stmt.expr, false, trace_log.as_deref_mut(), Some(&loop_vars)) {
                     Ok(v) => v,
                     Err(e) => return err_resp(&e),
                 };
                 last_is_bit = is_bitwise_dsl(&stmt.expr);
                 if let Some(target) = &stmt.target {
                     match &val {
-                        EvalValue::Dual(d) => {
-                            let prop = d.propagate_json(&self.model.scalar_err_store);
+                        EvalValue::Dual(d, dims) => {
+                            let sigmas = self.merged_sigmas();
+                            let prop = d.propagate_json(&sigmas);
                             let v = prop["value"].as_f64().unwrap_or(0.0);
                             let e = prop["err_rss"].as_f64().unwrap_or(0.0);
-                            self.model.assert_scalar(target, "bound", v, Some(e));
-                            bound_map.insert(target.clone(), json!({"value": v, "err_rss": e}));
+                            self.model.assert_scalar(target, "bound", v, Some(e), None, Some(*dims));
+                            if *dims != ZERO_DIMS {
+                                bound_map.insert(target.clone(), json!({"value": v, "err_rss": e, "unit": format_dims(*dims)}));
+                            } else {
+                                bound_map.insert(target.clone(), json!({"value": v, "err_rss": e}));
+                            }
                         }
-                        EvalValue::Scalar(x) => {
-                            self.model.assert_scalar(target, "bound", *x, None);
+                        EvalValue::Scalar(x, dims) => {
+                            self.model.assert_scalar(target, "bound", *x, None, None, Some(*dims));
                             if last_is_bit {
                                 bound_map.insert(target.clone(), json!(format!("0x{:08x}", (*x as u64 & 0xFFFF_FFFF) as u32)));
+                            } else if *dims != ZERO_DIMS {
+                                bound_map.insert(target.clone(), json!({"value": x, "unit": format_dims(*dims)}));
                             } else {
                                 bound_map.insert(target.clone(), json!(x));
                             }
@@ -494,16 +542,23 @@ impl CgrmEngine {
         }
         let dt_ms = round4(t0.elapsed().as_secs_f64() * 1000.0);
         let mut out = match last_val {
-            EvalValue::Dual(d) => {
-                let mut prop = d.propagate_json(&self.model.scalar_err_store);
+            EvalValue::Dual(d, dims) => {
+                let sigmas = self.merged_sigmas();
+                let mut prop = d.propagate_json(&sigmas);
                 prop["ok"] = json!(true);
                 prop["kind"] = json!("dual");
+                if dims != ZERO_DIMS {
+                    prop["unit"] = json!(format_dims(dims));
+                }
                 prop["latency_ms"] = json!(dt_ms);
                 prop
             }
             EvalValue::Bool(b) => json!({ "ok": true, "kind": "bool", "value": b, "latency_ms": dt_ms }),
-            EvalValue::Scalar(x) => {
+            EvalValue::Scalar(x, dims) => {
                 let mut obj = json!({ "ok": true, "kind": "scalar", "value": x, "latency_ms": dt_ms });
+                if dims != ZERO_DIMS {
+                    obj["unit"] = json!(format_dims(dims));
+                }
                 if last_is_bit {
                     obj["hex"] = json!(format!("0x{:08x}", (x as u64 & 0xFFFF_FFFF) as u32));
                 }
@@ -528,43 +583,142 @@ impl CgrmEngine {
         node: &DslExpr,
         prefer_vector: bool,
         mut trace_log: Option<&mut Vec<Value>>,
-        loop_i: Option<usize>,
+        local_vars: Option<&HashMap<String, EvalValue>>,
     ) -> Result<EvalValue, CgrmError> {
         match node {
-            DslExpr::Ast(a) => self.eval_node(a, prefer_vector, trace_log, loop_i),
+            DslExpr::Ast(a) => self.eval_node(a, prefer_vector, trace_log, local_vars),
+            DslExpr::MolarMass { formula } => {
+                let mass_si = compute_molar_mass_kg_per_mol(formula)
+                    .map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))?;
+                Ok(EvalValue::Scalar(mass_si, [0, 1, 0, 0, 0, -1, 0]))
+            }
+            DslExpr::Solve { expr, var, x0 } => self.eval_solve(expr, var, x0, local_vars),
+            DslExpr::Integrate { expr, var, a, b } => self.eval_integrate(expr, var, a, b, local_vars),
             DslExpr::IndexedVar { base, index } => {
-                let iv = self.eval_dsl(index, false, None, loop_i)?;
-                let EvalValue::Scalar(idx_f) = iv else {
+                let iv = self.eval_dsl(index, false, None, local_vars)?;
+                let EvalValue::Scalar(idx_f, idx_dims) = iv else {
                     return Err(CgrmError::new("ERR_DOMAIN", format!("Index for '{base}[...]' must be an integer."), None));
                 };
-                if !idx_f.is_finite() || idx_f.trunc() != idx_f || idx_f < 0.0 {
-                    return Err(CgrmError::new("ERR_DOMAIN", format!("Index for '{base}[...]' must be >= 0 integer."), None));
+                if idx_dims != ZERO_DIMS || !idx_f.is_finite() || idx_f.trunc() != idx_f || idx_f < 0.0 {
+                    return Err(CgrmError::new("ERR_DOMAIN", format!("Index for '{base}[...]' must be a dimensionless >= 0 integer."), None));
                 }
                 let target = format!("{base}{}", idx_f as usize);
                 self.lookup_var(&target, prefer_vector, None)
             }
             DslExpr::Un { op, a } => {
                 let child_pref = prefer_vector && matches!(op.as_str(), "neg" | "inv" | "rev");
-                let av = self.eval_dsl(a, child_pref, trace_log.as_deref_mut(), loop_i)?;
+                let av = self.eval_dsl(a, child_pref, trace_log.as_deref_mut(), local_vars)?;
                 self.apply_unary(op, av, trace_log)
             }
             DslExpr::Bin { op, a, b } => {
                 if matches!(op.as_str(), "dot" | "wedge" | "geo") {
-                    let av = self.eval_dsl(a, true, trace_log.as_deref_mut(), loop_i)?;
-                    let bv = self.eval_dsl(b, true, trace_log.as_deref_mut(), loop_i)?;
+                    let av = self.eval_dsl(a, true, trace_log.as_deref_mut(), local_vars)?;
+                    let bv = self.eval_dsl(b, true, trace_log.as_deref_mut(), local_vars)?;
                     return self.apply_binary(op, av, bv, trace_log);
                 }
-                let av = self.eval_dsl(a, false, trace_log.as_deref_mut(), loop_i)?;
-                let bv = self.eval_dsl(b, false, trace_log.as_deref_mut(), loop_i)?;
+                let av = self.eval_dsl(a, false, trace_log.as_deref_mut(), local_vars)?;
+                let bv = self.eval_dsl(b, false, trace_log.as_deref_mut(), local_vars)?;
                 self.apply_binary(op, av, bv, trace_log)
             }
         }
     }
 
-    fn lookup_var(&self, name: &str, prefer_vector: bool, loop_i: Option<usize>) -> Result<EvalValue, CgrmError> {
-        if !prefer_vector && name == "i" {
-            if let Some(idx) = loop_i {
-                return Ok(EvalValue::Scalar(idx as f64));
+    fn eval_solve(
+        &self,
+        expr: &DslExpr,
+        var: &str,
+        x0_expr: &DslExpr,
+        local_vars: Option<&HashMap<String, EvalValue>>,
+    ) -> Result<EvalValue, CgrmError> {
+        let mut x = match self.eval_dsl(x0_expr, false, None, local_vars)? {
+            EvalValue::Scalar(v, d) if d == ZERO_DIMS => v,
+            EvalValue::Dual(dn, d) if d == ZERO_DIMS => dn.val,
+            _ => return Err(CgrmError::new("ERR_DOMAIN", "solve() initial guess x0 must be a dimensionless scalar.", None)),
+        };
+        let solve_key = format!("__solve_{var}");
+        for _ in 0..64 {
+            let mut vars = local_vars.cloned().unwrap_or_default();
+            vars.insert(var.to_string(), EvalValue::Dual(DualNumber::variable(&solve_key, x), ZERO_DIMS));
+            let (fx, dfx) = match self.eval_dsl(expr, false, None, Some(&vars))? {
+                EvalValue::Dual(dn, _) => (dn.val, *dn.partials.get(&solve_key).unwrap_or(&0.0)),
+                EvalValue::Scalar(v, _) => (v, 0.0),
+                _ => return Err(CgrmError::new("ERR_DOMAIN", "solve() expression must evaluate to a scalar.", None)),
+            };
+            if fx.abs() < 1e-13 {
+                return Ok(EvalValue::Scalar(x, ZERO_DIMS));
+            }
+            if dfx.abs() < 1e-15 || !dfx.is_finite() {
+                return Err(CgrmError::new("ERR_DOMAIN", format!("solve() zero or non-finite derivative at {var}={x}."), None));
+            }
+            let step = fx / dfx;
+            let x_next = x - step;
+            if !x_next.is_finite() {
+                return Err(CgrmError::new("ERR_DOMAIN", "solve() diverged to a non-finite value.", None));
+            }
+            x = x_next;
+            if step.abs() <= 1e-13 * x.abs().max(1.0) {
+                return Ok(EvalValue::Scalar(x, ZERO_DIMS));
+            }
+        }
+        Err(CgrmError::new("ERR_DOMAIN", format!("solve() did not converge within 64 iterations (last {var}={x})."), None))
+    }
+
+    fn eval_integrate(
+        &self,
+        expr: &DslExpr,
+        var: &str,
+        a_expr: &DslExpr,
+        b_expr: &DslExpr,
+        local_vars: Option<&HashMap<String, EvalValue>>,
+    ) -> Result<EvalValue, CgrmError> {
+        let fa = match self.eval_dsl(a_expr, false, None, local_vars)? {
+            EvalValue::Scalar(v, d) if d == ZERO_DIMS => v,
+            EvalValue::Dual(dn, d) if d == ZERO_DIMS => dn.val,
+            _ => return Err(CgrmError::new("ERR_DOMAIN", "integrate() lower bound must be a dimensionless scalar.", None)),
+        };
+        let fb = match self.eval_dsl(b_expr, false, None, local_vars)? {
+            EvalValue::Scalar(v, d) if d == ZERO_DIMS => v,
+            EvalValue::Dual(dn, d) if d == ZERO_DIMS => dn.val,
+            _ => return Err(CgrmError::new("ERR_DOMAIN", "integrate() upper bound must be a dimensionless scalar.", None)),
+        };
+        if fa == fb {
+            return Ok(EvalValue::Scalar(0.0, ZERO_DIMS));
+        }
+        let panels = 8usize;
+        let h = (fb - fa) / (panels as f64);
+        let mut total = 0.0;
+        let mut vars = local_vars.cloned().unwrap_or_default();
+        for p in 0..panels {
+            let x_lo = fa + (p as f64) * h;
+            let mid = x_lo + 0.5 * h;
+            let half = 0.5 * h;
+            let mut panel_sum = 0.0;
+            for (xi, wi) in GAUSS_LEGENDRE_16 {
+                vars.insert(var.to_string(), EvalValue::Scalar(mid + half * xi, ZERO_DIMS));
+                let yv = match self.eval_dsl(expr, false, None, Some(&vars))? {
+                    EvalValue::Scalar(v, _) => v,
+                    EvalValue::Dual(dn, _) => dn.val,
+                    _ => return Err(CgrmError::new("ERR_DOMAIN", "integrate() integrand must evaluate to a scalar.", None)),
+                };
+                panel_sum += wi * yv;
+            }
+            total += half * panel_sum;
+        }
+        if !total.is_finite() {
+            return Err(CgrmError::new("ERR_DOMAIN", "integrate() produced a non-finite result.", None));
+        }
+        Ok(EvalValue::Scalar(total, ZERO_DIMS))
+    }
+
+    fn lookup_var(
+        &self,
+        name: &str,
+        prefer_vector: bool,
+        local_vars: Option<&HashMap<String, EvalValue>>,
+    ) -> Result<EvalValue, CgrmError> {
+        if !prefer_vector {
+            if let Some(lv) = local_vars.and_then(|m| m.get(name)) {
+                return Ok(lv.clone());
             }
         }
         let canon = self
@@ -581,10 +735,17 @@ impl CgrmEngine {
             ));
         }
         if let Some((_, val)) = self.model.scalar_store.get(&canon) {
+            let dims = self.model.scalar_dims_store.get(&canon).copied().unwrap_or(ZERO_DIMS);
             if self.model.scalar_err_store.contains_key(&canon) {
-                return Ok(EvalValue::Dual(DualNumber::variable(&canon, *val)));
+                return Ok(EvalValue::Dual(DualNumber::variable(&canon, *val), dims));
             }
-            return Ok(EvalValue::Scalar(*val));
+            return Ok(EvalValue::Scalar(*val, dims));
+        }
+        if let Some(c) = lookup_codata(name) {
+            if c.err > 0.0 {
+                return Ok(EvalValue::Dual(DualNumber::variable(name, c.value), c.dims));
+            }
+            return Ok(EvalValue::Scalar(c.value, c.dims));
         }
         if let Some(sl) = self.model.vec_slice(&canon) {
             return Ok(EvalValue::Vector(sl.to_vec()));
@@ -601,37 +762,37 @@ impl CgrmEngine {
         node: &AstExpr,
         prefer_vector: bool,
         mut trace_log: Option<&mut Vec<Value>>,
-        loop_i: Option<usize>,
+        local_vars: Option<&HashMap<String, EvalValue>>,
     ) -> Result<EvalValue, CgrmError> {
         match node {
-            AstExpr::Num { v } => Ok(EvalValue::Scalar(*v)),
-            AstExpr::Var { name } => self.lookup_var(name, prefer_vector, loop_i),
+            AstExpr::Num { v } => Ok(EvalValue::Scalar(*v, ZERO_DIMS)),
+            AstExpr::Var { name } => self.lookup_var(name, prefer_vector, local_vars),
             AstExpr::Un { op, a } => {
                 let child_pref = prefer_vector && matches!(op.as_str(), "neg" | "inv" | "rev");
-                let av = self.eval_node(a, child_pref, trace_log.as_deref_mut(), loop_i)?;
+                let av = self.eval_node(a, child_pref, trace_log.as_deref_mut(), local_vars)?;
                 self.apply_unary(op, av, trace_log)
             }
             AstExpr::Bin { op, a, b } => {
                 if matches!(op.as_str(), "dot" | "wedge" | "geo") {
-                    let av = self.eval_node(a, true, trace_log.as_deref_mut(), loop_i)?;
-                    let bv = self.eval_node(b, true, trace_log.as_deref_mut(), loop_i)?;
+                    let av = self.eval_node(a, true, trace_log.as_deref_mut(), local_vars)?;
+                    let bv = self.eval_node(b, true, trace_log.as_deref_mut(), local_vars)?;
                     return self.apply_binary(op, av, bv, trace_log);
                 }
                 let (av, bv) = if matches!(op.as_str(), "add" | "sub") {
                     (
-                        self.eval_node(a, prefer_vector, trace_log.as_deref_mut(), loop_i)?,
-                        self.eval_node(b, prefer_vector, trace_log.as_deref_mut(), loop_i)?,
+                        self.eval_node(a, prefer_vector, trace_log.as_deref_mut(), local_vars)?,
+                        self.eval_node(b, prefer_vector, trace_log.as_deref_mut(), local_vars)?,
                     )
                 } else if op == "mul" && prefer_vector {
                     let a_pref = matches!(a.as_ref(), AstExpr::Var { name } if self.model.vec_slice(name).is_some())
                         && !matches!(b.as_ref(), AstExpr::Var { .. });
-                    let a_val = self.eval_node(a, a_pref, trace_log.as_deref_mut(), loop_i)?;
-                    let b_val = self.eval_node(b, !matches!(a_val, EvalValue::Vector(_)), trace_log.as_deref_mut(), loop_i)?;
+                    let a_val = self.eval_node(a, a_pref, trace_log.as_deref_mut(), local_vars)?;
+                    let b_val = self.eval_node(b, !matches!(a_val, EvalValue::Vector(_)), trace_log.as_deref_mut(), local_vars)?;
                     (a_val, b_val)
                 } else {
                     (
-                        self.eval_node(a, false, trace_log.as_deref_mut(), loop_i)?,
-                        self.eval_node(b, false, trace_log.as_deref_mut(), loop_i)?,
+                        self.eval_node(a, false, trace_log.as_deref_mut(), local_vars)?,
+                        self.eval_node(b, false, trace_log.as_deref_mut(), local_vars)?,
                     )
                 };
                 self.apply_binary(op, av, bv, trace_log)
@@ -641,37 +802,47 @@ impl CgrmEngine {
 
     fn apply_unary(&self, op: &str, a: EvalValue, trace_log: Option<&mut Vec<Value>>) -> Result<EvalValue, CgrmError> {
         let path = match &a {
-            EvalValue::Dual(_) => "dual_cl001",
+            EvalValue::Dual(_, _) => "dual_cl001",
             EvalValue::Vector(_) | EvalValue::Multivector(_) => "clifford_cl128",
             _ if op == "bit_not" => "bitwise_u32",
             _ => "scalar_f64",
         };
         let res = match op {
             "neg" => match a {
-                EvalValue::Dual(d) => Ok(EvalValue::Dual(d.neg())),
-                EvalValue::Scalar(x) => Ok(EvalValue::Scalar(-x)),
+                EvalValue::Dual(d, da) => Ok(EvalValue::Dual(d.neg(), da)),
+                EvalValue::Scalar(x, da) => Ok(EvalValue::Scalar(-x, da)),
                 EvalValue::Vector(v) => Ok(EvalValue::Vector(v.into_iter().map(|x| -x).collect())),
                 _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'neg' requires scalar or vector.", None)),
             },
             "abs" => match a {
-                EvalValue::Dual(d) => d.abs().map(EvalValue::Dual).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None)),
-                EvalValue::Scalar(x) => Ok(EvalValue::Scalar(x.abs())),
-                EvalValue::Vector(v) => Ok(EvalValue::Scalar(vec_norm(&v))),
+                EvalValue::Dual(d, da) => d.abs().map(|r| EvalValue::Dual(r, da)).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None)),
+                EvalValue::Scalar(x, da) => Ok(EvalValue::Scalar(x.abs(), da)),
+                EvalValue::Vector(v) => Ok(EvalValue::Scalar(vec_norm(&v), ZERO_DIMS)),
                 _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'abs' requires scalar or vector.", None)),
             },
             "not" => match a {
                 EvalValue::Bool(b) => Ok(EvalValue::Bool(!b)),
-                EvalValue::Dual(d) => Ok(EvalValue::Bool(d.val == 0.0)),
-                EvalValue::Scalar(x) if x.is_finite() => Ok(EvalValue::Bool(x == 0.0)),
+                EvalValue::Dual(d, da) => {
+                    if da != ZERO_DIMS {
+                        return Err(CgrmError::new("ERR_DIMENSION_MISMATCH", format!("Logical 'not' requires dimensionless operand, got [{}].", format_dims(da)), None));
+                    }
+                    Ok(EvalValue::Bool(d.val == 0.0))
+                }
+                EvalValue::Scalar(x, da) if x.is_finite() => {
+                    if da != ZERO_DIMS {
+                        return Err(CgrmError::new("ERR_DIMENSION_MISMATCH", format!("Logical 'not' requires dimensionless operand, got [{}].", format_dims(da)), None));
+                    }
+                    Ok(EvalValue::Bool(x == 0.0))
+                }
                 _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'not' requires boolean or finite scalar.", None)),
             },
             "inv" => match a {
-                EvalValue::Dual(d) => d.inv().map(EvalValue::Dual).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None)),
-                EvalValue::Scalar(x) => {
+                EvalValue::Dual(d, da) => d.inv().map(|r| EvalValue::Dual(r, dims_neg(da))).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None)),
+                EvalValue::Scalar(x, da) => {
                     if x == 0.0 {
                         return Err(CgrmError::new("ERR_DOMAIN", "Division by zero in 'inv(0)'.", Some("Operand must be non-zero.".into())));
                     }
-                    Ok(EvalValue::Scalar(1.0 / x))
+                    Ok(EvalValue::Scalar(1.0 / x, dims_neg(da)))
                 }
                 EvalValue::Vector(v) => {
                     let n2 = dot_slice(&v, &v);
@@ -687,22 +858,48 @@ impl CgrmEngine {
                     mv.reversed = !mv.reversed;
                     Ok(EvalValue::Multivector(mv))
                 }
-                EvalValue::Scalar(_) | EvalValue::Dual(_) | EvalValue::Vector(_) => Ok(a),
+                EvalValue::Scalar(_, _) | EvalValue::Dual(_, _) | EvalValue::Vector(_) => Ok(a),
                 _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'rev' requires scalar, vector, or multivector.", None)),
             },
-            "bit_not" => Ok(EvalValue::Scalar((!to_u32(&a, op)?) as f64)),
-            "sqrt" | "sin" | "cos" | "exp" | "log" => match a {
-                EvalValue::Dual(d) => {
+            "bit_not" => Ok(EvalValue::Scalar((!to_u32(&a, op)?) as f64, ZERO_DIMS)),
+            "sqrt" | "sin" | "cos" | "tan" | "exp" | "log" | "log10" => match a {
+                EvalValue::Dual(d, da) => {
+                    let out_d = if op == "sqrt" {
+                        dims_sqrt(da).map_err(|m| CgrmError::new("ERR_DIMENSION_MISMATCH", m, None))?
+                    } else {
+                        if da != ZERO_DIMS {
+                            return Err(CgrmError::new(
+                                "ERR_DIMENSION_MISMATCH",
+                                format!("Transcendental '{op}()' requires a dimensionless operand, got [{}].", format_dims(da)),
+                                None,
+                            ));
+                        }
+                        ZERO_DIMS
+                    };
                     let r = match op {
                         "sqrt" => d.sqrt(),
                         "sin" => d.sin(),
                         "cos" => d.cos(),
+                        "tan" => d.tan(),
                         "exp" => d.exp(),
+                        "log10" => d.log10(),
                         _ => d.log(),
                     };
-                    r.map(EvalValue::Dual).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
+                    r.map(|v| EvalValue::Dual(v, out_d)).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
                 }
-                EvalValue::Scalar(x) => {
+                EvalValue::Scalar(x, da) => {
+                    let out_d = if op == "sqrt" {
+                        dims_sqrt(da).map_err(|m| CgrmError::new("ERR_DIMENSION_MISMATCH", m, None))?
+                    } else {
+                        if da != ZERO_DIMS {
+                            return Err(CgrmError::new(
+                                "ERR_DIMENSION_MISMATCH",
+                                format!("Transcendental '{op}()' requires a dimensionless operand, got [{}].", format_dims(da)),
+                                None,
+                            ));
+                        }
+                        ZERO_DIMS
+                    };
                     let v = match op {
                         "sqrt" => {
                             if x < 0.0 { return Err(CgrmError::new("ERR_DOMAIN", "sqrt() requires a non-negative operand.", None)); }
@@ -710,7 +907,15 @@ impl CgrmEngine {
                         }
                         "sin" => x.sin(),
                         "cos" => x.cos(),
+                        "tan" => {
+                            if x.cos().abs() < 1e-15 { return Err(CgrmError::new("ERR_DOMAIN", "tan() singularity near pi/2 + k*pi.", None)); }
+                            x.tan()
+                        }
                         "exp" => x.exp(),
+                        "log10" => {
+                            if x <= 0.0 { return Err(CgrmError::new("ERR_DOMAIN", "log10() requires a strictly positive operand.", None)); }
+                            x.log10()
+                        }
                         _ => {
                             if x <= 0.0 { return Err(CgrmError::new("ERR_DOMAIN", "log() requires a strictly positive operand.", None)); }
                             x.ln()
@@ -719,7 +924,7 @@ impl CgrmEngine {
                     if !v.is_finite() {
                         return Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' overflowed float64."), None));
                     }
-                    Ok(EvalValue::Scalar(v))
+                    Ok(EvalValue::Scalar(v, out_d))
                 }
                 _ => Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires a scalar operand."), None)),
             },
@@ -745,14 +950,14 @@ impl CgrmEngine {
                 return Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' overflowed float64."), None));
             }
             if op == "dot" {
-                return Ok(EvalValue::Scalar(d));
+                return Ok(EvalValue::Scalar(d, ZERO_DIMS));
             }
             let wn = wedge_norm(&va, &vb);
             if !wn.is_finite() {
                 return Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' bivector norm overflowed."), None));
             }
             if op == "wedge" {
-                return Ok(EvalValue::Scalar(wn));
+                return Ok(EvalValue::Scalar(wn, ZERO_DIMS));
             }
             return Ok(EvalValue::Multivector(Multivector {
                 scalar: d,
@@ -769,10 +974,10 @@ impl CgrmEngine {
             ));
         }
 
-        let lift_dual = |v: &EvalValue| -> Option<DualNumber> {
+        let lift_dual = |v: &EvalValue| -> Option<(DualNumber, Dims)> {
             match v {
-                EvalValue::Dual(d) => Some(d.clone()),
-                EvalValue::Scalar(x) => Some(DualNumber::constant(*x)),
+                EvalValue::Dual(d, dm) => Some((d.clone(), *dm)),
+                EvalValue::Scalar(x, dm) => Some((DualNumber::constant(*x), *dm)),
                 _ => None,
             }
         };
@@ -790,24 +995,38 @@ impl CgrmEngine {
                     "rotr32" => ua.rotate_right(ub & 31),
                     _ => ua.wrapping_add(ub),
                 };
-                Ok(EvalValue::Scalar(out as f64))
+                Ok(EvalValue::Scalar(out as f64, ZERO_DIMS))
             }
             "add" | "sub" => {
-                if matches!(a, EvalValue::Dual(_)) || matches!(b, EvalValue::Dual(_)) {
+                if matches!(a, EvalValue::Dual(_, _)) || matches!(b, EvalValue::Dual(_, _)) {
                     path = "dual_cl001";
-                    let (Some(da), Some(db)) = (lift_dual(&a), lift_dual(&b)) else {
+                    let (Some((da, dma)), Some((db, dmb))) = (lift_dual(&a), lift_dual(&b)) else {
                         return Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires matching operands."), None));
                     };
+                    if dma != dmb {
+                        return Err(CgrmError::new(
+                            "ERR_DIMENSION_MISMATCH",
+                            format!("Cannot {op} incompatible SI dimensions [{}] and [{}].", format_dims(dma), format_dims(dmb)),
+                            None,
+                        ));
+                    }
                     let r = if op == "sub" { da.sub(&db) } else { da.add(&db) };
-                    r.map(EvalValue::Dual).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
+                    r.map(|v| EvalValue::Dual(v, dma)).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
                 } else {
                     match (a, b) {
-                        (EvalValue::Scalar(x), EvalValue::Scalar(y)) => {
+                        (EvalValue::Scalar(x, dma), EvalValue::Scalar(y, dmb)) => {
+                            if dma != dmb {
+                                return Err(CgrmError::new(
+                                    "ERR_DIMENSION_MISMATCH",
+                                    format!("Cannot {op} incompatible SI dimensions [{}] and [{}].", format_dims(dma), format_dims(dmb)),
+                                    None,
+                                ));
+                            }
                             let direct = if op == "sub" { x - y } else { x + y };
                             let max_mag = x.abs().max(y.abs()).max(1.0);
                             path = if max_mag > 1e6 || direct.abs() < 1e-3 * max_mag { "ieee754_f64_fallback" } else { "rotor_cl20" };
                             rotor_add_sub(x, y, op == "sub")
-                                .map(EvalValue::Scalar)
+                                .map(|v| EvalValue::Scalar(v, dma))
                                 .map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
                         }
                         (EvalValue::Vector(va), EvalValue::Vector(vb)) => {
@@ -824,22 +1043,22 @@ impl CgrmEngine {
                 }
             }
             "mul" => {
-                if matches!(a, EvalValue::Dual(_)) || matches!(b, EvalValue::Dual(_)) {
+                if matches!(a, EvalValue::Dual(_, _)) || matches!(b, EvalValue::Dual(_, _)) {
                     path = "dual_cl001";
-                    let (Some(da), Some(db)) = (lift_dual(&a), lift_dual(&b)) else {
+                    let (Some((da, dma)), Some((db, dmb))) = (lift_dual(&a), lift_dual(&b)) else {
                         return Err(CgrmError::new("ERR_DOMAIN", "Operator 'mul' requires scalars or scalar × vector.", None));
                     };
-                    da.mul(&db).map(EvalValue::Dual).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
+                    da.mul(&db).map(|v| EvalValue::Dual(v, dims_add(dma, dmb))).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
                 } else {
                     match (a, b) {
-                        (EvalValue::Scalar(x), EvalValue::Scalar(y)) => {
+                        (EvalValue::Scalar(x, dma), EvalValue::Scalar(y, dmb)) => {
                             let res = x * y;
                             if !res.is_finite() {
                                 return Err(CgrmError::new("ERR_DOMAIN", "Multiplication overflowed float64.", None));
                             }
-                            Ok(EvalValue::Scalar(res))
+                            Ok(EvalValue::Scalar(res, dims_add(dma, dmb)))
                         }
-                        (EvalValue::Scalar(s), EvalValue::Vector(v)) | (EvalValue::Vector(v), EvalValue::Scalar(s)) => {
+                        (EvalValue::Scalar(s, _), EvalValue::Vector(v)) | (EvalValue::Vector(v), EvalValue::Scalar(s, _)) => {
                             path = "clifford_cl128";
                             let out: Vec<f64> = v.into_iter().map(|x| x * s).collect();
                             if !out.iter().all(|x| x.is_finite()) {
@@ -852,15 +1071,15 @@ impl CgrmEngine {
                 }
             }
             "div" => {
-                if matches!(a, EvalValue::Dual(_)) || matches!(b, EvalValue::Dual(_)) {
+                if matches!(a, EvalValue::Dual(_, _)) || matches!(b, EvalValue::Dual(_, _)) {
                     path = "dual_cl001";
-                    let (Some(da), Some(db)) = (lift_dual(&a), lift_dual(&b)) else {
+                    let (Some((da, dma)), Some((db, dmb))) = (lift_dual(&a), lift_dual(&b)) else {
                         return Err(CgrmError::new("ERR_DOMAIN", "Operator 'div' requires two scalars.", None));
                     };
-                    da.div(&db).map(EvalValue::Dual).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
+                    da.div(&db).map(|v| EvalValue::Dual(v, dims_sub(dma, dmb))).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
                 } else {
                     match (a, b) {
-                        (EvalValue::Scalar(x), EvalValue::Scalar(y)) => {
+                        (EvalValue::Scalar(x, dma), EvalValue::Scalar(y, dmb)) => {
                             if y == 0.0 {
                                 return Err(CgrmError::new("ERR_DOMAIN", "Division by zero.", Some("Ensure divisor is non-zero.".into())));
                             }
@@ -868,27 +1087,42 @@ impl CgrmEngine {
                             if !res.is_finite() {
                                 return Err(CgrmError::new("ERR_DOMAIN", "Division overflowed float64.", None));
                             }
-                            Ok(EvalValue::Scalar(res))
+                            Ok(EvalValue::Scalar(res, dims_sub(dma, dmb)))
                         }
                         _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'div' requires two scalars.", None)),
                     }
                 }
             }
             "pow" => {
-                if matches!(a, EvalValue::Dual(_)) || matches!(b, EvalValue::Dual(_)) {
+                if matches!(a, EvalValue::Dual(_, _)) || matches!(b, EvalValue::Dual(_, _)) {
                     path = "dual_cl001";
-                    let (Some(da), Some(db)) = (lift_dual(&a), lift_dual(&b)) else {
+                    let (Some((da, dma)), Some((db, dmb))) = (lift_dual(&a), lift_dual(&b)) else {
                         return Err(CgrmError::new("ERR_DOMAIN", "Operator 'pow' requires two scalars.", None));
                     };
-                    da.pow(&db).map(EvalValue::Dual).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
+                    if dmb != ZERO_DIMS {
+                        return Err(CgrmError::new("ERR_DIMENSION_MISMATCH", format!("Exponent in 'pow' must be dimensionless, got [{}].", format_dims(dmb)), None));
+                    }
+                    let out_d = if dma != ZERO_DIMS {
+                        if !db.partials.is_empty() {
+                            return Err(CgrmError::new("ERR_DIMENSION_MISMATCH", "Uncertain exponent cannot be applied to a dimensional quantity.", None));
+                        }
+                        dims_scale(dma, db.val).map_err(|m| CgrmError::new("ERR_DIMENSION_MISMATCH", m, None))?
+                    } else {
+                        ZERO_DIMS
+                    };
+                    da.pow(&db).map(|v| EvalValue::Dual(v, out_d)).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
                 } else {
                     match (a, b) {
-                        (EvalValue::Scalar(x), EvalValue::Scalar(y)) => {
+                        (EvalValue::Scalar(x, dma), EvalValue::Scalar(y, dmb)) => {
+                            if dmb != ZERO_DIMS {
+                                return Err(CgrmError::new("ERR_DIMENSION_MISMATCH", format!("Exponent in 'pow' must be dimensionless, got [{}].", format_dims(dmb)), None));
+                            }
+                            let out_d = dims_scale(dma, y).map_err(|m| CgrmError::new("ERR_DIMENSION_MISMATCH", m, None))?;
                             let res = x.powf(y);
                             if !res.is_finite() {
                                 return Err(CgrmError::new("ERR_DOMAIN", "Power operation produced complex or non-finite value.", None));
                             }
-                            Ok(EvalValue::Scalar(res))
+                            Ok(EvalValue::Scalar(res, out_d))
                         }
                         _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'pow' requires two scalars.", None)),
                     }
@@ -898,8 +1132,14 @@ impl CgrmEngine {
                 let to_bool = |v: EvalValue| -> Result<bool, CgrmError> {
                     match v {
                         EvalValue::Bool(b) => Ok(b),
-                        EvalValue::Dual(d) => Ok(d.val != 0.0),
-                        EvalValue::Scalar(x) if x.is_finite() => Ok(x != 0.0),
+                        EvalValue::Dual(d, dm) => {
+                            if dm != ZERO_DIMS { return Err(CgrmError::new("ERR_DIMENSION_MISMATCH", format!("Logical '{op}' requires dimensionless operands."), None)); }
+                            Ok(d.val != 0.0)
+                        }
+                        EvalValue::Scalar(x, dm) if x.is_finite() => {
+                            if dm != ZERO_DIMS { return Err(CgrmError::new("ERR_DIMENSION_MISMATCH", format!("Logical '{op}' requires dimensionless operands."), None)); }
+                            Ok(x != 0.0)
+                        }
                         _ => Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires boolean or finite scalar."), None)),
                     }
                 };
@@ -908,16 +1148,23 @@ impl CgrmEngine {
                 Ok(EvalValue::Bool(if op == "and" { ba && bb } else { ba || bb }))
             }
             "eq" | "lt" | "gt" => {
-                let to_f = |v: &EvalValue| -> Option<f64> {
+                let to_f = |v: &EvalValue| -> Option<(f64, Dims)> {
                     match v {
-                        EvalValue::Scalar(x) if x.is_finite() => Some(*x),
-                        EvalValue::Dual(d) if d.val.is_finite() => Some(d.val),
+                        EvalValue::Scalar(x, dm) if x.is_finite() => Some((*x, *dm)),
+                        EvalValue::Dual(d, dm) if d.val.is_finite() => Some((d.val, *dm)),
                         _ => None,
                     }
                 };
-                let (Some(x), Some(y)) = (to_f(&a), to_f(&b)) else {
+                let (Some((x, dma)), Some((y, dmb))) = (to_f(&a), to_f(&b)) else {
                     return Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires two finite scalars."), None));
                 };
+                if dma != dmb {
+                    return Err(CgrmError::new(
+                        "ERR_DIMENSION_MISMATCH",
+                        format!("Cannot compare incompatible SI dimensions [{}] and [{}].", format_dims(dma), format_dims(dmb)),
+                        None,
+                    ));
+                }
                 let res = match op {
                     "eq" => (x - y).abs() <= (1e-9 * x.abs().max(y.abs())).max(1e-12),
                     "lt" => x < y,

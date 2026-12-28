@@ -112,6 +112,25 @@ class DualNumber:
         _check_finite(val, partials, "log")
         return DualNumber(val, partials)
 
+    def tan(self) -> DualNumber:
+        c = math.cos(self.val)
+        if abs(c) < 1e-15:
+            raise ValueError("tan() singularity near pi/2 + k*pi.")
+        val = math.tan(self.val)
+        sec2 = 1.0 / (c * c)
+        partials = _clean_partials({k: sec2 * g for k, g in self.partials.items()})
+        _check_finite(val, partials, "tan")
+        return DualNumber(val, partials)
+
+    def log10(self) -> DualNumber:
+        if self.val <= 0.0:
+            raise ValueError("log10() requires a strictly positive operand.")
+        val = math.log10(self.val)
+        scale = 1.0 / (self.val * math.log(10.0))
+        partials = _clean_partials({k: scale * g for k, g in self.partials.items()})
+        _check_finite(val, partials, "log10")
+        return DualNumber(val, partials)
+
     # --- Binary operations ---
 
     def add(self, other: float | DualNumber) -> DualNumber:
