@@ -1,161 +1,129 @@
-# CGRM — Clifford Geometric Relational Model (Stateful Verifier Coprocessor)
+# CGRM — Deterministic Scientific Verifier for LLMs
 
 [![Live Arena](https://img.shields.io/badge/Live%20Arena-cgrm.xuestudios.com-0F5C5C?style=flat-square)](https://cgrm.xuestudios.com/#arena)
-[![HF Weights](https://img.shields.io/badge/Hugging%20Face-XueStudios%2FCGRM--Cl128--ES-0F5C5C?style=flat-square)](https://huggingface.co/XueStudios/CGRM-Cl128-ES)
-[![HF Space](https://img.shields.io/badge/HF%20Space-XueStudios%2FCGRM--Verifier-0F5C5C?style=flat-square)](https://huggingface.co/spaces/XueStudios/CGRM-Verifier)
+[![Release v1.2.0](https://img.shields.io/badge/Release-v1.2.0-0F5C5C?style=flat-square)](https://github.com/JXUE0/CGRM/releases/tag/v1.2.0)
+[![Rust cgrm-rs](https://img.shields.io/badge/Rust-cgrm.exe%203.3%20MB-B43E2F?style=flat-square)](cgrm-rs/Cargo.toml)
+[![HF Space](https://img.shields.io/badge/HF%20Space-CGRM--Verifier-0F5C5C?style=flat-square)](https://huggingface.co/spaces/XueStudios/CGRM-Verifier)
 [![License: MIT](https://img.shields.io/badge/License-MIT-12151C?style=flat-square)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square)](pyproject.toml)
-[![Rust cgrm-rs](https://img.shields.io/badge/Rust-cgrm--rs%201.1.0-B43E2F?style=flat-square)](cgrm-rs/Cargo.toml)
-[![Release v1.1.0](https://img.shields.io/badge/Release-v1.1.0-0F5C5C?style=flat-square)](https://github.com/JXUE0/CGRM/releases/tag/v1.1.0)
 
-> **Web & Live Arena:** [https://cgrm.xuestudios.com/](https://cgrm.xuestudios.com/) · [Live Arena](https://cgrm.xuestudios.com/#arena) · [HF Weights (`43,954` nodes)](https://huggingface.co/XueStudios/CGRM-Cl128-ES) · [HF Space](https://huggingface.co/spaces/XueStudios/CGRM-Verifier) · [Xue Studios](https://xuestudios.com/)
+> **Try online:** [cgrm.xuestudios.com](https://cgrm.xuestudios.com/) · [Live Cloud Arena](https://cgrm.xuestudios.com/#arena) · [GitHub Releases (`cgrm.exe`)](https://github.com/JXUE0/CGRM/releases/tag/v1.2.0) · [HF Weights](https://huggingface.co/XueStudios/CGRM-Cl128-ES)
 
-**CGRM** is a deterministic, stateful `float64` algebraic and relational coprocessor built on Clifford Algebra (`Cl(128,0)` + `Cl(2,0)` rotors) and **Sherman-Morrison Recursive Least Squares** associative memory.
+**LLMs are great at intuition and language, but terrible at exact math and physics.** They mix up units, hallucinate uncertainty propagation, and burn thousands of tokens guessing arithmetic.
 
-Instead of forcing an LLM to burn hundreds of Chain-of-Thought tokens on exact math, state tracking, or contradiction detection, CGRM splits the work:
-- **LLM (semantic compiler):** Translates natural language into a compact 4-primitive JSON contract (`assert`, `query`, `eval`, `state`).
-- **CGRM (deterministic verifier):** Executes exact `float64` arithmetic/Clifford ASTs, updates episodic memory in `<1 ms`, blocks contradictions against both session state and the crystallized ConceptNet ontology, and supports **byte-exact replay verification** (`state(verify)`).
+**CGRM** fixes this by splitting the work:
+- **The LLM** translates a user's question into compact JSON commands (`assert` + `eval`).
+- **CGRM** executes the calculation deterministically in IEEE-754 `float64` in **< 1 ms**, checks SI units and physical bounds, and returns the exact verified result (or a self-correcting error).
+
+No Python or PyTorch required at runtime — the entire verifier, scientific constants, periodic table, and local web UI ship inside a single standalone Rust binary (**`cgrm.exe`**, ~3.3 MB).
 
 ---
 
-## Architecture & Repository Layout
+## Quickstart (Pick 1 of 3 Ways)
 
-| Path | Responsibility |
-| :--- | :--- |
-| `src/cgrm/schema.py` | Canonical Pydantic v2 contract (`assert`, `query`, `eval`, `state`) + self-correcting `CGRMError` hints (`difflib` & AST op hints). |
-| `src/cgrm/cgrm.gbnf` | 1:1 GBNF grammar mirror for zero-syntax-error constrained decoding in `llama.cpp` (bundled in the Python wheel). |
-| `src/cgrm/model.py` | `Cl(128,0)` crystallized vault, `SO(128)` rotors, `float64` Sherman-Morrison RLS (`W_fast_64`, `P_inv_64`), crystallized antonym guardrails, and byte-exact `verify_replay()`. |
-| `src/cgrm/engine.py` | Transport-agnostic command dispatcher (`execute_json` / `execute`) with exact `float64` AST evaluator (`add`/`sub`/`mul`/`div`/`pow`, logic, `dot`/`wedge`/`geo`/`rev`/`inv`). |
-| `src/cgrm/mcp_server.py` | Official MCP `stdio` server exposing `cgrm_assert`, `cgrm_query`, `cgrm_eval`, and `cgrm_state`. |
-| `src/cgrm/hybrid.py` | Local LLM + CGRM interactive CLI (OpenAI-compatible endpoint, self-correction loop, arithmetic identity verifier). |
-| `cgrm-rs/` | Native Rust (`f64`) standalone binary (`cgrm.exe`, ~1.0 MB, zero Python/PyTorch runtime) with full MCP `stdio` server and Boros-style replay verification. |
-| `scripts/` | ConceptNet 5.7 crystallization (`run_crystallization.py`) and pickle-free Rust checkpoint exporter (`export_to_rust.py`). |
-| `benchmarks/` | Multi-model, local GPU, stress, and Sherman-Morrison memory benchmark suites. |
-| `docs/` | Public portfolio landing, interactive in-browser `Float64Array` Verifier Lab, and high-DPI benchmark assets. |
-| `tests/` | 54 deterministic unit, guardrail, replay, and MCP integration tests. |
-
-### Native Rust Core (`cgrm-rs/`) vs. Python + PyTorch (43,954-node vault)
-
-| Metric | Python + PyTorch | Native Rust (`cgrm.exe`) | Speedup / Reduction |
-| :--- | :---: | :---: | :---: |
-| **Runtime footprint** | ~2.5 GB (Python + PyTorch) | **1.01 MB** standalone binary | **~2,400× smaller** |
-| **Checkpoint load (43,954 nodes)** | 3,074.5 ms | **82.8 ms** | **37.1× faster** |
-| **Clifford `dot(agua, fuego)`** | 0.274 ms | **0.0043 ms** (4.3 µs) | **63.7× faster** |
-| **AST `10¹²` cancellation (`err=4.4e-16`)** | 0.061 ms | **0.0033 ms** (3.3 µs) | **18.5× faster** |
-| **Session `state(clear)`** | 73.1 ms | **0.0327 ms** (32.7 µs) | **2,235× faster** |
-| **Sherman-Morrison 20-fact recall** | 20 / 20 (`cos=1.0000`) | **20 / 20 (`cos=1.0000`)** | Identical IEEE-754 `f64` |
+### 1. Double-Click Desktop Workbench (Zero Setup)
+Download [`cgrm-v1.2.0-windows-x86_64.zip`](https://github.com/JXUE0/CGRM/releases/tag/v1.2.0) and **double-click `cgrm.exe`**.
+It automatically opens the local **CGRM Scientific Workbench** at `http://127.0.0.1:8765/` and connects to your local LLM (Foundry Local on `:1337` or Ollama on `:11434`):
 
 ```bash
-# Export once from PyTorch checkpoint, then build & run native Rust binary
-python scripts/export_to_rust.py
-cd cgrm-rs && cargo test && cargo build --release
-./target/release/cgrm bench   # benchmark on 43,954 nodes
-./target/release/cgrm mcp     # native MCP stdio server (zero Python)
+# Optional: point to Ollama or any OpenAI-compatible endpoint
+cgrm ui --upstream http://127.0.0.1:11434/v1
 ```
+
+### 2. Agent Skill / One-Shot CLI (Zero Servers, Zero MCP)
+Install the bundled Agent Skill ([`skills/cgrm-verifier/SKILL.md`](skills/cgrm-verifier/SKILL.md)) so any coding/chat agent can verify calculations in a single CLI call:
+
+```bash
+cgrm exec '[{"op":"assert","s":"L","r":"len","o":145,"err":0.4,"unit":"cm"},{"op":"eval","code":"2*pi*sqrt(L/g_0)"}]'
+# -> value: 2.416036726 s, err_rss: ±0.003332 s, unit: "s" (in 0.09 ms)
+```
+
+### 3. Try in Your Browser
+Test side-by-side (**Unassisted LLM vs. Same LLM + CGRM**) on Cloudflare Workers AI at **[cgrm.xuestudios.com/#arena](https://cgrm.xuestudios.com/#arena)**.
 
 ---
 
-## Benchmark Highlights (Multi-Model: Local + Cloud via OpenCode)
+## What CGRM Verifies
 
-Tested on the 43,954-node Spanish ConceptNet checkpoint (`dim=128`, 10 rotors). Full interactive dashboard in [`docs/index.html`](docs/index.html).
+| Capability | Example | What CGRM Guarantees |
+| :--- | :--- | :--- |
+| **SI Dimensional Analysis** | `L = 145 cm`, `2*pi*sqrt(L/g_0)` → **`s`** | Converts prefixes/units (`cm`, `nm`, `degC → K`, `eV → J`) and blocks `m + s` or `exp(m)` with `ERR_DIMENSION_MISMATCH`. |
+| **Exact Error Propagation** | `L = 145 ± 0.4 cm` | Single-pass `Cl(0,0,1)` dual automatic differentiation returns exact `partials`, `err_rss`, `err_max`, and `error_budget`. |
+| **CODATA 2022 Constants** | `h_planck * c_0 / lam` | 17 built-in SI constants (`c_0`, `h_planck`, `R_gas`, `k_B`, `G_grav`, `g_0`, `N_A`, `e_charge`, ...) with official uncertainties. |
+| **IUPAC Periodic Table** | `sqrt(3 * R_gas * T / molar_mass(N2))` | All 118 elements built-in; parses nested formulas like `molar_mass("Ca(OH)2")` into SI `kg/mol`. |
+| **Physical Guardrails** | `T = -300 degC` | Rejects impossible states (`T < 0 K`) with `ERR_PHYSICAL_BOUND` before computation. |
+| **Dual Solvers & Calculus** | `solve(x - 0.2*sin(x) - 1, x, 1)` | Exact-derivative Newton-Raphson `solve()` and 16-point composite Gauss-Legendre `integrate()` (`< 1e-13` error). |
+| **32-Bit Bitwise & Loops** | `rotr32`, `add_mod32`, `repeat: 64` | Executes full 64-round FIPS 180-4 `SHA-256("abc")` bit-for-bit in `11.1 ms` with $O(1)$ LLM tokens. |
+
+---
+
+## Benchmark Summary
 
 ![CGRM Multi-Model Benchmark Overview](docs/assets/benchmarks-overview.png)
 
-| Model | Mode | Accuracy | Tokens (`out+think`) | Total Time | CGRM Time | Token Savings / Speedup |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`deepseek-v4.1-flash`** (OpenCode) | Without harness | 3 / 6 (50%) | 4,943 | 30.60 s | — | — |
-| **`deepseek-v4.1-flash`** (OpenCode) | **With CGRM** | **6 / 6 (100%)** | **1,216** | **12.74 s** | **243.9 ms** | **-75.4% tokens · 2.40×** |
-| **`mimo-v2.6-flash`** (OpenCode) | Without harness | 4 / 6 (67%) | 6,084 | 121.65 s | — | — |
-| **`mimo-v2.6-flash`** (OpenCode) | **With CGRM** | **6 / 6 (100%)** | **2,837** | **77.98 s** | **292.7 ms** | **-53.4% tokens · 1.56×** |
-| **`qwen3.5-9b-generic-gpu`** (Local) | Without harness | 1 / 8 (12.5%) | 3,180 | 137.89 s | — | — |
-| **`qwen3.5-9b-generic-gpu`** (Local) | **With CGRM** | **7 / 8 (87.5%)** | **1,967** | **134.84 s** | **326.2 ms** | **-38.1% tokens · 1.02×** |
+| Model | Unassisted Accuracy | **With CGRM** | Token Savings | CGRM Kernel Time |
+| :--- | :---: | :---: | :---: | :---: |
+| **`deepseek-v4.1-flash`** | 50% (3/6) | **100% (6/6)** | **-75.4% tokens** | `243.9 ms` total |
+| **`mimo-v2.6-flash`** | 67% (4/6) | **100% (6/6)** | **-53.4% tokens** | `292.7 ms` total |
+| **`qwen3.5-9b` (Local)** | 12.5% (1/8) | **87.5% (7/8)** | **-38.1% tokens** | `326.2 ms` total |
 
-- **Associative memory (20 dynamic Spanish facts):** Sherman-Morrison `float64`: **20/20 (100%)** exact recall (`avg_cos = 1.0000`, `1.84 ms` warm query) vs. Legacy `W_fast` `float32`: `6/20 (30%)`.
-- **Precision & Integrity:** `err = 4.44e-16` on `10¹²` cancellation (`(999983*999979 - 999981²) + 1/7`), `0` LLM tokens to reject off-by-1 arithmetic tricks, and Boros-style `state(verify)` catches a 1-bit flip in `W_fast_64`.
+- **64-Round `SHA-256("abc")`:** Unassisted LLMs time out at `90 s`; with CGRM's compact DSL + `repeat: 64`, both DeepSeek (`3,874` tok) and MiMo (`1,151` tok) produce the exact hash `ba7816bf...f20015ad` in **`11.1 ms`**.
 
-### Extended Benchmarks: Cl(0,0,1) Error Theory & 64-Round SHA-256 in O(1) Tokens
+---
 
-- **Multi-Variable Error Theory (`Cl(0,0,1)` Dual Numbers + `sqrt`/`sin`/`cos`/`exp`/`log`):**
-  - `deepseek-v4.1-flash`: Solo `4/4` (rounded, `11,450` tok, `65.23 s`) → **With CGRM:** **`4/4` (16-digit `f64`, `0` retries, `3,479` tok, `-69.6%` tokens, CGRM `1.45 ms`)**.
-  - `mimo-v2.6-flash`: Solo `4/4` (rounded, `7,894` tok, `147.21 s`) → **With CGRM:** **`4/4` (16-digit `f64`, `4,605` tok, `-41.7%` tokens, CGRM `1.68 ms`)**.
-- **Protocol Optimization Progression — Real FIPS 180-4 `SHA-256("abc")` (`ba7816bf...f20015ad`):**
+## Deep Dive & Advanced Usage
 
-| Protocol Stage | `deepseek-v4.1-flash` | `mimo-v2.6-flash` | CGRM Kernel |
-| :--- | :--- | :--- | :---: |
-| **1. Unassisted LLM** | Round 1 & 2: **FAIL** (Timeout `90 s`) | Round 1 & 2: **FAIL** (Timeout `90 s`) | — |
-| **2. Nested JSON AST** | Round 1: OK (`24,326` tok, `113.7 s`, 2 retries) | Round 1: **FAIL** (unbalanced JSON) | `2.28 ms` (1 rd) |
-| **3. Flat JSON + `eval(bind)`** | R1: OK (`2,081` tok, `-91.4%`) · R2: OK (`2,976` tok) | R1: OK (`1,313` tok, 0 retries) · R2: FAIL (reg shift) | `0.86 ms` (1 rd) |
-| **4. Compact DSL + `repeat: 64`** | **2 rds:** OK (`1,547` tok, `10.7 s`) · **64 rds:** **EXACT** (`3,874` tok, 0 retries) | **2 rds:** OK (`1,161` tok, 0 retries) · **64 rds:** **EXACT** (`1,151` tok, O(1)!) | **`11.05–11.23 ms`** *(all 64 rounds)* |
+<details>
+<summary><strong>1. Transparent Backpack Proxy (<code>cgrm proxy</code>) & MCP Server (<code>cgrm mcp</code>)</strong></summary>
 
-### Epistemic Guardrails & Byte-Exact Replay Verification
+- **Backpack Proxy (OpenAI-compatible):** sits on `127.0.0.1:8765/v1` in front of Ollama/Foundry Local. Normal chat passes straight through with **0 extra tokens**; scientific/math prompts automatically activate `<cgrm>...</cgrm>` in-memory verification.
+  ```bash
+  cgrm proxy --upstream http://127.0.0.1:1337/v1 --port 8765
+  ```
+- **MCP `stdio` Server (for Claude Desktop / Cursor):**
+  ```bash
+  cgrm init claude   # prints ready-to-paste mcpServers JSON
+  ```
+
+</details>
+
+<details>
+<summary><strong>2. Python Package & Tests (77 Python + 9 Rust tests)</strong></summary>
+
+```bash
+# Python package
+pip install .
+pytest tests/ -q
+
+# Native Rust binary
+cd cgrm-rs && cargo test && cargo build --release
+```
+
+</details>
+
+<details>
+<summary><strong>3. Associative Memory, Epistemic Guardrails & Replay Integrity</strong></summary>
+
+CGRM also includes a `float64` **Sherman-Morrison RLS** associative memory (`20/20` exact recall, `cos = 1.0000`), Clifford `Cl(128,0)` relational rotors, crystallized antonym blocking, and Boros-style byte-exact `SHA-256` replay verification (`state(verify)`).
 
 ![CGRM Epistemic Guardrails and Boros-Style Replay](docs/assets/guardrails-replay.png)
 
-<details>
-<summary><strong>Per-Case Audit Table (20 Executions across 3 Models)</strong></summary>
+</details>
 
-![CGRM Per-Case Benchmark Breakdown](docs/assets/benchmarks-cases.png)
+<details>
+<summary><strong>4. Repository Layout</strong></summary>
+
+| Path | Description |
+| :--- | :--- |
+| `cgrm-rs/` | Native Rust standalone binary (`ui`, `proxy`, `exec`, `mcp`, `init`, `bench`). |
+| `src/cgrm/` | Python reference implementation (`science.py`, `dual.py`, `dsl.py`, `engine.py`, `schema.py`, `model.py`, `mcp_server.py`). |
+| `skills/cgrm-verifier/` | Ready-to-install Agent Skill (`SKILL.md`). |
+| `docs/` & `worker/` | Public landing page, in-browser verifier, and Cloudflare Workers AI Live Arena. |
+| `benchmarks/` & `tests/` | Reproducible benchmark suites and 86 automated tests (`77` Python + `9` Rust). |
 
 </details>
 
 ---
 
-## Installation & Distribution
+## License & Governance
 
-### Option A — Python Package (`pip` / Wheel)
-```bash
-# Install from source (editable) or from a release wheel
-pip install .
-# Or install directly from a downloaded release wheel:
-# pip install cgrm-1.0.0-py3-none-any.whl
-```
-Installed CLI entrypoints:
-- `cgrm-mcp` — Official MCP `stdio` server
-- `cgrm-hybrid` — Local LLM + CGRM interactive CLI
-
-### Option B — Native Rust Binary (Zero Python / ~1.0 MB)
-Download the prebuilt release archive from [GitHub Releases](https://github.com/JXUE0/CGRM/releases) or install via Cargo:
-```bash
-cargo install --path cgrm-rs
-cgrm mcp     # Native MCP stdio server
-cgrm bench   # Run float64 microbenchmarks
-```
-
-### Run the Test Suites
-```bash
-pytest tests/ -v
-cargo test --manifest-path cgrm-rs/Cargo.toml
-```
-
-### Connect as an MCP Server (`stdio`)
-Add to your MCP client configuration (Claude Desktop, Cursor, Atomic Chat, etc.):
-```json
-{
-  "mcpServers": {
-    "cgrm": {
-      "command": "cgrm-mcp",
-      "env": {
-        "CGRM_WEIGHTS_PATH": ""
-      }
-    }
-  }
-}
-```
-Or point `"command"` directly to the native Rust binary (`cgrm` / `cgrm.exe`) with `"args": ["mcp"]`. Set `CGRM_WEIGHTS_PATH` to your `cgrm_brain_weights.pt` (or leave `""` for an empty vault).
-
-### Reproduce Benchmarks
-```bash
-python benchmarks/benchmark_cgrm.py
-python benchmarks/benchmark_qwen_vs_cgrm.py
-python benchmarks/benchmark_stress.py
-```
-
----
-
-## Security, Governance & License
-
-- **License:** [MIT License](LICENSE)
-- **Security Policy:** [SECURITY.md](SECURITY.md)
-- **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md)
-- **Code of Conduct:** [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
-- **Changelog:** [CHANGELOG.md](CHANGELOG.md)
+[MIT License](LICENSE) · [Security Policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md)
