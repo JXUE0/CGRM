@@ -61,6 +61,8 @@ class CGRMError(BaseModel):
         "ERR_INVALID_OP",
         "ERR_DOMAIN",
         "ERR_CONTRADICTION",
+        "ERR_DIMENSION_MISMATCH",
+        "ERR_PHYSICAL_BOUND",
     ]
     message: str
     hint: str | None = None
@@ -99,7 +101,7 @@ class VarNode(BaseModel):
 class UnaryNode(BaseModel):
     model_config = ConfigDict(extra="forbid")
     t: Literal["un"] = "un"
-    op: Literal["neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "exp", "log", "bit_not"]
+    op: Literal["neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "tan", "exp", "log", "log10", "bit_not"]
     a: ASTExpr
 
 
@@ -145,7 +147,7 @@ BinaryNode.model_rebuild()
 
 
 class AssertCmd(BaseModel):
-    """Stores a relational triple (Sherman-Morrison) or a float64 scalar binding (with optional uncertainty err)."""
+    """Stores a relational triple (Sherman-Morrison) or a float64 scalar binding (with optional err & SI unit)."""
 
     model_config = ConfigDict(extra="forbid")
     op: Literal["assert"] = "assert"
@@ -154,6 +156,7 @@ class AssertCmd(BaseModel):
     o: Union[Annotated[StrictFloat, Field(allow_inf_nan=False)], Identifier]
     w: float = Field(default=1.0, ge=0.0, le=1.0, allow_inf_nan=False)
     err: Optional[Annotated[StrictFloat, Field(ge=0.0, allow_inf_nan=False)]] = None
+    unit: Optional[str] = Field(default=None, max_length=64)
 
     @field_validator("o", mode="before")
     @classmethod
@@ -256,8 +259,10 @@ def _entity_exists(
     scalar_vars: set[str],
     resolver: Callable[[str], str | None] | None,
 ) -> bool:
+    from cgrm.science import CODATA_CONSTANTS
+
     low = token.lower()
-    if token in known_entities or low in known_entities:
+    if token in CODATA_CONSTANTS or token in known_entities or low in known_entities:
         return True
     if token in scalar_vars or low in scalar_vars:
         return True
@@ -266,7 +271,7 @@ def _entity_exists(
     return False
 
 
-_UNARY_OPS = {"neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "exp", "log", "bit_not"}
+_UNARY_OPS = {"neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "tan", "exp", "log", "log10", "bit_not"}
 _BINARY_OPS = {
     "add", "sub", "mul", "div", "pow",
     "geo", "wedge", "dot",

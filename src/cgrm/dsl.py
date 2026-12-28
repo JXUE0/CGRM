@@ -16,7 +16,7 @@ from typing import Any
 
 from cgrm.schema import ASTExpr, BinaryNode, ConstNode, UnaryNode, VarNode
 
-_UNARY_FUNCS = frozenset({"neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "exp", "log", "bit_not"})
+_UNARY_FUNCS = frozenset({"neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "tan", "exp", "log", "log10", "bit_not"})
 _BINARY_FUNCS = frozenset({"pow", "rotr32", "dot", "wedge", "geo"})
 _VARIADIC_FUNCS = frozenset({"add_mod32", "bit_xor", "bit_and", "bit_or"})
 
@@ -24,6 +24,7 @@ _TOKEN_RX = re.compile(
     r"""
     (?P<WS>[ \t\r]+)
     | (?P<SEP>[;\n]+)
+    | (?P<STR>"[^"\n]{1,64}")
     | (?P<HEX>0[xX][0-9a-fA-F]+)
     | (?P<NUM>(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)
     | (?P<OP>\*\*|==|<=|>=|[+\-*/^&|~<>()\[\],=])
@@ -43,6 +44,32 @@ class IndexedVarNode:
 
     base: str
     index: Any  # ASTExpr | IndexedVarNode
+
+
+@dataclass(frozen=True)
+class MolarMassNode:
+    """Scientific DSL node: molar_mass("H2O") or molar_mass(H2O) -> SI kg/mol."""
+
+    formula: str
+
+
+@dataclass(frozen=True)
+class SolveNode:
+    """Scientific DSL node: solve(expr, var, x0) -> Newton-Raphson root via Cl(0,0,1) dual derivatives."""
+
+    expr: Any
+    var: str
+    x0: Any
+
+
+@dataclass(frozen=True)
+class IntegrateNode:
+    """Scientific DSL node: integrate(expr, var, a, b) -> composite 16-point Gauss-Legendre quadrature."""
+
+    expr: Any
+    var: str
+    a: Any
+    b: Any
 
 
 @dataclass(frozen=True)
@@ -222,6 +249,17 @@ class _Parser:
 
     def _parse_call(self, name: str) -> Any:
         self._eat("OP", "(")
+        if name == "molar_mass":
+            tok = self._peek()
+            if tok[0] == "STR":
+                formula = self._eat("STR")[1][1:-1]
+            elif tok[0] == "IDENT":
+                formula = self._eat("IDENT")[1]
+            else:
+                raise DSLSyntaxError("molar_mass() expects a chemical formula like molar_mass(H2O) or molar_mass(\"Ca(OH)2\").")
+            self._eat("OP", ")")
+            return MolarMassNode(formula=formula)
+
         args: list[Any] = []
         if self._peek() != ("OP", ")"):
             args.append(self._parse_or())
@@ -229,6 +267,15 @@ class _Parser:
                 self._eat("OP", ",")
                 args.append(self._parse_or())
         self._eat("OP", ")")
+
+        if name == "solve":
+            if len(args) != 3 or not isinstance(args[1], VarNode):
+                raise DSLSyntaxError("solve(expr, var, x0) expects 3 arguments with a variable name as 2nd argument.")
+            return SolveNode(expr=args[0], var=args[1].name, x0=args[2])
+        if name == "integrate":
+            if len(args) != 4 or not isinstance(args[1], VarNode):
+                raise DSLSyntaxError("integrate(expr, var, a, b) expects 4 arguments with a variable name as 2nd argument.")
+            return IntegrateNode(expr=args[0], var=args[1].name, a=args[2], b=args[3])
 
         if name in _UNARY_FUNCS:
             if len(args) != 1:
@@ -246,7 +293,7 @@ class _Parser:
                 acc = BinaryNode.model_construct(t="bin", op=name, a=acc, b=nxt)
             return acc
         raise DSLSyntaxError(
-            f"Unknown DSL function '{name}'. Supported: {sorted(_UNARY_FUNCS | _BINARY_FUNCS | _VARIADIC_FUNCS)}"
+            f"Unknown DSL function '{name}'. Supported: {sorted(_UNARY_FUNCS | _BINARY_FUNCS | _VARIADIC_FUNCS | {'molar_mass', 'solve', 'integrate'})}"
         )
 
 

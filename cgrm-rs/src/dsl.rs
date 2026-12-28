@@ -3,7 +3,7 @@
 use crate::schema::AstExpr;
 
 const UNARY_FUNCS: &[&str] = &[
-    "neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "exp", "log", "bit_not",
+    "neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "tan", "exp", "log", "log10", "bit_not",
 ];
 const BINARY_FUNCS: &[&str] = &["pow", "rotr32", "dot", "wedge", "geo"];
 const VARIADIC_FUNCS: &[&str] = &["add_mod32", "bit_xor", "bit_and", "bit_or"];
@@ -12,6 +12,9 @@ const VARIADIC_FUNCS: &[&str] = &["add_mod32", "bit_xor", "bit_and", "bit_or"];
 pub enum DslExpr {
     Ast(AstExpr),
     IndexedVar { base: String, index: Box<DslExpr> },
+    MolarMass { formula: String },
+    Solve { expr: Box<DslExpr>, var: String, x0: Box<DslExpr> },
+    Integrate { expr: Box<DslExpr>, var: String, a: Box<DslExpr>, b: Box<DslExpr> },
     Un { op: String, a: Box<DslExpr> },
     Bin { op: String, a: Box<DslExpr>, b: Box<DslExpr> },
 }
@@ -26,6 +29,7 @@ pub struct DslStatement {
 enum Tok {
     Hex(u64),
     Num(f64),
+    Str(String),
     Ident(String),
     Kw(String),
     Op(String),
@@ -48,6 +52,23 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
         if c == ';' || c == '\n' {
             out.push(Tok::Sep);
             i += 1;
+            continue;
+        }
+        if c == '"' {
+            i += 1;
+            let start = i;
+            while i < n && chars[i] != '"' && chars[i] != '\n' {
+                i += 1;
+            }
+            if i >= n || chars[i] != '"' {
+                return Err("Unclosed string literal in DSL.".into());
+            }
+            let s: String = chars[start..i].iter().collect();
+            i += 1;
+            if s.is_empty() || s.len() > 64 {
+                return Err("String literal in DSL must be 1..64 characters.".into());
+            }
+            out.push(Tok::Str(s));
             continue;
         }
         if c == '0' && i + 1 < n && (chars[i + 1] == 'x' || chars[i + 1] == 'X') {
@@ -375,6 +396,20 @@ impl Parser {
 
     fn parse_call(&mut self, name: &str) -> Result<DslExpr, String> {
         self.expect_op("(")?;
+        if name == "molar_mass" {
+            let formula = match self.eat() {
+                Tok::Str(s) => s,
+                Tok::Ident(s) => s,
+                other => {
+                    return Err(format!(
+                        "molar_mass() expects a chemical formula like molar_mass(H2O) or molar_mass(\"Ca(OH)2\"), got {other:?}."
+                    ))
+                }
+            };
+            self.expect_op(")")?;
+            return Ok(DslExpr::MolarMass { formula });
+        }
+
         let mut args = Vec::new();
         if !matches!(self.peek(0), Tok::Op(s) if s == ")") {
             args.push(self.parse_or()?);
@@ -384,6 +419,44 @@ impl Parser {
             }
         }
         self.expect_op(")")?;
+
+        if name == "solve" {
+            if args.len() != 3 {
+                return Err(format!("solve(expr, var, x0) expects 3 arguments, got {}.", args.len()));
+            }
+            let x0 = args.pop().unwrap();
+            let var_expr = args.pop().unwrap();
+            let expr = args.pop().unwrap();
+            let DslExpr::Ast(AstExpr::Var { name: var }) = var_expr else {
+                return Err("solve(expr, var, x0) requires a variable name as 2nd argument.".into());
+            };
+            return Ok(DslExpr::Solve {
+                expr: Box::new(expr),
+                var,
+                x0: Box::new(x0),
+            });
+        }
+        if name == "integrate" {
+            if args.len() != 4 {
+                return Err(format!(
+                    "integrate(expr, var, a, b) expects 4 arguments, got {}.",
+                    args.len()
+                ));
+            }
+            let b = args.pop().unwrap();
+            let a = args.pop().unwrap();
+            let var_expr = args.pop().unwrap();
+            let expr = args.pop().unwrap();
+            let DslExpr::Ast(AstExpr::Var { name: var }) = var_expr else {
+                return Err("integrate(expr, var, a, b) requires a variable name as 2nd argument.".into());
+            };
+            return Ok(DslExpr::Integrate {
+                expr: Box::new(expr),
+                var,
+                a: Box::new(a),
+                b: Box::new(b),
+            });
+        }
 
         if UNARY_FUNCS.contains(&name) {
             if args.len() != 1 {

@@ -60,6 +60,7 @@ pub struct CgrmModel {
     pub p_inv_64: Vec<f64>,  // dim * dim
     pub scalar_store: HashMap<String, (String, f64)>,
     pub scalar_err_store: HashMap<String, f64>,
+    pub scalar_dims_store: HashMap<String, crate::science::Dims>,
     pub dynamic_triples: Vec<(String, String, String, f64)>,
     pub replay_log: Vec<(String, String, String, f64)>,
 
@@ -87,6 +88,7 @@ impl CgrmModel {
             p_inv_64: p_inv,
             scalar_store: HashMap::new(),
             scalar_err_store: HashMap::new(),
+            scalar_dims_store: HashMap::new(),
             dynamic_triples: Vec::new(),
             replay_log: Vec::new(),
             base_vocab_len: 0,
@@ -387,7 +389,17 @@ impl CgrmModel {
         None
     }
 
-    pub fn assert_scalar(&mut self, s: &str, r: &str, value: f64, err: Option<f64>) -> Value {
+    pub fn assert_scalar(
+        &mut self,
+        s: &str,
+        r: &str,
+        value: f64,
+        err: Option<f64>,
+        unit: Option<&str>,
+        dims_override: Option<crate::science::Dims>,
+    ) -> Value {
+        use crate::science::{format_dims, parse_unit, ZERO_DIMS};
+
         let t0 = Instant::now();
         let canon_s = self
             .resolve_word(s)
@@ -401,6 +413,8 @@ impl CgrmModel {
                 "hint": "Provide a finite float64 number."
             });
         }
+        let mut val_f = value;
+        let mut err_f: Option<f64> = None;
         if let Some(ev) = err {
             if !ev.is_finite() || ev < 0.0 {
                 return json!({
@@ -410,26 +424,62 @@ impl CgrmModel {
                     "hint": "Provide a non-negative finite float64 uncertainty."
                 });
             }
-            if ev > 0.0 {
-                self.scalar_err_store.insert(canon_s.clone(), ev);
-            } else {
-                self.scalar_err_store.remove(&canon_s);
+            err_f = Some(ev);
+        }
+
+        let mut dims = dims_override.unwrap_or(ZERO_DIMS);
+        if let Some(u_str) = unit {
+            let spec = match parse_unit(u_str) {
+                Ok(sp) => sp,
+                Err(msg) => {
+                    return json!({
+                        "ok": false,
+                        "code": "ERR_DIMENSION_MISMATCH",
+                        "message": msg,
+                        "hint": "Use valid SI units such as 'm', 'kg', 's', 'm/s^2', 'J', 'K', 'degC', 'mol', 'eV'."
+                    });
+                }
+            };
+            val_f = val_f * spec.scale + spec.offset;
+            if let Some(ev) = err_f {
+                err_f = Some(ev * spec.scale.abs());
             }
+            dims = spec.dims;
+            if spec.is_temperature_abs && val_f < 0.0 {
+                return json!({
+                    "ok": false,
+                    "code": "ERR_PHYSICAL_BOUND",
+                    "message": format!("Physical bound violation: absolute temperature '{canon_s}' = {val_f:.4} K < 0 K."),
+                    "hint": "Absolute thermodynamic temperature cannot be negative in Kelvin."
+                });
+            }
+        }
+
+        if let Some(ev) = err_f.filter(|v| *v > 0.0) {
+            self.scalar_err_store.insert(canon_s.clone(), ev);
         } else {
             self.scalar_err_store.remove(&canon_s);
         }
-        self.scalar_store.insert(canon_s.clone(), (r.to_string(), value));
+        if dims != ZERO_DIMS {
+            self.scalar_dims_store.insert(canon_s.clone(), dims);
+        } else {
+            self.scalar_dims_store.remove(&canon_s);
+        }
+        self.scalar_store.insert(canon_s.clone(), (r.to_string(), val_f));
         self.known_relations_cache = None;
         let mut out = json!({
             "ok": true,
             "kind": "scalar",
             "entity": canon_s,
             "relation": r,
-            "value": value,
+            "value": val_f,
             "latency_ms": round4(t0.elapsed().as_secs_f64() * 1000.0)
         });
-        if let Some(ev) = err.filter(|v| *v > 0.0) {
+        if let Some(ev) = err_f.filter(|v| *v > 0.0) {
             out["err"] = json!(ev);
+        }
+        if unit.is_some() || dims != ZERO_DIMS {
+            out["unit"] = json!(format_dims(dims));
         }
         out
     }
@@ -620,6 +670,7 @@ impl CgrmModel {
         }
         self.scalar_store.clear();
         self.scalar_err_store.clear();
+        self.scalar_dims_store.clear();
         self.active_functional.clear();
         self.replay_log.clear();
         self.dynamic_triples.clear();

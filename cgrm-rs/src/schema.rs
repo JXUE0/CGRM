@@ -123,6 +123,8 @@ pub enum CgrmCommand {
         w: f64,
         #[serde(default)]
         err: Option<f64>,
+        #[serde(default)]
+        unit: Option<String>,
     },
     #[serde(rename = "query")]
     Query {
@@ -150,7 +152,7 @@ pub enum CgrmCommand {
 }
 
 pub const UNARY_OPS: &[&str] = &[
-    "neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "exp", "log", "bit_not",
+    "neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "tan", "exp", "log", "log10", "bit_not",
 ];
 pub const BINARY_OPS: &[&str] = &[
     "add", "sub", "mul", "div", "pow",
@@ -330,7 +332,8 @@ where
 
     let entity_exists = |token: &str| -> bool {
         let low = token.to_lowercase();
-        known_entities.contains(token)
+        crate::science::lookup_codata(token).is_some()
+            || known_entities.contains(token)
             || known_entities.contains(&low)
             || scalar_vars.contains(token)
             || scalar_vars.contains(&low)
@@ -338,7 +341,7 @@ where
     };
 
     match &mut cmd {
-        CgrmCommand::Assert { s, r, o, w, err } => {
+        CgrmCommand::Assert { s, r, o, w, err, unit } => {
             *s = normalize_identifier(s);
             *r = normalize_identifier(r);
             if !is_valid_identifier(s) || !is_valid_identifier(r) {
@@ -375,11 +378,11 @@ where
                     }
                 }
                 AssertObject::Entity(ent) => {
-                    if err.is_some() {
+                    if err.is_some() || unit.is_some() {
                         return Err(CgrmError::new(
                             "ERR_DOMAIN",
-                            "Uncertainty field 'err' is only valid for numeric scalar assertions.",
-                            Some("Pass a numeric 'o' value when specifying 'err'.".into()),
+                            "Fields 'err' and 'unit' are only valid for numeric scalar assertions.",
+                            Some("Pass a numeric 'o' value when specifying 'err' or 'unit'.".into()),
                         ));
                     }
                     *ent = normalize_identifier(ent);
