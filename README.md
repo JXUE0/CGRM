@@ -3,10 +3,11 @@
 [![Live Arena](https://img.shields.io/badge/Live%20Arena-cgrm.xuestudios.com-0F5C5C?style=flat-square)](https://cgrm.xuestudios.com/#arena)
 [![Release v1.2.0](https://img.shields.io/badge/Release-v1.2.0-0F5C5C?style=flat-square)](https://github.com/JXUE0/CGRM/releases/tag/v1.2.0)
 [![Rust cgrm-rs](https://img.shields.io/badge/Rust-cgrm.exe%203.3%20MB-B43E2F?style=flat-square)](cgrm-rs/Cargo.toml)
+[![HF LoRA](https://img.shields.io/badge/HF%20LoRA-CGRM--Sci--LoRA-0F5C5C?style=flat-square)](https://huggingface.co/XueStudios/CGRM-Sci-LoRA)
 [![HF Space](https://img.shields.io/badge/HF%20Space-CGRM--Verifier-0F5C5C?style=flat-square)](https://huggingface.co/spaces/XueStudios/CGRM-Verifier)
 [![License: MIT](https://img.shields.io/badge/License-MIT-12151C?style=flat-square)](LICENSE)
 
-> **Try online:** [cgrm.xuestudios.com](https://cgrm.xuestudios.com/) · [Live Cloud Arena](https://cgrm.xuestudios.com/#arena) · [GitHub Releases (`cgrm.exe`)](https://github.com/JXUE0/CGRM/releases/tag/v1.2.0) · [HF Weights](https://huggingface.co/XueStudios/CGRM-Cl128-ES)
+> **Try online:** [cgrm.xuestudios.com](https://cgrm.xuestudios.com/) · [Live Cloud Arena](https://cgrm.xuestudios.com/#arena) · [GitHub Releases (`cgrm.exe`)](https://github.com/JXUE0/CGRM/releases/tag/v1.2.0) · [CGRM-Sci-LoRA (3B Adapter)](https://huggingface.co/XueStudios/CGRM-Sci-LoRA) · [LoRA Training Repo](https://github.com/JXUE0/CGRM-Sci-LoRA)
 
 **LLMs are great at intuition and language, but terrible at exact math and physics.** They mix up units, hallucinate uncertainty propagation, and burn thousands of tokens guessing arithmetic.
 
@@ -67,6 +68,7 @@ Test side-by-side (**Unassisted LLM vs. Same LLM + CGRM**) on Cloudflare Workers
 | **`qwen3.5-9b` (Local)** | 12.5% (1/8) | **87.5% (7/8)** | **-38.1% tokens** | `326.2 ms` total |
 
 - **64-Round `SHA-256("abc")`:** Unassisted LLMs time out at `90 s`; with CGRM's compact DSL + `repeat: 64`, both DeepSeek (`3,874` tok) and MiMo (`1,151` tok) produce the exact hash `ba7816bf...f20015ad` in **`11.1 ms`**.
+- **3B Local Scientific LoRA ([`XueStudios/CGRM-Sci-LoRA`](https://huggingface.co/XueStudios/CGRM-Sci-LoRA)):** On 22 stratified unseen SI/CODATA/IUPAC/solver cases on an AMD RX 7800 XT, `Qwen2.5-3B-Instruct` jumped from **`0.0%` → `80.0%` exact `float64`** (`100%` valid `<cgrm>` JSON, `90%` exact SI units, `0` false triggers on passive chat).
 
 ---
 
