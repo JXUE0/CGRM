@@ -4,6 +4,15 @@ All notable changes to **CGRM** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-28
+
+### Added
+- **SI Dimensional Analysis Kernel (`src/cgrm/science.py`, `cgrm-rs/src/science.rs`):** Exact 7-base SI dimension tracking (`[m, kg, s, A, K, mol, cd]`) with automatic SI prefix & unit conversion (`cm`, `km`, `nm`, `degC -> K`, `eV -> J`, `atm`, `L`, `deg -> rad`, `m/s^2`, `J/(mol*K)`, etc.), strict `ERR_DIMENSION_MISMATCH` enforcement, and `ERR_PHYSICAL_BOUND` guardrail (`T < 0 K`).
+- **CODATA 2022 Constants & 118-Element IUPAC Periodic Table:** Built-in read-only physical constants (`c_0`, `h_planck`, `hbar`, `k_B`, `N_A`, `R_gas`, `e_charge`, `G_grav`, `g_0`, `m_e`, `m_p`, `eps_0`, `mu_0`, `sigma_sb`, `F_faraday`, `pi`, `euler_e`) with official uncertainties, plus `molar_mass(Formula)` returning exact SI `kg/mol` (zero ConceptNet required).
+- **Dual Numerical Solvers & Scientific Functions:** Added `solve(expr, var, x0)` (Newton-Raphson using exact `Cl(0,0,1)` dual derivatives), `integrate(expr, var, a, b)` (composite 16-point Gauss-Legendre quadrature), and `tan`/`log10` across Python and Rust.
+- **Transparent Backpack Proxy (`cgrm proxy`) & Embedded Scientific Workbench (`cgrm ui`):** Lightweight OpenAI-compatible HTTP sidecar with passive fast-path (0 extra tokens on normal chat), active `<cgrm>...</cgrm>` in-memory verification loop, loopback-only CORS + strict route allowlist, and an embedded 3-column Atomic/OpenChamber-style local Workbench UI served directly from `cgrm.exe` (0 Electron/Node.js).
+- **Tests:** Added `tests/test_science_kernel.py`, `tests/test_proxy_backpack.py`, and Rust unit tests (`77/77` Python + `9/9` Rust passing).
+
 ## [1.1.0] - 2026-12-25
 
 ### Added
