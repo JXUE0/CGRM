@@ -766,6 +766,8 @@
             <button class="preset-btn" onclick="setArenaPreset('cancel')">10&#xB9;&#x2074; Cancellation</button>
             <button class="preset-btn" onclick="setArenaPreset('decay')">Radioactive Decay</button>
             <button class="preset-btn" onclick="setArenaPreset('bitwise')">SHA-256 Sigma1</button>
+            <button class="preset-btn" onclick="setArenaPreset('dipole')">Electric Dipole + Field</button>
+            <button class="preset-btn" onclick="setArenaPreset('wave')">Wave Interference + Plot</button>
           </div>
           <span id="arenaCharCount" class="mono" style="color:var(--ink-3);font-size:0.78rem;">0 / 400</span>
         </div>
@@ -1410,7 +1412,9 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
       pendulum: "Pendulum L = 1.45 +/- 0.004, g = 9.80665 +/- 0.005. Compute T = 2 * 3.141592653589793 * sqrt(L / g) and its exact RSS uncertainty.",
       cancel: "Compute exactly ((9999991 * 9999989) - (9999990 ** 2)) + (sqrt(137) / log(7.5)) to 6 decimal places.",
       decay: "Radioactive decay N0 = 2500 +/- 15, lam = 0.087 +/- 0.0025, t = 14.3 +/- 0.08. Compute N = N0 * exp(-(lam * t)) and its RSS error.",
-      bitwise: "For e = 0x510e527f, compute SHA-256 Sigma1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25) in 32-bit hex."
+      bitwise: "For e = 0x510e527f, compute SHA-256 Sigma1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25) in 32-bit hex.",
+      dipole: "Compute the electric dipole potential at (0.2, 0.3) from +1 at (-0.55, 0) and -1 at (+0.55, 0), explain equipotential contours briefly, and draw the dipole field on CGRM canvas.",
+      wave: "Compute the two-source wave amplitude 0.5 + 0.25*(cos(28*0.35) + cos(28*0.35)), briefly explain constructive interference, and draw the 2-source interference pattern on CGRM canvas."
     };
     let turnstileToken = "";
     function onTurnstileOk(token) {
@@ -1430,54 +1434,241 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
         .replace(/\\text\{([^}]+)\}/g, "$1")
         .trim();
     }
+    // Safe zero-eval CGRM-Canvas AST renderer (16:9 float64 in-browser + WebCrypto SHA-256)
+    function parseCanvasDslBrowser(src) {
+      const cleaned = String(src || "").split("\n").map((l) => l.replace(/(#|\/\/).*$/, "")).join("\n");
+      const rx = /\s+|([;\n]+)|((?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)|(\*\*|==|<=|>=|[+\-*/<>(),=])|([A-Za-z_][A-Za-z0-9_]*)/g;
+      const toks = []; let idx = 0;
+      while (idx < cleaned.length) {
+        rx.lastIndex = idx; const m = rx.exec(cleaned);
+        if (!m || m.index !== idx) throw new Error("Canvas DSL syntax near " + cleaned.slice(idx, idx + 14));
+        idx = rx.lastIndex;
+        if (m[1]) toks.push({ t: "SEP", v: ";" });
+        else if (m[2]) toks.push({ t: "NUM", v: parseFloat(m[2]) });
+        else if (m[3]) toks.push({ t: "OP", v: m[3] });
+        else if (m[4]) toks.push({ t: ["and", "or", "not"].includes(m[4]) ? "KW" : "ID", v: m[4] });
+      }
+      if (toks.length > 420) throw new Error("Canvas DSL token limit exceeded.");
+      toks.push({ t: "EOF", v: "" });
+      let pos = 0, depth = 0;
+      const peek = (o = 0) => toks[pos + o] || { t: "EOF", v: "" };
+      const eat = () => toks[pos++];
+      const expectOp = (v) => { const t = eat(); if (t.t !== "OP" || t.v !== v) throw new Error("Expected " + v); };
+      const pStmt = () => {
+        if (peek(0).t === "ID" && peek(1).t === "OP" && peek(1).v === "=") { const tgt = eat().v; eat(); return { tgt: tgt.toLowerCase(), expr: pOr() }; }
+        return { tgt: null, expr: pOr() };
+      };
+      const pOr = () => { let n = pAnd(); while (peek().t === "KW" && peek().v === "or") { eat(); n = { k: "bin", op: "or", a: n, b: pAnd() }; } return n; };
+      const pAnd = () => { let n = pCmp(); while (peek().t === "KW" && peek().v === "and") { eat(); n = { k: "bin", op: "and", a: n, b: pCmp() }; } return n; };
+      const pCmp = () => { let n = pAdd(); while (peek().t === "OP" && ["==", "<", ">", "<=", ">="].includes(peek().v)) { const op = eat().v; n = { k: "bin", op, a: n, b: pAdd() }; } return n; };
+      const pAdd = () => { let n = pMul(); while (peek().t === "OP" && (peek().v === "+" || peek().v === "-")) { const op = eat().v; n = { k: "bin", op, a: n, b: pMul() }; } return n; };
+      const pMul = () => { let n = pUn(); while (peek().t === "OP" && (peek().v === "*" || peek().v === "/")) { const op = eat().v; n = { k: "bin", op, a: n, b: pUn() }; } return n; };
+      const pUn = () => {
+        const t = peek();
+        if (t.t === "OP" && t.v === "-") { eat(); return { k: "un", op: "neg", a: pUn() }; }
+        if (t.t === "OP" && t.v === "+") { eat(); return pUn(); }
+        if (t.t === "KW" && t.v === "not") { eat(); return { k: "un", op: "not", a: pUn() }; }
+        return pPow();
+      };
+      const pPow = () => { const b = pPrim(); if (peek().t === "OP" && peek().v === "**") { eat(); return { k: "bin", op: "**", a: b, b: pUn() }; } return b; };
+      const pPrim = () => {
+        if (++depth > 28) throw new Error("Canvas nesting depth exceeded.");
+        try {
+          const t = eat();
+          if (t.t === "NUM") return { k: "num", v: t.v };
+          if (t.t === "OP" && t.v === "(") { const n = pOr(); expectOp(")"); return n; }
+          if (t.t === "ID") {
+            const low = t.v.toLowerCase();
+            if (["__proto__", "prototype", "constructor"].includes(low)) throw new Error("Forbidden id");
+            if (peek().t === "OP" && peek().v === "(") {
+              eat(); const args = [];
+              if (!(peek().t === "OP" && peek().v === ")")) { args.push(pOr()); while (peek().t === "OP" && peek().v === ",") { eat(); args.push(pOr()); } }
+              expectOp(")");
+              if (["sqrt", "sin", "cos", "tan", "exp", "log", "abs", "inv"].includes(low) && args.length === 1) return { k: "un", op: low, a: args[0] };
+              if (["pow", "atan2"].includes(low) && args.length === 2) return { k: "bin", op: low, a: args[0], b: args[1] };
+              if (["min", "max"].includes(low) && args.length >= 2) return args.slice(1).reduce((acc, x) => ({ k: "bin", op: low, a: acc, b: x }), args[0]);
+              if (["clamp", "smoothstep", "mix"].includes(low) && args.length === 3) return { k: "ter", op: low, a: args[0], b: args[1], c: args[2] };
+              throw new Error("Unsupported canvas function " + t.v);
+            }
+            return { k: "var", name: low };
+          }
+          throw new Error("Unexpected canvas token " + t.v);
+        } finally { depth--; }
+      };
+      const stmts = [];
+      while (peek().t === "SEP") eat();
+      while (peek().t !== "EOF") {
+        if (stmts.length >= 32) throw new Error("Too many canvas statements.");
+        stmts.push(pStmt());
+        if (peek().t === "SEP") { while (peek().t === "SEP") eat(); }
+        else if (peek().t !== "EOF") throw new Error("Expected ';' in canvas DSL.");
+      }
+      return stmts;
+    }
+
+    function evalCanvasNode(n, env) {
+      if (n.k === "num") return n.v;
+      if (n.k === "var") return n.name === "pi" ? Math.PI : (n.name === "tau" ? 2 * Math.PI : (env[n.name] ?? 0));
+      if (n.k === "un") {
+        const a = evalCanvasNode(n.a, env);
+        switch (n.op) {
+          case "neg": return -a; case "not": return a === 0 ? 1 : 0; case "abs": return Math.abs(a);
+          case "sqrt": return Math.sqrt(a > 0 ? a : 0); case "sin": return Math.sin(a); case "cos": return Math.cos(a);
+          case "tan": return Math.tan(a); case "exp": return Math.exp(Math.max(-80, Math.min(80, a)));
+          case "log": return Math.log(a > 1e-15 ? a : 1e-15); case "inv": return 1 / (a === 0 ? 1e-15 : a);
+        }
+      }
+      if (n.k === "bin") {
+        const a = evalCanvasNode(n.a, env), b = evalCanvasNode(n.b, env);
+        switch (n.op) {
+          case "+": return a + b; case "-": return a - b; case "*": return a * b;
+          case "/": return a / (b === 0 ? 1e-15 : b);
+          case "**": case "pow": return (Math.trunc(b) === b) ? Math.pow(a, b) : Math.pow(a > 0 ? a : 0, b);
+          case "<": return a < b ? 1 : 0; case ">": return a > b ? 1 : 0;
+          case "<=": return a <= b ? 1 : 0; case ">=": return a >= b ? 1 : 0;
+          case "==": return Math.abs(a - b) <= 1e-9 ? 1 : 0;
+          case "and": return (a !== 0 && b !== 0) ? 1 : 0; case "or": return (a !== 0 || b !== 0) ? 1 : 0;
+          case "min": return Math.min(a, b); case "max": return Math.max(a, b); case "atan2": return Math.atan2(a, b);
+        }
+      }
+      if (n.k === "ter") {
+        const a = evalCanvasNode(n.a, env), b = evalCanvasNode(n.b, env), c = evalCanvasNode(n.c, env);
+        if (n.op === "clamp") return Math.min(Math.max(a, b), c);
+        if (n.op === "mix") return a * (1 - c) + b * c;
+        if (n.op === "smoothstep") { const d = (b === a ? 1e-15 : b - a); const t = Math.max(0, Math.min(1, (c - a) / d)); return t * t * (3 - 2 * t); }
+      }
+      return 0;
+    }
+
+    async function renderSafeMathCanvas(code, canvasEl) {
+      const t0 = performance.now();
+      const stmts = parseCanvasDslBrowser(code);
+      const w = canvasEl.width, h = canvasEl.height, aspect = w / h;
+      const ctx = canvasEl.getContext("2d");
+      const img = ctx.createImageData(w, h);
+      const rgba = img.data;
+      const rgb = new Uint8Array(w * h * 3);
+      const env = Object.create(null);
+      let p4 = 0, p3 = 0;
+      for (let py = 0; py < h; py++) {
+        env.y = -1.0 + (2.0 * py) / (h - 1);
+        for (let px = 0; px < w; px++) {
+          env.x = -aspect + (2.0 * aspect * px) / (w - 1);
+          let last = 0;
+          for (let s = 0; s < stmts.length; s++) {
+            last = evalCanvasNode(stmts[s].expr, env);
+            if (stmts[s].tgt) env[stmts[s].tgt] = last;
+          }
+          const rv = Number.isFinite(env.r) ? env.r : last;
+          const gv = Number.isFinite(env.g) ? env.g : last;
+          const bv = Number.isFinite(env.b) ? env.b : last;
+          const r8 = Math.floor(Math.max(0, Math.min(1, rv)) * 255 + 0.5);
+          const g8 = Math.floor(Math.max(0, Math.min(1, gv)) * 255 + 0.5);
+          const b8 = Math.floor(Math.max(0, Math.min(1, bv)) * 255 + 0.5);
+          rgba[p4++] = r8; rgba[p4++] = g8; rgba[p4++] = b8; rgba[p4++] = 255;
+          rgb[p3++] = r8; rgb[p3++] = g8; rgb[p3++] = b8;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      const digest = await crypto.subtle.digest("SHA-256", rgb);
+      const sha = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+      return { ms: +(performance.now() - t0).toFixed(1), sha };
+    }
+
     function renderCgrmCard(cgrm) {
       const container = document.getElementById("arenaCgrmCard");
       container.textContent = "";
       const results = cgrm.results || [];
       const last = [...results].reverse().find((r) => r && r.ok && (r.kind === "dual" || r.kind === "scalar" || r.kind === "bool")) || results[results.length - 1];
+      const canvasRes = results.find((r) => r && r.ok && r.kind === "canvas" && r.code);
+      const explainRes = results.find((r) => r && r.ok && r.kind === "explain" && r.text);
 
-      const hero = document.createElement("div");
-      hero.className = "arena-answer-hero";
-      const lbl = document.createElement("div");
-      lbl.className = "arena-answer-label";
-      const valEl = document.createElement("div");
-      valEl.className = "arena-answer-value";
-      const metaEl = document.createElement("div");
-      metaEl.className = "arena-answer-meta";
+      if (last && last.kind !== "canvas" && last.kind !== "explain") {
+        const hero = document.createElement("div");
+        hero.className = "arena-answer-hero";
+        const lbl = document.createElement("div");
+        lbl.className = "arena-answer-label";
+        const valEl = document.createElement("div");
+        valEl.className = "arena-answer-value";
+        const metaEl = document.createElement("div");
+        metaEl.className = "arena-answer-meta";
 
-      if (!last || !last.ok) {
-        lbl.textContent = "CGRM Status";
-        valEl.textContent = last ? (last.error || "No executable commands") : "No mathematical commands emitted";
-      } else if (last.kind === "dual") {
-        lbl.textContent = "Exact Verified Result · Cl(0,0,1) Dual Error Theory";
-        valEl.textContent = `${Number(last.value).toPrecision(10)} ± ${Number(last.err_rss).toPrecision(6)}`;
-        const items = [];
-        if (last.rel_err !== null && last.rel_err !== undefined) items.push(`Rel. err: ${(last.rel_err * 100).toFixed(4)}%`);
-        if (last.err_max !== undefined) items.push(`Max bound: ±${Number(last.err_max).toPrecision(5)}`);
-        if (last.error_budget && Object.keys(last.error_budget).length) {
-          const dom = Object.entries(last.error_budget).sort((a, b) => b[1] - a[1])[0];
-          items.push(`Dominant source: ${dom[0]} (±${Number(dom[1]).toPrecision(4)})`);
+        if (!last.ok) {
+          lbl.textContent = "CGRM Status";
+          valEl.textContent = last.error || "No executable commands";
+        } else if (last.kind === "dual") {
+          lbl.textContent = "Exact Verified Result · Cl(0,0,1) Dual Error Theory";
+          valEl.textContent = `${Number(last.value).toPrecision(10)} ± ${Number(last.err_rss).toPrecision(6)}`;
+          const items = [];
+          if (last.rel_err !== null && last.rel_err !== undefined) items.push(`Rel. err: ${(last.rel_err * 100).toFixed(4)}%`);
+          if (last.err_max !== undefined) items.push(`Max bound: ±${Number(last.err_max).toPrecision(5)}`);
+          if (last.error_budget && Object.keys(last.error_budget).length) {
+            const dom = Object.entries(last.error_budget).sort((a, b) => b[1] - a[1])[0];
+            items.push(`Dominant source: ${dom[0]} (±${Number(dom[1]).toPrecision(4)})`);
+          }
+          items.forEach((txt) => { const s = document.createElement("span"); s.textContent = txt; metaEl.appendChild(s); });
+        } else if (last.hex) {
+          lbl.textContent = "Exact Verified Result · 32-Bit Unsigned Bitwise";
+          valEl.textContent = last.hex;
+          const s = document.createElement("span");
+          s.textContent = `uint32: ${Math.trunc(last.value)}`;
+          metaEl.appendChild(s);
+        } else {
+          lbl.textContent = "Exact Verified Result · IEEE-754 float64";
+          valEl.textContent = typeof last.value === "number" ? Number(last.value).toPrecision(12).replace(/\.?0+$/, "") : String(last.value);
         }
-        items.forEach((txt) => { const s = document.createElement("span"); s.textContent = txt; metaEl.appendChild(s); });
-      } else if (last.hex) {
-        lbl.textContent = "Exact Verified Result · 32-Bit Unsigned Bitwise";
-        valEl.textContent = last.hex;
-        const s = document.createElement("span");
-        s.textContent = `uint32: ${Math.trunc(last.value)}`;
-        metaEl.appendChild(s);
-      } else {
-        lbl.textContent = "Exact Verified Result · IEEE-754 float64";
-        valEl.textContent = typeof last.value === "number" ? Number(last.value).toPrecision(12).replace(/\.?0+$/, "") : String(last.value);
+        hero.appendChild(lbl); hero.appendChild(valEl);
+        if (metaEl.childNodes.length) hero.appendChild(metaEl);
+        container.appendChild(hero);
+      } else if (!canvasRes && !explainRes) {
+        const hero = document.createElement("div");
+        hero.className = "arena-answer-hero";
+        hero.textContent = "No mathematical or canvas commands emitted.";
+        container.appendChild(hero);
       }
-      hero.appendChild(lbl); hero.appendChild(valEl);
-      if (metaEl.childNodes.length) hero.appendChild(metaEl);
-      container.appendChild(hero);
 
-      const dslCmds = (cgrm.commands || []).filter((c) => c.op === "eval" && c.code).map((c) => c.code);
+      if (explainRes) {
+        const ex = document.createElement("div");
+        ex.className = "arena-prose";
+        ex.style.cssText = "min-height:auto;max-height:none;margin-bottom:10px;background:var(--surface);border:1px solid var(--border);";
+        ex.textContent = explainRes.text;
+        container.appendChild(ex);
+      }
+
+      if (canvasRes) {
+        const cWrap = document.createElement("div");
+        cWrap.style.cssText = "background:#111418;border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:12px;";
+        const cEl = document.createElement("canvas");
+        cEl.width = 480; cEl.height = 270;
+        cEl.style.cssText = "width:100%;height:auto;display:block;border-radius:6px;";
+        const cBar = document.createElement("div");
+        cBar.className = "mono";
+        cBar.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:0.74rem;color:#c9d1d9;";
+        const cInfo = document.createElement("span");
+        cInfo.textContent = "Rendering CGRM-Canvas float64 (480×270)...";
+        const dlBtn = document.createElement("button");
+        dlBtn.type = "button";
+        dlBtn.className = "preset-btn";
+        dlBtn.textContent = "Download PNG";
+        dlBtn.onclick = () => {
+          const a = document.createElement("a");
+          a.href = cEl.toDataURL("image/png");
+          a.download = "cgrm-canvas-480x270.png";
+          a.click();
+        };
+        cBar.appendChild(cInfo); cBar.appendChild(dlBtn);
+        cWrap.appendChild(cEl); cWrap.appendChild(cBar);
+        container.appendChild(cWrap);
+        renderSafeMathCanvas(canvasRes.code, cEl)
+          .then((r) => { cInfo.textContent = `CGRM-Canvas 480×270 · ${r.ms} ms · ${canvasRes.bytes} B DSL · SHA-256 ${r.sha.slice(0, 14)}...`; })
+          .catch((err) => { cInfo.textContent = `Canvas DSL error: ${err.message}`; });
+      }
+
+      const dslCmds = (cgrm.commands || []).filter((c) => (c.op === "eval" || c.op === "canvas") && c.code).map((c) => `[${c.op}] ${c.code}`);
       const asserts = (cgrm.commands || []).filter((c) => c.op === "assert").map((c) => `${c.s} = ${c.o}${c.err ? " ± " + c.err : ""}`);
       const d1 = document.createElement("details");
       d1.className = "arena-details";
-      d1.open = true;
+      d1.open = !canvasRes;
       const s1 = document.createElement("summary");
       s1.textContent = `Compiled Compact DSL (${(cgrm.commands || []).length} cmd${(cgrm.commands || []).length === 1 ? "" : "s"})`;
       const p1 = document.createElement("pre");
@@ -1601,15 +1792,20 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
           return;
         }
         status.textContent = `${data.model} · Native rate limit: 3 runs/min per IP`;
-        document.getElementById("arenaSoloMeta").textContent = `${(data.solo.latency_ms / 1000).toFixed(2)} s`;
+        const soloTok = data.solo.tokens ? `${data.solo.tokens.estimated ? "~" : ""}${data.solo.tokens.out} out tok` : "";
+        const cgrmTok = data.cgrm.tokens ? `${data.cgrm.tokens.estimated ? "~" : ""}${data.cgrm.tokens.out} out tok` : "";
+        document.getElementById("arenaSoloMeta").textContent = `${(data.solo.latency_ms / 1000).toFixed(2)} s${soloTok ? " · " + soloTok : ""}`;
         document.getElementById("arenaSoloOut").textContent = cleanLatexForDisplay(data.solo.reply) || "(empty response)";
         const cgrmTotal = data.cgrm.llm_ms + data.cgrm.cgrm_ms;
-        document.getElementById("arenaCgrmMeta").textContent = `${(cgrmTotal / 1000).toFixed(2)} s (kernel ${data.cgrm.cgrm_ms} ms)`;
+        document.getElementById("arenaCgrmMeta").textContent = `${(cgrmTotal / 1000).toFixed(2)} s${cgrmTok ? " · " + cgrmTok : ""} (kernel ${data.cgrm.cgrm_ms} ms)`;
         renderCgrmCard(data.cgrm);
 
         const speedup = cgrmTotal > 0 ? (data.solo.latency_ms / cgrmTotal).toFixed(2) : "—";
+        const sav = typeof data.token_savings_pct === "number"
+          ? ` · Tokens: ${soloTok} vs ${cgrmTok} (${data.token_savings_pct >= 0 ? "-" : "+"}${Math.abs(data.token_savings_pct).toFixed(1)}%)`
+          : "";
         document.getElementById("arenaVerdict").textContent = `Side-by-Side Verified · ${data.model.split("/").pop()}`;
-        document.getElementById("arenaDelta").textContent = `Unassisted ${(data.solo.latency_ms / 1000).toFixed(2)} s vs. CGRM ${(cgrmTotal / 1000).toFixed(2)} s (${speedup}×) · Kernel ${data.cgrm.cgrm_ms} ms`;
+        document.getElementById("arenaDelta").textContent = `${(data.solo.latency_ms / 1000).toFixed(2)} s vs ${(cgrmTotal / 1000).toFixed(2)} s (${speedup}×)${sav}`;
         document.getElementById("arenaSummary").classList.add("show");
         const lastOk = [...(data.cgrm.results || [])].reverse().find((r) => r && r.ok && (r.kind === "dual" || r.kind === "scalar" || r.kind === "bool"));
         const shortAns = lastOk ? (lastOk.hex || (lastOk.kind === "dual" ? `${Number(lastOk.value).toPrecision(5)}±${Number(lastOk.err_rss).toPrecision(3)}` : String(Number(lastOk.value).toPrecision(6)))) : "N/A";
