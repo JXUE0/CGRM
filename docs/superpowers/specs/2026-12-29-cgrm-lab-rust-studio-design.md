@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-29  
 **Author:** Xue Studios (JXUE0)  
-**Status:** Draft (pending user approval)
+**Status:** Approved (with user addition: rich unbreakable rendering for combined images + theory + math + schematics/instructions)
 
 ---
 
@@ -29,7 +29,7 @@ The goal is twofold:
 - **Inline deterministic `CGRM-Canvas` rendering:** Native pure-Rust `float64` safe AST shader evaluator (zero `eval()`, multi-threaded via `rayon`) uploading `RGBA8` buffers directly to `egui::TextureHandle` (16:9 `480×270` live preview + non-blocking `Save PNG (480p / 1080p / 4K)` + exact `SHA-256` hash over raw RGB8 bytes).
 - **On-demand A/B token & accuracy check:** A lightweight **`Compare (Off vs On)`** send action in the chat composer that runs the current prompt in parallel against the same LLM with CGRM **Off** vs **Enabled Modules**, displaying side-by-side answers, accuracy/units, and real token savings (never claiming savings if CGRM was bypassed).
 - **Optional headless loopback proxy:** Toggleable `127.0.0.1:<port>` OpenAI-compatible proxy inside `CGRM-Lab` sharing the active module toggles so external apps can also route through the studio.
-- **Repository hygiene:** Remove `cgrm-rs/src/ui.html` and the `ui` mode from `JXUE0/CGRM`, keeping `CGRM` strictly a deterministic engine (Rust crate + CLI + MCP + headless proxy).
+- **Unbreakable scientific response layout (User Requirement):** Assistant messages combining verified math callouts, rendered `CGRM-Canvas` images, theoretical explanations, step-by-step instructions, and text/ASCII schematics must render cleanly without layout overflow or crashes—via a dedicated pure-Rust scientific block formatter (`src/format.rs`) supporting headings, bullet/numbered lists, fenced code/schematic blocks with copy buttons, bold/inline code, and clean LaTeX-to-Unicode math rendering. Includes built-in presets specifically testing combined image + theory + math and technical schematics/instructions.
 
 ### Non-Goals
 - Hosting or running LLM weights inside `CGRM-Lab` (no embedded `llama.cpp`/GGUF runtime in v1; connects to any external local/remote OpenAI-compatible server).
