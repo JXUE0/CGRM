@@ -7,7 +7,7 @@
 [![HF Space](https://img.shields.io/badge/HF%20Space-CGRM--Verifier-0F5C5C?style=flat-square)](https://huggingface.co/spaces/XueStudios/CGRM-Verifier)
 [![License: MIT](https://img.shields.io/badge/License-MIT-12151C?style=flat-square)](LICENSE)
 
-> **Try online:** [cgrm.xuestudios.com](https://cgrm.xuestudios.com/) · [Live Cloud Arena](https://cgrm.xuestudios.com/#arena) · [GitHub Releases (`cgrm.exe`)](https://github.com/JXUE0/CGRM/releases/tag/v1.2.0) · [CGRM-Sci-LoRA (3B Adapter)](https://huggingface.co/XueStudios/CGRM-Sci-LoRA) · [LoRA Training Repo](https://github.com/JXUE0/CGRM-Sci-LoRA)
+> **Try online:** [cgrm.xuestudios.com](https://cgrm.xuestudios.com/) · [Live Cloud Arena](https://cgrm.xuestudios.com/#arena) · [GitHub Releases (`cgrm.exe`)](https://github.com/JXUE0/CGRM/releases/tag/v1.2.0) · [CGRM-Sci-LoRA (3B Adapter)](https://huggingface.co/XueStudios/CGRM-Sci-LoRA) · [LoRA Repo](https://github.com/JXUE0/CGRM-Sci-LoRA) · [CGRM-Canvas (Math Image Synthesis)](https://github.com/JXUE0/CGRM-Canvas)
 
 **LLMs are great at intuition and language, but terrible at exact math and physics.** They mix up units, hallucinate uncertainty propagation, and burn thousands of tokens guessing arithmetic.
 
