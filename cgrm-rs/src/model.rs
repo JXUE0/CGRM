@@ -162,7 +162,6 @@ impl CgrmModel {
         self.known_relations_cache = None;
     }
 
-    #[cfg(test)]
     pub fn add_base_concept(&mut self, word: &str, vec: Vec<f64>) {
         assert_eq!(vec.len(), self.dim);
         let w = normalize_identifier(word).to_lowercase();

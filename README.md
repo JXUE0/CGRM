@@ -7,7 +7,7 @@
 [![HF Space](https://img.shields.io/badge/HF%20Space-CGRM--Verifier-0F5C5C?style=flat-square)](https://huggingface.co/spaces/XueStudios/CGRM-Verifier)
 [![License: MIT](https://img.shields.io/badge/License-MIT-12151C?style=flat-square)](LICENSE)
 
-> **Try online:** [cgrm.xuestudios.com](https://cgrm.xuestudios.com/) · [Live Cloud Arena](https://cgrm.xuestudios.com/#arena) · [GitHub Releases (`cgrm.exe`)](https://github.com/JXUE0/CGRM/releases/tag/v1.2.0) · [CGRM-Sci-LoRA (3B Adapter)](https://huggingface.co/XueStudios/CGRM-Sci-LoRA) · [LoRA Repo](https://github.com/JXUE0/CGRM-Sci-LoRA) · [CGRM-Canvas (Math Image Synthesis)](https://github.com/JXUE0/CGRM-Canvas)
+> **Ecosystem:** [cgrm.xuestudios.com](https://cgrm.xuestudios.com/) · [Live Cloud Arena](https://cgrm.xuestudios.com/#arena) · [CGRM-Lab (Pure-Rust Desktop UI)](https://github.com/JXUE0/CGRM-Lab) · [CGRM-Sci-LoRA (3B Adapter)](https://huggingface.co/XueStudios/CGRM-Sci-LoRA) · [CGRM-Canvas (Math Image Synthesis)](https://github.com/JXUE0/CGRM-Canvas)
 
 **LLMs are great at intuition and language, but terrible at exact math and physics.** They mix up units, hallucinate uncertainty propagation, and burn thousands of tokens guessing arithmetic.
 
@@ -15,19 +15,17 @@
 - **The LLM** translates a user's question into compact JSON commands (`assert` + `eval`).
 - **CGRM** executes the calculation deterministically in IEEE-754 `float64` in **< 1 ms**, checks SI units and physical bounds, and returns the exact verified result (or a self-correcting error).
 
-No Python or PyTorch required at runtime — the entire verifier, scientific constants, periodic table, and local web UI ship inside a single standalone Rust binary (**`cgrm.exe`**, ~3.3 MB).
+No Python or PyTorch required at runtime — the entire headless verifier, scientific constants, periodic table, MCP server, and Rust library crate ship inside **`cgrm-rs`** (`cgrm.exe`). For the standalone native desktop chat & telemetry UI, see **[`JXUE0/CGRM-Lab`](https://github.com/JXUE0/CGRM-Lab)**.
 
 ---
 
 ## Quickstart (Pick 1 of 3 Ways)
 
-### 1. Double-Click Desktop Workbench (Zero Setup)
-Download [`cgrm-v1.2.0-windows-x86_64.zip`](https://github.com/JXUE0/CGRM/releases/tag/v1.2.0) and **double-click `cgrm.exe`**.
-It automatically opens the local **CGRM Scientific Workbench** at `http://127.0.0.1:8765/` and connects to your local LLM (Foundry Local on `:1337` or Ollama on `:11434`):
+### 1. Headless Backpack Proxy (`cgrm proxy`)
+Point any OpenAI-compatible chat client (or use **[`CGRM-Lab`](https://github.com/JXUE0/CGRM-Lab)**) at `http://127.0.0.1:8765/v1` while `cgrm` forwards to your local LLM (Foundry Local on `:1337` or Ollama on `:11434`):
 
 ```bash
-# Optional: point to Ollama or any OpenAI-compatible endpoint
-cgrm ui --upstream http://127.0.0.1:11434/v1
+cgrm proxy --upstream http://127.0.0.1:1337/v1 --port 8765
 ```
 
 ### 2. Agent Skill / One-Shot CLI (Zero Servers, Zero MCP)
@@ -116,7 +114,7 @@ CGRM also includes a `float64` **Sherman-Morrison RLS** associative memory (`20/
 
 | Path | Description |
 | :--- | :--- |
-| `cgrm-rs/` | Native Rust standalone binary (`ui`, `proxy`, `exec`, `mcp`, `init`, `bench`). |
+| `cgrm-rs/` | Native Rust library crate (`cgrm`) and headless CLI binary (`exec`, `proxy`, `mcp`, `init`, `bench`). |
 | `src/cgrm/` | Python reference implementation (`science.py`, `dual.py`, `dsl.py`, `engine.py`, `schema.py`, `model.py`, `mcp_server.py`). |
 | `skills/cgrm-verifier/` | Ready-to-install Agent Skill (`SKILL.md`). |
 | `docs/` & `worker/` | Public landing page, in-browser verifier, and Cloudflare Workers AI Live Arena. |

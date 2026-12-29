@@ -1,0 +1,16 @@
+//! CGRM (Clifford Geometric Relational Model) — Native Rust deterministic `float64`
+//! scientific verifier library crate.
+//!
+//! Exposes SI dimensional analysis, CODATA 2022 constants, IUPAC 118-element periodic table,
+//! `Cl(0,0,1)` dual-number automatic differentiation, Newton-Raphson `solve`, Gauss-Legendre
+//! `integrate`, 32-bit bitwise operations, Sherman-Morrison associative memory, and the
+//! headless OpenAI-compatible backpack proxy helpers.
+
+pub mod dsl;
+pub mod dual;
+pub mod engine;
+pub mod mcp;
+pub mod model;
+pub mod proxy;
+pub mod schema;
+pub mod science;

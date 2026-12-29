@@ -11,6 +11,10 @@ readme = "../README.md"
 keywords = ["clifford-algebra", "mcp", "llm-verifier", "sherman-morrison", "neuro-symbolic"]
 categories = ["mathematics", "science", "command-line-utilities"]
 
+[lib]
+name = "cgrm"
+path = "src/lib.rs"
+
 [[bin]]
 name = "cgrm"
 path = "src/main.rs"

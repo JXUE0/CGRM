@@ -19,7 +19,6 @@ use crate::model::CgrmModel;
 
 const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 const MAX_BACKPACK_ROUNDS: usize = 4;
-const UI_HTML: &str = include_str!("ui.html");
 
 const BACKPACK_SYSTEM_PROMPT: &str = "\
 You have the CGRM exact scientific verifier attached. NEVER compute physics, chemistry, or math in your head and NEVER write Python code or <res> tags. \
@@ -346,22 +345,18 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
     // Strict route allowlist (prevents path traversal or arbitrary upstream forwarding)
     let allowed_route = matches!(
         (method, path),
-        ("GET", "/") | ("GET", "/ui") | ("GET", "/health") | ("GET", "/v1/models") | ("POST", "/v1/chat/completions")
+        ("GET", "/") | ("GET", "/health") | ("GET", "/v1/models") | ("POST", "/v1/chat/completions")
     );
     if !allowed_route || path.contains("..") {
         write_http_response(&mut stream, 404, "application/json", b"{\"error\":\"Route not allowed on CGRM proxy.\"}", cors_origin);
         return;
     }
 
-    if method == "GET" && (path == "/" || path == "/ui") {
-        write_http_response(&mut stream, 200, "text/html; charset=utf-8", UI_HTML.as_bytes(), cors_origin);
-        return;
-    }
-
-    if method == "GET" && path == "/health" {
+    if method == "GET" && (path == "/" || path == "/health") {
         let body = json!({
             "ok": true,
             "service": "cgrm-backpack-proxy",
+            "mode": "headless",
             "version": env!("CARGO_PKG_VERSION"),
             "upstream": cfg.upstream,
             "always_active": cfg.always_active

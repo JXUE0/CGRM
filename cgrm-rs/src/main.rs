@@ -1,20 +1,13 @@
-mod dsl;
-mod dual;
-mod engine;
-mod mcp;
-mod model;
-mod proxy;
-mod schema;
-mod science;
-
 use std::env;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use serde_json::json;
 
-use crate::engine::CgrmEngine;
-use crate::model::CgrmModel;
+use cgrm::engine::CgrmEngine;
+use cgrm::mcp;
+use cgrm::model::CgrmModel;
+use cgrm::proxy;
 
 fn load_model_from_dir(dir: &Path) -> (CgrmModel, f64) {
     let bin = dir.join("cgrm_vault.bin");
@@ -181,16 +174,30 @@ fn print_mcp_init(client: &str) {
     println!("{}", serde_json::to_string_pretty(&snippet).unwrap());
 }
 
+fn print_usage() {
+    println!("CGRM v{} — Deterministic IEEE-754 float64 Scientific Verifier", env!("CARGO_PKG_VERSION"));
+    println!("Usage:");
+    println!("  cgrm exec '<json-command-or-array>'");
+    println!("  cgrm proxy [--upstream http://127.0.0.1:1337/v1] [--port 8765] [--always-active]");
+    println!("  cgrm mcp");
+    println!("  cgrm init [claude|cursor|opencode|atomic]");
+    println!("  cgrm bench");
+    println!("Desktop UI: use the standalone pure-Rust CGRM-Lab studio (https://github.com/JXUE0/CGRM-Lab).");
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
-    // Double-clicking cgrm.exe (no arguments) opens the Scientific Workbench UI directly.
-    let mode = args.get(1).map(|s| s.as_str()).unwrap_or("ui");
+    let Some(mode) = args.get(1).map(|s| s.as_str()) else {
+        print_usage();
+        return;
+    };
 
     let weights_dir = env::var("CGRM_DATA_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
 
     match mode {
+        "-h" | "--help" | "help" => print_usage(),
         "mcp" => {
             let (model, load_ms) = load_model_from_dir(&weights_dir);
             eprintln!(
@@ -227,8 +234,7 @@ fn main() {
                 println!("{}", eng.execute_json(raw));
             }
         }
-        "proxy" | "ui" => {
-            let open_browser = mode == "ui";
+        "proxy" => {
             let mut upstream = env::var("CGRM_UPSTREAM")
                 .unwrap_or_else(|_| "http://127.0.0.1:1337/v1".to_string());
             let mut port: u16 = env::var("CGRM_PROXY_PORT")
@@ -254,18 +260,6 @@ fn main() {
                     _ => i += 1,
                 }
             }
-            if open_browser {
-                let url = format!("http://127.0.0.1:{port}/");
-                eprintln!("[cgrm-rs] Opening CGRM Scientific Workbench at {url}");
-                #[cfg(target_os = "windows")]
-                let _ = std::process::Command::new("cmd")
-                    .args(["/C", "start", "", &url])
-                    .spawn();
-                #[cfg(target_os = "macos")]
-                let _ = std::process::Command::new("open").arg(&url).spawn();
-                #[cfg(all(unix, not(target_os = "macos")))]
-                let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
-            }
             let cfg = proxy::ProxyConfig {
                 upstream,
                 port,
@@ -278,7 +272,7 @@ fn main() {
         }
         "bench" => run_bench(&weights_dir),
         _ => {
-            eprintln!("Usage: cgrm [ui | proxy [--upstream URL] [--port 8765] [--always-active] | mcp | init [client] | exec '<json>' | bench]");
+            print_usage();
             std::process::exit(2);
         }
     }
@@ -287,8 +281,8 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mcp::handle_rpc_request;
-    use crate::schema::strip_accents;
+    use cgrm::mcp::handle_rpc_request;
+    use cgrm::schema::strip_accents;
 
     fn seeded_engine() -> CgrmEngine {
         let mut m = CgrmModel::new(16);
