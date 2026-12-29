@@ -1614,7 +1614,7 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
         : [...(last && last.ok && (last.kind === "dual" || last.kind === "scalar" || last.kind === "bool") ? ["math"] : []), ...(canvasRes ? ["canvas"] : [])];
       const cgrmUsed = typeof cgrm.used === "boolean" ? cgrm.used : usedOps.length > 0;
 
-      // Explicit status badge: clearly informs whether CGRM was actually invoked or bypassed
+      // Explicit status badge: clearly informs whether CGRM was actually invoked, truncated, or bypassed
       const statusRow = document.createElement("div");
       statusRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;";
       const badge = document.createElement("span");
@@ -1622,13 +1622,13 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
       const opsLabel = usedOps.map((o) => o === "math" ? "Math float64" : (o === "canvas" ? "CGRM-Canvas" : o)).join(" + ");
       badge.textContent = cgrmUsed
         ? `CGRM USED · ${opsLabel}`
-        : "CGRM NOT USED · Bypassed (0 cmds)";
+        : (cgrm.parse_error ? "CGRM ERROR · Compiler JSON Truncated" : "CGRM NOT USED · Bypassed (0 cmds)");
       const cmdNote = document.createElement("span");
       cmdNote.className = "mono";
       cmdNote.style.cssText = "font-size:0.74rem;color:var(--ink-3);";
       cmdNote.textContent = cgrmUsed
         ? `${(cgrm.commands || []).length} verified op${(cgrm.commands || []).length === 1 ? "" : "s"} executed`
-        : "No deterministic math or canvas tool invoked";
+        : (cgrm.parse_error ? "LLM output cut off before valid JSON" : "No deterministic math or canvas tool invoked");
       statusRow.appendChild(badge);
       statusRow.appendChild(cmdNote);
       container.appendChild(statusRow);
@@ -1677,10 +1677,12 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
         const lbl = document.createElement("div");
         lbl.className = "arena-answer-label";
         lbl.style.color = "var(--accent-red)";
-        lbl.textContent = "CGRM Bypassed · No Commands Emitted";
+        lbl.textContent = cgrm.parse_error ? "Compiler JSON Truncated / Invalid" : "CGRM Bypassed · No Commands Emitted";
         const msg = document.createElement("div");
         msg.style.cssText = "font-size:0.86rem;color:var(--ink-2);margin-top:4px;";
-        msg.textContent = "The compiler LLM returned [] and did not invoke CGRM Math or CGRM-Canvas. Try Qwen 2.5 Coder 32B or ask explicitly for a formula, measurement, or diagram.";
+        msg.textContent = cgrm.parse_error
+          ? `${cgrm.parse_error} Inspect the raw compiler output below.`
+          : "The compiler LLM returned [] and did not invoke CGRM Math or CGRM-Canvas. Try Qwen 2.5 Coder 32B or ask explicitly for a formula, measurement, or diagram.";
         hero.appendChild(lbl);
         hero.appendChild(msg);
         container.appendChild(hero);
@@ -1738,9 +1740,13 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
       const d2 = document.createElement("details");
       d2.className = "arena-details";
       const s2 = document.createElement("summary");
-      s2.textContent = "Inspect Full JSON Audit & Partial Derivatives";
+      s2.textContent = cgrm.parse_error ? "Inspect Raw Compiler Output & Audit" : "Inspect Full JSON Audit & Partial Derivatives";
       const p2 = document.createElement("pre");
-      p2.textContent = JSON.stringify({ commands: cgrm.commands, results: cgrm.results }, null, 2);
+      p2.textContent = JSON.stringify({
+        ...(cgrm.parse_error ? { parse_error: cgrm.parse_error, raw_compiler: cgrm.raw_compiler } : {}),
+        commands: cgrm.commands,
+        results: cgrm.results,
+      }, null, 2);
       d2.appendChild(s2); d2.appendChild(p2);
       container.appendChild(d2);
     }
@@ -1863,11 +1869,11 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
         const speedup = cgrmTotal > 0 ? (data.solo.latency_ms / cgrmTotal).toFixed(2) : "—";
         const sav = cgrmUsed && typeof data.token_savings_pct === "number"
           ? ` · Tokens: ${soloTok} vs ${cgrmTok} (${data.token_savings_pct >= 0 ? "-" : "+"}${Math.abs(data.token_savings_pct).toFixed(1)}%)`
-          : ` · Tokens: ${soloTok} vs ${cgrmTok} (CGRM not used)`;
+          : ` · Tokens: ${soloTok} vs ${cgrmTok} (${data.cgrm.parse_error ? "compiler truncated" : "CGRM not used"})`;
         const modelShort = data.model.split("/").pop();
         document.getElementById("arenaVerdict").textContent = cgrmUsed
           ? `CGRM Used · Verified (${(data.cgrm.used_ops || []).join(" + ")}) · ${modelShort}`
-          : `CGRM Not Used (Bypassed) · ${modelShort}`;
+          : (data.cgrm.parse_error ? `Compiler Truncated · ${modelShort}` : `CGRM Not Used (Bypassed) · ${modelShort}`);
         document.getElementById("arenaDelta").textContent = cgrmUsed
           ? `${(data.solo.latency_ms / 1000).toFixed(2)} s vs ${(cgrmTotal / 1000).toFixed(2)} s (${speedup}×)${sav}`
           : `${(data.solo.latency_ms / 1000).toFixed(2)} s vs ${(cgrmTotal / 1000).toFixed(2)} s${sav}`;
@@ -1876,7 +1882,7 @@ cd cgrm-rs &amp;&amp; cargo test &amp;&amp; cargo build --release
         const hasCanvasOk = (data.cgrm.results || []).some((r) => r && r.ok && r.kind === "canvas");
         const shortAns = lastOk
           ? (lastOk.hex || (lastOk.kind === "dual" ? `${Number(lastOk.value).toPrecision(5)}±${Number(lastOk.err_rss).toPrecision(3)}` : String(Number(lastOk.value).toPrecision(6))))
-          : (hasCanvasOk ? "CANVAS" : "BYPASS");
+          : (hasCanvasOk ? "CANVAS" : (data.cgrm.parse_error ? "TRUNC" : "BYPASS"));
         saveArenaHistory({
           prompt,
           ans: shortAns,
