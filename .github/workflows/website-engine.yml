@@ -9,7 +9,7 @@ on:
     paths: ["cgrm-rs/src/**", "cgrm-rs/Cargo.*", "worker/build.mjs"]
   pull_request:
     branches: [main]
-    paths: ["cgrm-rs/**", "worker/**", "wrangler.jsonc", ".github/workflows/website-engine.yml"]
+    paths: ["cgrm-rs/**", "worker/**", "tests/data_cases.json", "wrangler.jsonc", ".github/workflows/website-engine.yml"]
 
 permissions:
   contents: read
@@ -45,14 +45,14 @@ jobs:
   commit:
     name: Commit the built engine
     needs: build
-    if: ${{ !cancelled() && (github.event_name == 'push' || github.head_ref == 'claude/project-thread-bye85j') }}
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.head_ref || 'main' }}
+          ref: main
       - uses: actions/download-artifact@v4
         with:
           name: cgrm_engine
