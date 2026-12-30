@@ -123,3 +123,21 @@ fn mcp_descriptions_explain_the_functions() {
         assert!(text.contains(word), "{word}");
     }
 }
+
+#[test]
+fn counting_words_are_plain_numbers_and_times_have_names() {
+    let mut eng = engine();
+    for word in ["count", "nuclei", "particles", "photon", "decays"] {
+        let res = run(&mut eng, json!({"op": "assert", "s": "n", "r": "v", "o": 1200, "err": 35, "unit": word}));
+        assert_eq!((res["ok"].as_bool(), res["value"].as_f64()), (Some(true), Some(1200.0)), "{word}: {res}");
+    }
+    for (word, seconds) in [("minutes", 60.0), ("hours", 3600.0), ("d", 86400.0), ("days", 86400.0)] {
+        let res = run(&mut eng, json!({"op": "assert", "s": "t", "r": "v", "o": 1, "unit": word}));
+        assert_eq!((res["value"].as_f64(), res["unit"].as_str()), (Some(seconds), Some("s")), "{word}: {res}");
+    }
+    assert_eq!(calc(&mut eng, "n + t")["code"], "ERR_DIMENSION_MISMATCH");
+    for word in ["kcount", "apples", "parsec", "dd"] {
+        let res = run(&mut eng, json!({"op": "assert", "s": "x", "r": "v", "o": 1, "unit": word}));
+        assert_eq!(res["code"], "ERR_DIMENSION_MISMATCH", "{word}: {res}");
+    }
+}

@@ -98,7 +98,7 @@ fn unit_error(message: &str) -> Value {
         "ok": false,
         "code": "ERR_DIMENSION_MISMATCH",
         "message": message,
-        "hint": "Use valid SI units such as 'm', 'kg', 's', 'm/s^2', 'J', 'K', 'degC', 'mol', 'eV'."
+        "hint": "Use valid SI units such as 'm', 'kg', 's', 'm/s^2', 'J', 'K', 'degC', 'mol', 'eV'. A plain number takes no unit."
     })
 }
 
