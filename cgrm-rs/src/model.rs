@@ -4,7 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
-use std::time::Instant;
+
+use crate::clock::Instant;
 
 use serde::Deserialize;
 use serde_json::{json, Value};

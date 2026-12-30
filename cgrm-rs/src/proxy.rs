@@ -15,63 +15,19 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::engine::CgrmEngine;
+pub use crate::guide::needs_data_tools;
+use crate::guide::{COMMANDS, DATA_COMMANDS, DATA_EXAMPLE, EXAMPLE};
 use crate::model::CgrmModel;
 
 const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 const MAX_BACKPACK_ROUNDS: usize = 4;
 
-const BACKPACK_SYSTEM_PROMPT: &str = "\
+const PROMPT_START: &str = "\
 You have the CGRM exact scientific verifier attached. NEVER compute physics, chemistry, or math in your head and NEVER write Python code or <res> tags. \
 Your ONLY job on turn 1 is to output a valid JSON array inside <cgrm>...</cgrm> and STOP immediately. \
-Commands:\n\
-- Bind value with SI unit & optional error: {\"op\":\"assert\",\"s\":\"L\",\"r\":\"v\",\"o\":145,\"err\":0.4,\"unit\":\"cm\"}\n\
-- Evaluate in exact float64/SI: {\"op\":\"eval\",\"code\":\"2*pi*sqrt(L/g_0)\"}\n\
-- Names are case-sensitive: M and m are two variables. Write each name exactly as you declared it.\n\
-- degC and K are absolute temperatures. For a change in temperature use delta_degC or delta_K.\n\
-Built-in SI constants (read-only): pi, c_0, h_planck, hbar, k_B, N_A, R_gas, e_charge, G_grav, g_0. \
-Built-in functions: molar_mass(N2), solve(expr,var,x0), integrate(expr,var,a,b), sqrt, exp, log (natural), log10, \
-sin, cos, tan, asin, acos, atan, atan2(y,x), sinh, cosh, tanh, gamma, erf, abs, min, max. Angles are in radians.\n\
-Example output:\n\
-<cgrm>[{\"op\":\"assert\",\"s\":\"L\",\"r\":\"v\",\"o\":145,\"err\":0.4,\"unit\":\"cm\"},{\"op\":\"eval\",\"code\":\"2*pi*sqrt(L/g_0)\"}]</cgrm>\n\
-After you receive <res>...</res>, write your concise final answer using ONLY the verified numbers and SI units.";
-
-/// Added to the prompt only when the question has data, so that other questions do not pay for it.
-const DATA_PROMPT: &str = "\
-Lists of data share one unit; err is optional, one number or one per value: \
-{\"op\":\"assert\",\"s\":\"x\",\"r\":\"v\",\"o\":[1.2,1.4,1.3],\"err\":0.1,\"unit\":\"s\"}\n\
-- Summaries: mean(x), median(x), stdev(x) (sample), pstdev(x) (population), sem(x), sum(x*y), len(x).\n\
-- Fits: f = fit_line(x, y) creates f_slope and f_intercept. f = fit_poly(x, y, 2) creates f_c0, f_c1, f_c2. \
-f = fit_curve(y, A*exp(-k*x), A=1, k=0.1) needs starting values and creates f_A and f_k.\n\
-- Tests give p: t_test(a, b), t_test(a, mean), t_test_paired(a, b), chi2_test(observed, expected), anova(a, b, c).\n\
-Example: <cgrm>[{\"op\":\"assert\",\"s\":\"t\",\"r\":\"v\",\"o\":[1,2,3],\"unit\":\"s\"},{\"op\":\"assert\",\"s\":\"d\",\"r\":\"v\",\"o\":[2.1,3.9,6.2],\"unit\":\"m\"},{\"op\":\"eval\",\"code\":\"f = fit_line(t, d)\"}]</cgrm>\n\
-In the final answer say what \"notes\" says the result assumes.";
-
-/// Words that ask for statistics, in English and Spanish.
-const DATA_KEYWORDS: &[&str] = &[
-    "standard deviation", "standard error", "regression", "least squares", "best fit", "fit a line", "fit a curve",
-    "t-test", "t test", "p-value", "p value", "chi-square", "chi square", "anova", "data points", "measurements",
-    "desviación estándar", "desviacion estandar", "desviación típica", "desviacion tipica", "error estándar", "error estandar", "regresión", "regresion", "mínimos cuadrados",
-    "minimos cuadrados", "ajuste lineal", "ajusta una", "valor p", "chi-cuadrado", "chi cuadrado", "mediciones",
-];
-
-/// Whether a question needs lists of data: it asks for statistics, or it has four numbers in a row.
-pub fn needs_data_tools(text: &str) -> bool {
-    let low = text.to_lowercase();
-    if DATA_KEYWORDS.iter().any(|kw| low.contains(kw)) {
-        return true;
-    }
-    let mut in_a_row = 0;
-    for word in low.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '[' | ']' | '(' | ')')) {
-        if word.is_empty() {
-            continue;
-        }
-        in_a_row = if word.trim_end_matches('.').parse::<f64>().is_ok() { in_a_row + 1 } else { 0 };
-        if in_a_row == 4 {
-            return true;
-        }
-    }
-    false
-}
+Commands:";
+const PROMPT_END: &str =
+    "After you receive <res>...</res>, write your concise final answer using ONLY the verified numbers and SI units.";
 
 #[derive(Debug, Clone)]
 pub struct ProxyConfig {
@@ -81,11 +37,15 @@ pub struct ProxyConfig {
 }
 
 fn system_prompt(question: &str) -> String {
-    if needs_data_tools(question) {
-        format!("{BACKPACK_SYSTEM_PROMPT}\n{DATA_PROMPT}")
-    } else {
-        BACKPACK_SYSTEM_PROMPT.to_string()
+    let prompt =
+        format!("{PROMPT_START}\n{COMMANDS}\nExample output:\n<cgrm>{EXAMPLE}</cgrm>\n{PROMPT_END}");
+    if !needs_data_tools(question) {
+        return prompt;
     }
+    format!(
+        "{prompt}\n{DATA_COMMANDS}\nExample: <cgrm>{DATA_EXAMPLE}</cgrm>\n\
+         In the final answer say what \"notes\" says the result assumes."
+    )
 }
 
 /// Deterministic zero-LLM router: decides whether a user prompt benefits from the CGRM backpack.
@@ -640,20 +600,21 @@ mod tests {
     #[test]
     fn system_prompt_example_runs_and_explains_names_and_temperature_changes() {
         let mut eng = CgrmEngine::new(CgrmModel::new(16));
-        let example = BACKPACK_SYSTEM_PROMPT.split("Example output:").nth(1).expect("example");
+        let prompt = system_prompt("");
+        let example = prompt.split("Example output:").nth(1).expect("example");
         let (results, _) = execute_cgrm_blocks(&mut eng, &extract_cgrm_blocks(example));
         assert_eq!(results.len(), 2);
         assert!(results.iter().all(|r| r["ok"] == true), "{results:?}");
         assert_eq!(results[1]["unit"], "s");
         for rule in ["case-sensitive", "delta_degC", "delta_K"] {
-            assert!(BACKPACK_SYSTEM_PROMPT.contains(rule), "{rule}");
+            assert!(prompt.contains(rule), "{rule}");
         }
     }
 
     #[test]
     fn data_prompt_example_runs() {
         let mut eng = CgrmEngine::new(CgrmModel::new(16));
-        let (results, _) = execute_cgrm_blocks(&mut eng, &extract_cgrm_blocks(DATA_PROMPT));
+        let (results, _) = execute_cgrm_blocks(&mut eng, &extract_cgrm_blocks(&format!("<cgrm>{DATA_EXAMPLE}</cgrm>")));
         assert_eq!(results.len(), 3);
         assert!(results.iter().all(|r| r["ok"] == true), "{results:?}");
         assert_eq!(results[2]["bound_vars"]["f_slope"]["unit"], "m/s");

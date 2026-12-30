@@ -1,0 +1,67 @@
+name: Website engine
+
+# The website runs cgrm-rs as WebAssembly. This keeps the built file in worker/ up to date,
+# so that deploying the site does not need Rust.
+
+on:
+  push:
+    branches: [main]
+    paths: ["cgrm-rs/src/**", "cgrm-rs/Cargo.*", "worker/build.mjs"]
+  pull_request:
+    branches: [main]
+    paths: ["cgrm-rs/**", "worker/**", "tests/data_cases.json", "wrangler.jsonc", ".github/workflows/website-engine.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-engine-${{ github.ref }}
+
+jobs:
+  build:
+    name: Build and compare with the program
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build the engine and the program
+        run: |
+          node worker/build.mjs
+          cargo build --release --manifest-path cgrm-rs/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cgrm_engine
+          path: worker/cgrm_engine.wasm
+      - name: Test
+        run: node --test worker/test/*.test.mjs
+      - name: Check that the Worker bundles
+        run: npx --yes wrangler@4 deploy --dry-run
+
+  commit:
+    name: Commit the built engine
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: cgrm_engine
+          path: worker
+      - name: Commit if it changed
+        run: |
+          git add worker/cgrm_engine.wasm
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build: update the website engine"
+          git push
