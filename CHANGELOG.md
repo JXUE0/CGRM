@@ -23,12 +23,20 @@ The first eight returned `ok: true` with a wrong value, in both the Python and t
 - **`unit` on a relational triple is an error in Python,** as it already was in Rust.
 
 ### Added
+- **Functions:** `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `gamma`, `erf`, `erfc`, `min` and `max`, with units and uncertainty, in both engines. Angles are in radians.
+- **Lists of data:** `o` in `assert` takes up to 512 numbers that share a unit, and `err` takes one value or one per number. Arithmetic goes value by value, and `x[0]` is the first value.
+- **Statistics:** `len`, `sum`, `mean`, `median`, `stdev`, `variance`, `pstdev`, `pvariance` and `sem`.
+- **Fits:** `fit_line`, `fit_poly` (degree 1 to 5) and `fit_curve` (up to 10 parameters), with the unit and standard error of each parameter. `f = fit_line(x, y)` creates `f_slope` and `f_intercept`, which stay correlated in later calculations.
+- **Tests:** `t_test`, `t_test_pooled`, `t_test_paired`, `chi2_test` and `anova`, with a two-sided or upper-tail `p`.
+- **`notes` in the result of `eval`** says what a statistical result assumes.
 - **`unit` in the MCP tool `cgrm_assert`,** in both servers.
 - **Instructions for the model:** the MCP tools, the proxy and the compiler prompt explain case-sensitive names and temperature differences.
 - **Temperature differences:** the units `delta_degC` and `delta_K` have no 273.15 offset and accept negative values.
+- **The grammar `cgrm.gbnf` covers `code`, `repeat`, `unit`,** lists, `tan` and `log10`, which the engines already accepted or accept now.
 - **`numpy` is a declared dependency** of the Python package, which already used it.
 
 ### Changed
+- **Rust API:** `err` in `CgrmCommand::Assert` is now `Option<Uncertainty>`, which holds one value or one per number. The JSON contract still accepts a plain number.
 - **New logo and website.** The logo is a gnomon: two vectors from one point, and the area they form. The website and the README explain each check in plain words.
 - **The website shows the 20 benchmark runs one by one** instead of totals. Some of the lone answers were cut off or may have been misread.
 - **The live comparison gives the same 700 tokens to both sides.** The model alone had 260.

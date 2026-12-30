@@ -101,5 +101,5 @@ def test_run_turn_pure_chat():
 def test_compiler_prompt_explains_units_names_and_temperature_changes():
     from cgrm.hybrid import COMPILER_PROMPT
 
-    for rule in ('"unit"', "distinguen mayúsculas", "delta_degC", "delta_K"):
+    for rule in ('"unit"', "distinguen mayúsculas", "delta_degC", "delta_K", "asin", "fit_line", "t_test"):
         assert rule in COMPILER_PROMPT

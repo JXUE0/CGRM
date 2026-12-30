@@ -29,16 +29,63 @@ Commands:\n\
 - Names are case-sensitive: M and m are two variables. Write each name exactly as you declared it.\n\
 - degC and K are absolute temperatures. For a change in temperature use delta_degC or delta_K.\n\
 Built-in SI constants (read-only): pi, c_0, h_planck, hbar, k_B, N_A, R_gas, e_charge, G_grav, g_0. \
-Built-in functions: molar_mass(N2), solve(expr,var,x0), integrate(expr,var,a,b), sqrt, sin, cos, tan, exp, log, log10.\n\
+Built-in functions: molar_mass(N2), solve(expr,var,x0), integrate(expr,var,a,b), sqrt, exp, log (natural), log10, \
+sin, cos, tan, asin, acos, atan, atan2(y,x), sinh, cosh, tanh, gamma, erf, abs, min, max. Angles are in radians.\n\
 Example output:\n\
 <cgrm>[{\"op\":\"assert\",\"s\":\"L\",\"r\":\"v\",\"o\":145,\"err\":0.4,\"unit\":\"cm\"},{\"op\":\"eval\",\"code\":\"2*pi*sqrt(L/g_0)\"}]</cgrm>\n\
 After you receive <res>...</res>, write your concise final answer using ONLY the verified numbers and SI units.";
+
+/// Added to the prompt only when the question has data, so that other questions do not pay for it.
+const DATA_PROMPT: &str = "\
+Lists of data share one unit; err is optional, one number or one per value: \
+{\"op\":\"assert\",\"s\":\"x\",\"r\":\"v\",\"o\":[1.2,1.4,1.3],\"err\":0.1,\"unit\":\"s\"}\n\
+- Summaries: mean(x), median(x), stdev(x) (sample), pstdev(x) (population), sem(x), sum(x*y), len(x).\n\
+- Fits: f = fit_line(x, y) creates f_slope and f_intercept. f = fit_poly(x, y, 2) creates f_c0, f_c1, f_c2. \
+f = fit_curve(y, A*exp(-k*x), A=1, k=0.1) needs starting values and creates f_A and f_k.\n\
+- Tests give p: t_test(a, b), t_test(a, mean), t_test_paired(a, b), chi2_test(observed, expected), anova(a, b, c).\n\
+Example: <cgrm>[{\"op\":\"assert\",\"s\":\"t\",\"r\":\"v\",\"o\":[1,2,3],\"unit\":\"s\"},{\"op\":\"assert\",\"s\":\"d\",\"r\":\"v\",\"o\":[2.1,3.9,6.2],\"unit\":\"m\"},{\"op\":\"eval\",\"code\":\"f = fit_line(t, d)\"}]</cgrm>\n\
+In the final answer say what \"notes\" says the result assumes.";
+
+/// Words that ask for statistics, in English and Spanish.
+const DATA_KEYWORDS: &[&str] = &[
+    "standard deviation", "standard error", "regression", "least squares", "best fit", "fit a line", "fit a curve",
+    "t-test", "t test", "p-value", "p value", "chi-square", "chi square", "anova", "data points", "measurements",
+    "desviación estándar", "desviacion estandar", "desviación típica", "desviacion tipica", "error estándar", "error estandar", "regresión", "regresion", "mínimos cuadrados",
+    "minimos cuadrados", "ajuste lineal", "ajusta una", "valor p", "chi-cuadrado", "chi cuadrado", "mediciones",
+];
+
+/// Whether a question needs lists of data: it asks for statistics, or it has four numbers in a row.
+pub fn needs_data_tools(text: &str) -> bool {
+    let low = text.to_lowercase();
+    if DATA_KEYWORDS.iter().any(|kw| low.contains(kw)) {
+        return true;
+    }
+    let mut in_a_row = 0;
+    for word in low.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '[' | ']' | '(' | ')')) {
+        if word.is_empty() {
+            continue;
+        }
+        in_a_row = if word.trim_end_matches('.').parse::<f64>().is_ok() { in_a_row + 1 } else { 0 };
+        if in_a_row == 4 {
+            return true;
+        }
+    }
+    false
+}
 
 #[derive(Debug, Clone)]
 pub struct ProxyConfig {
     pub upstream: String,
     pub port: u16,
     pub always_active: bool,
+}
+
+fn system_prompt(question: &str) -> String {
+    if needs_data_tools(question) {
+        format!("{BACKPACK_SYSTEM_PROMPT}\n{DATA_PROMPT}")
+    } else {
+        BACKPACK_SYSTEM_PROMPT.to_string()
+    }
 }
 
 /// Deterministic zero-LLM router: decides whether a user prompt benefits from the CGRM backpack.
@@ -61,7 +108,7 @@ pub fn needs_cgrm_backpack(text: &str) -> bool {
         "calcula", "resuelve", "integra", "incertidumbre", "masa molar", "longitud de onda",
         "péndulo", "pendulo", "velocidad rms", "propagación de error", "propagacion de error",
     ];
-    if KEYWORDS.iter().any(|kw| low.contains(kw)) {
+    if KEYWORDS.iter().any(|kw| low.contains(kw)) || needs_data_tools(trimmed) {
         return true;
     }
 
@@ -477,7 +524,7 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
     payload["stream"] = json!(false);
 
     let mut conv_messages = Vec::with_capacity(messages.len() + 4);
-    conv_messages.push(json!({"role": "system", "content": BACKPACK_SYSTEM_PROMPT}));
+    conv_messages.push(json!({"role": "system", "content": system_prompt(&user_prompt)}));
     conv_messages.extend(messages);
 
     let mut eng = CgrmEngine::new(CgrmModel::new(16));
@@ -601,5 +648,31 @@ mod tests {
         for rule in ["case-sensitive", "delta_degC", "delta_K"] {
             assert!(BACKPACK_SYSTEM_PROMPT.contains(rule), "{rule}");
         }
+    }
+
+    #[test]
+    fn data_prompt_example_runs() {
+        let mut eng = CgrmEngine::new(CgrmModel::new(16));
+        let (results, _) = execute_cgrm_blocks(&mut eng, &extract_cgrm_blocks(DATA_PROMPT));
+        assert_eq!(results.len(), 3);
+        assert!(results.iter().all(|r| r["ok"] == true), "{results:?}");
+        assert_eq!(results[2]["bound_vars"]["f_slope"]["unit"], "m/s");
+        assert!(results[2]["notes"].to_string().contains("scatter"));
+    }
+
+    #[test]
+    fn data_instructions_go_only_with_questions_about_data() {
+        for question in [
+            "Times 1, 2, 3, 4 s and distances 2.1, 3.9, 6.2, 8.0 m. What is the speed?",
+            "Is the difference significant? Use a t-test.",
+            "Calcula la desviación estándar de 3 y 5",
+            "Fit a line to [1.5, 2.5, 3.5, 4.75]",
+        ] {
+            assert!(needs_cgrm_backpack(question) && system_prompt(question).contains("fit_line"), "{question}");
+        }
+        for question in ["Pendulum L = 145 +/- 0.4 cm, find period T.", "What do you mean by social media?", "Add 1, 2, 3"] {
+            assert!(!system_prompt(question).contains("fit_line"), "{question}");
+        }
+        assert!(!needs_cgrm_backpack("What do you mean by social media?"));
     }
 }
