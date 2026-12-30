@@ -19,8 +19,10 @@ export function createEngine() {
     new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, wasm.cgrm_output(), length));
 
   const encode = (text) => new TextEncoder().encode(text);
-  const write = (bytes) =>
-    new Uint8Array(wasm.memory.buffer, wasm.cgrm_input(bytes.length), bytes.length).set(bytes);
+  const write = (bytes) => {
+    const start = wasm.cgrm_input(bytes.length); // can move wasm.memory.buffer, so it goes first
+    new Uint8Array(wasm.memory.buffer, start, bytes.length).set(bytes);
+  };
 
   return {
     /** Run one assert or eval command and return the engine's own result. */

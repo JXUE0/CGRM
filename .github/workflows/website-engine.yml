@@ -45,7 +45,7 @@ jobs:
   commit:
     name: Commit the built engine
     needs: build
-    if: github.event_name == 'push' || github.head_ref == 'claude/project-thread-bye85j'
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.head_ref == 'claude/project-thread-bye85j') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
