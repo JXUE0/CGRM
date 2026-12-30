@@ -14,6 +14,8 @@ on:
       - "tests/data_cases.json"
       - "pyproject.toml"
       - "README.md"
+      - "LICENSE"
+      - "NOTICE"
       - "CHANGELOG.md"
   pull_request:
     branches: [main]
@@ -45,7 +47,7 @@ jobs:
       - name: Package
         run: |
           $version = (Select-String -Path cgrm-rs/Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          Compress-Archive -Path cgrm-rs/target/release/cgrm.exe, LICENSE, README.md -DestinationPath "cgrm-v$version-windows-x86_64.zip"
+          Compress-Archive -Path cgrm-rs/target/release/cgrm.exe, LICENSE, NOTICE, README.md -DestinationPath "cgrm-v$version-windows-x86_64.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -81,6 +83,7 @@ jobs:
       - name: Write the checksums
         run: |
           cd release
+          unzip -tq cgrm-v*-windows-x86_64.zip cgrm.exe LICENSE NOTICE README.md
           sha256sum cgrm-* > SHA256SUMS.txt
           sha256sum --check --strict SHA256SUMS.txt
           { echo '```'; cat SHA256SUMS.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

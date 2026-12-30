@@ -13,7 +13,7 @@ Your model reads the question. CGRM does the calculation, checks the units, and 
 
 *Someone said 73 × 89 + 14 is 6,510, and the model agreed. CGRM counted one more.*
 
-**[Website](https://cgrm.xuestudios.com/)** | **[Try it in the browser](https://cgrm.xuestudios.com/#verifier)** | **[Download v1.3.0 for Windows](https://github.com/JXUE0/CGRM/releases/tag/v1.3.0)** (one 4.2 MB program) | [Apache License 2.0](LICENSE)
+**[Website](https://cgrm.xuestudios.com/)** | **[Try it in the browser](https://cgrm.xuestudios.com/#verifier)** | **[Download v1.3.0 for Windows](https://github.com/Xue-Studios/CGRM/releases/tag/v1.3.0)** (one 4.2 MB program) | [Apache License 2.0](LICENSE)
 
 Language models are good at language and weak at exact arithmetic. They mix up units, guess at uncertainty, and spend thousands of tokens on sums. CGRM splits the work:
 
@@ -29,7 +29,7 @@ The Windows program needs no Python or PyTorch. It holds the calculator, the sci
 ## Three ways to carry it
 
 ### 1. In front of a local model (`cgrm proxy`)
-Point any OpenAI-compatible chat client (or use **[`CGRM-Lab`](https://github.com/JXUE0/CGRM-Lab)**) at `http://127.0.0.1:8765/v1` while `cgrm` forwards to your local LLM (Foundry Local on `:1337` or Ollama on `:11434`):
+Point any OpenAI-compatible chat client (or use **[`CGRM-Lab`](https://github.com/Xue-Studios/CGRM-Lab)**) at `http://127.0.0.1:8765/v1` while `cgrm` forwards to your local LLM (Foundry Local on `:1337` or Ollama on `:11434`):
 
 ```bash
 cgrm proxy --upstream http://127.0.0.1:1337/v1 --port 8765
@@ -141,9 +141,9 @@ CGRM also includes a `float64` **Sherman-Morrison RLS** associative memory (`20/
 
 | | Project | What it does |
 | :---: | :--- | :--- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/canvas-logo-dark.svg" /><img src="docs/assets/canvas-logo.svg" alt="" width="40" height="40" /></picture> | [CGRM-Canvas](https://github.com/JXUE0/CGRM-Canvas) | Plots of data, and pictures from formulas, like the plate above. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/lab-logo-dark.svg" /><img src="docs/assets/lab-logo.svg" alt="" width="40" height="40" /></picture> | [CGRM-Lab](https://github.com/JXUE0/CGRM-Lab) | A desktop app to try models with CGRM. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sci-lora-logo-dark.svg" /><img src="docs/assets/sci-lora-logo.svg" alt="" width="40" height="40" /></picture> | [CGRM-Sci-LoRA](https://github.com/JXUE0/CGRM-Sci-LoRA) | A small model trained to write CGRM commands. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/canvas-logo-dark.svg" /><img src="docs/assets/canvas-logo.svg" alt="" width="40" height="40" /></picture> | [CGRM-Canvas](https://github.com/Xue-Studios/CGRM-Canvas) | Plots of data, and pictures from formulas, like the plate above. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/lab-logo-dark.svg" /><img src="docs/assets/lab-logo.svg" alt="" width="40" height="40" /></picture> | [CGRM-Lab](https://github.com/Xue-Studios/CGRM-Lab) | A desktop app to try models with CGRM. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sci-lora-logo-dark.svg" /><img src="docs/assets/sci-lora-logo.svg" alt="" width="40" height="40" /></picture> | [CGRM-Sci-LoRA](https://github.com/Xue-Studios/CGRM-Sci-LoRA) | A small model trained to write CGRM commands. |
 
 ---
 

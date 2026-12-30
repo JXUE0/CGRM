@@ -50,9 +50,9 @@ dev = [
 [project.urls]
 Homepage = "https://cgrm.xuestudios.com/"
 Documentation = "https://cgrm.xuestudios.com/#lab"
-Repository = "https://github.com/JXUE0/CGRM"
-Issues = "https://github.com/JXUE0/CGRM/issues"
-Changelog = "https://github.com/JXUE0/CGRM/blob/main/CHANGELOG.md"
+Repository = "https://github.com/Xue-Studios/CGRM"
+Issues = "https://github.com/Xue-Studios/CGRM/issues"
+Changelog = "https://github.com/Xue-Studios/CGRM/blob/main/CHANGELOG.md"
 
 [project.scripts]
 cgrm-mcp = "cgrm.mcp_server:main"

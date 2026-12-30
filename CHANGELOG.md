@@ -40,6 +40,7 @@ The first eight returned `ok: true` with a wrong value, in both the Python and t
 
 ### Changed
 - **The license is Apache 2.0,** with Xue Studios LLC in the [notice](NOTICE). It was MIT. Versions 1.2.0 and older stay under MIT.
+- **The repository is now [Xue-Studios/CGRM](https://github.com/Xue-Studios/CGRM).** GitHub redirects the old address.
 - **Rust API:** `err` in `CgrmCommand::Assert` is now `Option<Uncertainty>`, which holds one value or one per number. The JSON contract still accepts a plain number.
 - **New logo and website.** The logo is a gnomon: two vectors from one point, and the area they form. The website and the README explain each check in plain words.
 - **The website shows the 20 benchmark runs one by one** instead of totals. Some of the lone answers were cut off or may have been misread.
@@ -53,7 +54,7 @@ The first eight returned `ok: true` with a wrong value, in both the Python and t
 - **`cgrm-rs` is also a Rust library,** `cgrm`, besides the program.
 
 ### Removed
-- **`cgrm ui`, the workbench inside the program.** Opening `cgrm.exe` without a command now prints the help instead of opening it. [CGRM-Lab](https://github.com/JXUE0/CGRM-Lab) is the desktop app.
+- **`cgrm ui`, the workbench inside the program.** Opening `cgrm.exe` without a command now prints the help instead of opening it. [CGRM-Lab](https://github.com/Xue-Studios/CGRM-Lab) is the desktop app.
 
 ## [1.2.0] - 2026-12-28
 

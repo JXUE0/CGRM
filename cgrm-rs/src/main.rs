@@ -182,7 +182,7 @@ fn print_usage() {
     println!("  cgrm mcp");
     println!("  cgrm init [claude|cursor|opencode|atomic]");
     println!("  cgrm bench");
-    println!("Desktop UI: use the standalone pure-Rust CGRM-Lab studio (https://github.com/JXUE0/CGRM-Lab).");
+    println!("Desktop UI: use the standalone pure-Rust CGRM-Lab studio (https://github.com/Xue-Studios/CGRM-Lab).");
 }
 
 fn main() {
