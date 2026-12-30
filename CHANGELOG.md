@@ -28,6 +28,12 @@ The first eight returned `ok: true` with a wrong value, in both the Python and t
 - **Temperature differences:** the units `delta_degC` and `delta_K` have no 273.15 offset and accept negative values.
 - **`numpy` is a declared dependency** of the Python package, which already used it.
 
+### Changed
+- **New logo and website.** The logo is a gnomon: two vectors from one point, and the area they form. The website and the README explain each check in plain words.
+- **The website shows the 20 benchmark runs one by one** instead of totals. Some of the lone answers were cut off or may have been misread.
+- **The live comparison gives the same 700 tokens to both sides.** The model alone had 260.
+- **`benchmarks/compare.py` is a new test:** 48 questions, the same tokens with and without CGRM, a reader that accepts fractions, and every reply saved.
+
 ## [1.2.0] - 2026-12-28
 
 ### Added

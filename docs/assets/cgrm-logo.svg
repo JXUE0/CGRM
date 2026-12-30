@@ -1,11 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-label="CGRM Core Logo">
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="#0B0F14" stroke="#1E293B" stroke-width="1.4"/>
-  <!-- Open 276-degree Clifford precision arc (C) -->
-  <path d="M 46.12 19.29 A 19 19 0 1 0 46.12 44.71" stroke="#F4F6F9" stroke-width="3.6" stroke-linecap="round"/>
-  <!-- Clifford exterior product wedge (^) -->
-  <path d="M 22.5 40.5 L 32 20.5 L 41.5 40.5" stroke="#F4F6F9" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="miter"/>
-  <!-- Inner calibrated Tourmaline Emerald chevron -->
-  <path d="M 26.8 38.6 L 32 27.6 L 37.2 38.6" stroke="#10B981" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="miter"/>
-  <!-- Deterministic precision origin vertex -->
-  <circle cx="32" cy="39.4" r="2.8" fill="#10B981"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="CGRM">
+  <!-- The gnomon: two vectors from one point -->
+  <path fill="#161616" d="M5 36L29 2L41 12.4L26.6 32.8L44.6 48.4L35 62Z"/>
+  <!-- The area between them, u ^ v -->
+  <path fill="#1D49B0" d="M35.24 31.52L45.8 16.56L59 28L48.44 42.96Z"/>
 </svg>
