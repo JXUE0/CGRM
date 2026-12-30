@@ -3,6 +3,8 @@ import hashlib
 import json
 import math
 
+import pytest
+
 from cgrm.engine import CGRMEngine
 from cgrm.model import CGRMCompleteModel
 
@@ -89,3 +91,39 @@ def test_dsl_security_and_bounds_guardrails():
     # Both expr and code rejected
     bad_both = eng.execute_json(json.dumps({"op": "eval", "code": "1+1", "expr": {"t": "num", "v": 1}}))
     assert bad_both["ok"] is False and bad_both["code"] == "ERR_SYNTAX"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "(" * 1000 + "1" + ")" * 1000,
+        "sqrt(" * 600 + "1" + ")" * 600,
+        "-" * 4000 + "1",
+        "**".join(["1"] * 1000),
+        "k[" * 1000 + "0" + "]" * 1000,
+        "+".join(["1"] * 2000),
+    ],
+    ids=["parentheses", "calls", "signs", "powers", "indexes", "long sum"],
+)
+def test_too_complex_expression_is_an_error_and_not_a_crash(code):
+    eng = CGRMEngine(CGRMCompleteModel(dim=32))
+    res = eng.execute_json(json.dumps({"op": "eval", "code": code}))
+    assert res["ok"] is False
+    assert res["code"] == "ERR_SYNTAX"
+    assert "limit" in res["error"]
+    assert eng.execute_json(json.dumps({"op": "eval", "code": "1 + 1"}))["value"] == 2.0
+
+
+@pytest.mark.parametrize(
+    "code, expected",
+    [
+        ("(" * 60 + "1" + ")" * 60, 1.0),
+        ("sqrt(" * 60 + "1" + ")" * 60, 1.0),
+        ("+".join(["1"] * 250), 250.0),
+        ("; ".join(["1 + 1"] * 500), 2.0),
+    ],
+    ids=["parentheses", "calls", "long sum", "many statements"],
+)
+def test_expression_inside_the_limits_still_works(code, expected):
+    eng = CGRMEngine(CGRMCompleteModel(dim=32))
+    assert eng.execute_json(json.dumps({"op": "eval", "code": code}))["value"] == expected

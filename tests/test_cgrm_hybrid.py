@@ -96,3 +96,10 @@ def test_run_turn_pure_chat():
     out = cgrm_hybrid.run_turn("hola", eng, [], llm_fn=fake_llm)
     assert out["route"] == "chat"
     assert "Hola" in out["reply"]
+
+
+def test_compiler_prompt_explains_units_names_and_temperature_changes():
+    from cgrm.hybrid import COMPILER_PROMPT
+
+    for rule in ('"unit"', "distinguen mayúsculas", "delta_degC", "delta_K"):
+        assert rule in COMPILER_PROMPT

@@ -82,3 +82,22 @@ def test_mcp_server_no_stdout_pollution_on_init(capsys):
     create_server(weights_path=None)
     captured = capsys.readouterr()
     assert captured.out == ""
+
+
+def test_mcp_assert_accepts_a_unit():
+    server, _ = create_server(weights_path=None)
+    length = json.loads(
+        _call_tool_text(server, "cgrm_assert", {"s": "L", "r": "len", "o": 145, "err": 0.4, "unit": "cm"})
+    )
+    assert (length["value"], length["unit"]) == (1.45, "m")
+    period = json.loads(_call_tool_text(server, "cgrm_eval", {"code": "2*pi*sqrt(L/g_0)"}))
+    assert period["unit"] == "s"
+    bad = _call_tool_text(server, "cgrm_eval", {"code": "L + 1"})
+    assert bad.startswith("ERR_DIMENSION_MISMATCH")
+
+
+def test_mcp_descriptions_explain_units_and_names():
+    server, _ = create_server(weights_path=None)
+    text = {t.name: t.description for t in asyncio.run(server.list_tools())}["cgrm_assert"]
+    assert "delta_degC" in text
+    assert "case-sensitive" in text
