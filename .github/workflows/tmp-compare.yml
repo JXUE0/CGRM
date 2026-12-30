@@ -1,0 +1,43 @@
+name: Temporary comparison with 1.2.0
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  old:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - shell: bash
+        run: |
+          curl -sSfL -o old.zip https://github.com/JXUE0/CGRM/releases/download/v1.2.0/cgrm-v1.2.0-windows-x86_64.zip
+          sha256sum old.zip
+          7z x -oold old.zip > /dev/null
+          python scripts/check_release.py old/cgrm.exe || true
+      - name: Windows PowerShell 5.1, README command
+        if: always()
+        shell: powershell
+        continue-on-error: true
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          .\old\cgrm.exe exec '[{"op":"eval","code":"2+2"}]'
+          echo "--- escaped"
+          .\old\cgrm.exe exec '[{\"op\":\"assert\",\"s\":\"M\",\"r\":\"v\",\"o\":10},{\"op\":\"assert\",\"s\":\"m\",\"r\":\"v\",\"o\":2},{\"op\":\"eval\",\"code\":\"M / m\"}]'
+      - name: PowerShell 7
+        if: always()
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          .\old\cgrm.exe exec '[{"op":"eval","code":"2+2"}]'
+          echo "--- escaped"
+          .\old\cgrm.exe exec '[{\"op\":\"eval\",\"code\":\"2+2\"}]'
+      - name: cmd
+        if: always()
+        shell: cmd
+        continue-on-error: true
+        run: |
+          old\cgrm.exe exec "[{\"op\":\"assert\",\"s\":\"M\",\"r\":\"v\",\"o\":10},{\"op\":\"assert\",\"s\":\"m\",\"r\":\"v\",\"o\":2},{\"op\":\"eval\",\"code\":\"M / m\"}]"
