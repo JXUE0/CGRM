@@ -40,6 +40,8 @@ The first eight returned `ok: true` with a wrong value, in both the Python and t
 - **New logo and website.** The logo is a gnomon: two vectors from one point, and the area they form. The website and the README explain each check in plain words.
 - **The website shows the 20 benchmark runs one by one** instead of totals. Some of the lone answers were cut off or may have been misread.
 - **The live comparison gives the same 700 tokens to both sides.** The model alone had 260.
+- **The live comparison calculates with `cgrm-rs`,** compiled to WebAssembly, instead of its own JavaScript engine. It now knows units, constants, `solve`, `integrate`, lists of data, fits and tests, and gives the same results and errors as the program. A refused calculation is shown as the answer.
+- **`CgrmEngine::limit_steps`** bounds the work of a public server and returns `ERR_LIMIT`. The program, the MCP server and the proxy have no such limit.
 - **`benchmarks/compare.py` is a new test:** 48 questions, the same tokens with and without CGRM, a reader that accepts fractions, and every reply saved.
 
 ## [1.2.0] - 2026-12-28

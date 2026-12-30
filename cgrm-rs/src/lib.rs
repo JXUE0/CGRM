@@ -11,9 +11,14 @@ pub mod data;
 pub mod dsl;
 pub mod dual;
 pub mod engine;
+pub mod guide;
 pub mod mcp;
 pub mod model;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod proxy;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
+mod clock;
 pub mod schema;
 pub mod science;
 pub mod special;

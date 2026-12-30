@@ -1,11 +1,12 @@
 //! Transport-agnostic execution engine for CGRM's 4-primitive contract in pure f64.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Mutex;
-use std::time::Instant;
 
 use serde_json::{json, Value};
 
+use crate::clock::Instant;
 use crate::data::{self, add_note, DataList, Notes, Record, TestArg};
 use crate::dsl::{parse_dsl_program, DslExpr};
 use crate::dual::DualNumber;
@@ -68,6 +69,17 @@ enum EvalValue {
     Multivector(Multivector),
     List(DataList),
     Record(Record),
+}
+
+/// How many numbers a value holds, derivatives included: the steps that computing it costs.
+fn size(value: &EvalValue) -> usize {
+    match value {
+        EvalValue::Dual(d, _) => 1 + d.partials.len(),
+        EvalValue::List(list) => list.items.iter().map(|d| 1 + d.partials.len()).sum(),
+        EvalValue::Record(record) => record.fields.iter().map(|f| 1 + f.value.partials.len()).sum(),
+        EvalValue::Vector(v) => v.len(),
+        _ => 1,
+    }
 }
 
 /// Operators that work on a list value by value, besides DUAL_FUNCS.
@@ -203,11 +215,39 @@ pub struct CgrmEngine {
     pub model: CgrmModel,
     /// What the results of the current eval assume.
     notes: Mutex<Notes>,
+    /// Steps left before `ERR_LIMIT`; unlimited unless `limit_steps` is called.
+    steps_left: AtomicU64,
 }
 
 impl CgrmEngine {
     pub fn new(model: CgrmModel) -> Self {
-        Self { model, notes: Mutex::new(Notes::new()) }
+        Self { model, notes: Mutex::new(Notes::new()), steps_left: AtomicU64::new(u64::MAX) }
+    }
+
+    /// Bound the work of all later commands together, for input from strangers.
+    ///
+    /// Each nested `integrate` multiplies the work by at least 384, so a short line can run for years.
+    pub fn limit_steps(&mut self, steps: u64) {
+        self.steps_left.store(steps, Relaxed);
+    }
+
+    fn spend_steps(&self, steps: usize) -> Result<(), CgrmError> {
+        let left = self.steps_left.load(Relaxed).checked_sub(steps as u64);
+        self.steps_left.store(left.unwrap_or(0), Relaxed);
+        if left.is_some() {
+            return Ok(());
+        }
+        Err(CgrmError::new(
+            "ERR_LIMIT",
+            "The calculation needs more steps than this server allows.",
+            Some("Use fewer nested integrals, a smaller 'repeat' or less data, or run it in the CGRM program.".into()),
+        ))
+    }
+
+    /// Names and uncertainties in memory, which binding a result or starting a fit goes through.
+    fn names_in_memory(&self) -> usize {
+        let m = &self.model;
+        m.scalar_store.len() + m.list_store.len() + m.retired_err_store.len() + m.source_err_store.len()
     }
 
     /// Resolve a concept (case-insensitive) or, failing that, a numeric variable (case-sensitive).
@@ -697,6 +737,10 @@ impl CgrmEngine {
                 last_is_bit = is_bitwise_dsl(&stmt.expr);
                 last_op = dsl_op(&stmt.expr);
                 if let Some(target) = &stmt.target {
+                    let results = if let EvalValue::Record(r) = &val { r.fields.len() } else { 1 };
+                    if let Err(e) = self.spend_steps(results * self.names_in_memory()) {
+                        return err_resp(&e);
+                    }
                     match &val {
                         EvalValue::List(list) => {
                             if let Err(e) = check_stored(self.model.bind_list(target, list.clone())) {
@@ -822,7 +866,7 @@ impl CgrmEngine {
         mut trace_log: Option<&mut Vec<Value>>,
         local_vars: Option<&HashMap<String, EvalValue>>,
     ) -> Result<EvalValue, CgrmError> {
-        match node {
+        let value = match node {
             DslExpr::Ast(a) => self.eval_node(a, prefer_vector, trace_log, local_vars),
             DslExpr::MolarMass { formula } => {
                 let mass_si = compute_molar_mass_kg_per_mol(formula)
@@ -849,7 +893,9 @@ impl CgrmEngine {
                         let message = format!("'{base}' has {n} values, numbered from 0; got index {at}.");
                         CgrmError::new("ERR_DOMAIN", message, None)
                     })?;
-                    return Ok(from_dual(point.clone(), list.dims));
+                    let point = from_dual(point.clone(), list.dims);
+                    self.spend_steps(size(&point))?;
+                    return Ok(point);
                 }
                 let target = format!("{base}{}", idx_f as usize);
                 self.lookup_var(&target, prefer_vector, None)
@@ -869,7 +915,9 @@ impl CgrmEngine {
                 let bv = self.eval_dsl(b, false, trace_log.as_deref_mut(), local_vars)?;
                 self.apply_binary(op, av, bv, trace_log)
             }
-        }
+        }?;
+        self.spend_steps(size(&value))?;
+        Ok(value)
     }
 
     // --- Lists of data ---
@@ -964,6 +1012,7 @@ impl CgrmEngine {
             let (val, dims) = self.with_notes(|notes| data::summarize(name, first, notes))?;
             return Ok(from_dual(val, dims));
         }
+        self.spend_steps(self.names_in_memory())?;
         let sigmas = self.merged_sigmas();
         if matches!(name, "fit_line" | "fit_poly") {
             let EvalValue::List(y) = &values[1] else {
@@ -1024,6 +1073,7 @@ impl CgrmEngine {
         };
         // The model may add its own notes, so the fit must not hold the lock while it runs.
         let mut notes = Notes::new();
+        self.spend_steps(self.names_in_memory())?;
         let record = data::fit_curve(&y, evaluate, &first, &self.merged_sigmas(), &mut notes)?;
         self.with_notes(|all| notes.into_iter().for_each(|note| add_note(all, note)));
         Ok(EvalValue::Record(record))
@@ -1329,7 +1379,7 @@ impl CgrmEngine {
         mut trace_log: Option<&mut Vec<Value>>,
         local_vars: Option<&HashMap<String, EvalValue>>,
     ) -> Result<EvalValue, CgrmError> {
-        match node {
+        let value = match node {
             AstExpr::Num { v } => Ok(EvalValue::Scalar(*v, ZERO_DIMS)),
             AstExpr::Var { name } => self.lookup_var(name, prefer_vector, local_vars),
             AstExpr::Un { op, a } => {
@@ -1362,7 +1412,9 @@ impl CgrmEngine {
                 };
                 self.apply_binary(op, av, bv, trace_log)
             }
-        }
+        }?;
+        self.spend_steps(size(&value))?;
+        Ok(value)
     }
 
     fn apply_unary(&self, op: &str, a: EvalValue, trace_log: Option<&mut Vec<Value>>) -> Result<EvalValue, CgrmError> {
