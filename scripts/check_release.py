@@ -139,6 +139,11 @@ def pendulum(p):
     need(close(res.get("err_rss"), want / 2 * 0.4 / 145), res)
 
 
+def counting_words(p):
+    res = p.exec(declare("n", 1200, unit="count", err=35), declare("t", 1, unit="minutes"), evaluate("n / t"))
+    need(close(res.get("value"), 20) and res.get("unit") == "Hz" and close(res.get("err_rss"), 35 / 60), res)
+
+
 def mixed_units_are_refused(p):
     res = p.exec(declare("d", 5, unit="m"), declare("t", 3, unit="s"), evaluate("d + t"))
     need(res.get("code") == "ERR_DIMENSION_MISMATCH", res)
@@ -305,8 +310,8 @@ def needs_nothing_installed(p):
 
 
 CHECKS = [
-    version_shown, needs_nothing_installed, pendulum, mixed_units_are_refused, case_sensitive_names, i_is_a_variable,
-    correlated_results, solve_at_small_scale, small_values_differ, integral_keeps_unit, divergent_integral,
+    version_shown, needs_nothing_installed, pendulum, counting_words, mixed_units_are_refused, case_sensitive_names,
+    i_is_a_variable, correlated_results, solve_at_small_scale, small_values_differ, integral_keeps_unit, divergent_integral,
     temperature_difference, exact_addition, constants_2022, constants_are_read_only, deep_nesting, shared_data_cases,
     mcp_server, mcp_config, proxy_server,
 ]
