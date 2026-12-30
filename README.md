@@ -13,7 +13,7 @@ Your model reads the question. CGRM does the calculation, checks the units, and 
 
 *Someone said 73 × 89 + 14 is 6,510, and the model agreed. CGRM counted one more.*
 
-**[Website](https://cgrm.xuestudios.com/)** | **[Try it in the browser](https://cgrm.xuestudios.com/#verifier)** | **[Download v1.2.0 for Windows](https://github.com/JXUE0/CGRM/releases/tag/v1.2.0)** (one 3.6 MB program) | [MIT License](LICENSE)
+**[Website](https://cgrm.xuestudios.com/)** | **[Try it in the browser](https://cgrm.xuestudios.com/#verifier)** | **[Download v1.2.0 for Windows](https://github.com/JXUE0/CGRM/releases/tag/v1.2.0)** (one 3.6 MB program) | [Apache License 2.0](LICENSE)
 
 Language models are good at language and weak at exact arithmetic. They mix up units, guess at uncertainty, and spend thousands of tokens on sums. CGRM splits the work:
 
@@ -146,6 +146,8 @@ CGRM also includes a `float64` **Sherman-Morrison RLS** associative memory (`20/
 
 ## License & Governance
 
-[MIT License](LICENSE) · [Security Policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md)
+[Apache License 2.0](LICENSE) · [Notice](NOTICE) · [Security Policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md)
+
+Versions 1.2.0 and older were published under the MIT License, and stay under it.
 
 CGRM stands for Clifford Geometric Relational Model. By [Xue Studios](https://xuestudios.com/).
