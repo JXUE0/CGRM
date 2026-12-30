@@ -6,7 +6,7 @@ import math
 import re
 import unicodedata
 from collections.abc import Callable, Iterable
-from typing import Annotated, Any, Literal, Optional, Union
+from typing import Annotated, Any, Literal, Optional, Union, get_args
 
 from pydantic import (
     BaseModel,
@@ -101,7 +101,11 @@ class VarNode(BaseModel):
 class UnaryNode(BaseModel):
     model_config = ConfigDict(extra="forbid")
     t: Literal["un"] = "un"
-    op: Literal["neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "tan", "exp", "log", "log10", "bit_not"]
+    op: Literal[
+        "neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "tan", "exp", "log", "log10", "bit_not",
+        "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh",
+        "gamma", "erf", "erfc",
+    ]
     a: ASTExpr
 
 
@@ -127,6 +131,9 @@ class BinaryNode(BaseModel):
         "bit_or",
         "rotr32",
         "add_mod32",
+        "atan2",
+        "min",
+        "max",
     ]
     a: ASTExpr
     b: ASTExpr
@@ -286,13 +293,8 @@ def _entity_exists(
     return False
 
 
-_UNARY_OPS = {"neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "tan", "exp", "log", "log10", "bit_not"}
-_BINARY_OPS = {
-    "add", "sub", "mul", "div", "pow",
-    "geo", "wedge", "dot",
-    "and", "or", "eq", "lt", "gt",
-    "bit_xor", "bit_and", "bit_or", "rotr32", "add_mod32",
-}
+_UNARY_OPS = frozenset(get_args(UnaryNode.model_fields["op"].annotation))
+_BINARY_OPS = frozenset(get_args(BinaryNode.model_fields["op"].annotation))
 
 
 def validate_command(

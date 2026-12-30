@@ -153,12 +153,14 @@ pub enum CgrmCommand {
 
 pub const UNARY_OPS: &[&str] = &[
     "neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "tan", "exp", "log", "log10", "bit_not",
+    "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "gamma", "erf", "erfc",
 ];
 pub const BINARY_OPS: &[&str] = &[
     "add", "sub", "mul", "div", "pow",
     "geo", "wedge", "dot",
     "and", "or", "eq", "lt", "gt",
     "bit_xor", "bit_and", "bit_or", "rotr32", "add_mod32",
+    "atan2", "min", "max",
 ];
 pub const STATE_ACTIONS: &[&str] = &["list_entities", "clear", "stats", "verify"];
 

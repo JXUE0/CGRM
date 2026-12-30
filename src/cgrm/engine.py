@@ -107,6 +107,12 @@ _INTEGRATE_PANEL_TOL = 1e-11
 _INTEGRATE_TOTAL_TOL = 1e-9
 _INTEGRATE_MAX_SPLITS = 512
 
+# Functions of one dimensionless number, computed by DualNumber with or without uncertainty.
+_DUAL_FUNCS = frozenset({
+    "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "gamma", "erf", "erfc",
+})
+_ANGLE_FUNCS = frozenset({"asin", "acos", "atan", "atan2"})
+
 EvalValue = Union[float, bool, DualNumber, Quantity, torch.Tensor, Multivector]
 
 
@@ -118,6 +124,13 @@ def _unwrap_qty(v: EvalValue) -> tuple[EvalValue, Dims]:
 
 def _wrap_qty(v: Union[float, DualNumber], dims: Dims) -> Union[float, DualNumber, Quantity]:
     return Quantity(v, dims) if dims != ZERO_DIMS else v
+
+
+def _unit_label(node: Any, dims: Dims) -> str | None:
+    """Unit to report for a result; an inverse trigonometric function returns radians."""
+    if dims != ZERO_DIMS:
+        return format_dims(dims)
+    return "rad" if isinstance(node, (UnaryNode, BinaryNode)) and node.op in _ANGLE_FUNCS else None
 
 
 def _err_response(err: CGRMError) -> dict[str, Any]:
@@ -324,8 +337,9 @@ class CGRMEngine:
         dt_ms = (time.perf_counter() - t0) * 1000.0
         extra: dict[str, Any] = {"trace": trace_log} if trace_log is not None else {}
         val, out_dims = _unwrap_qty(val)
-        if out_dims != ZERO_DIMS:
-            extra["unit"] = format_dims(out_dims)
+        unit = _unit_label(cmd.expr, out_dims)
+        if unit is not None:
+            extra["unit"] = unit
 
         if isinstance(val, bool):
             if cmd.bind is not None:
@@ -438,14 +452,15 @@ class CGRMEngine:
                     last_expr = stmt.expr
                     if stmt.target is not None:
                         raw_v, v_dims = _unwrap_qty(val)
+                        unit = _unit_label(stmt.expr, v_dims)
                         if isinstance(raw_v, DualNumber):
                             prop = raw_v.propagate_uncertainty(self._merged_sigmas())
                             bres = self._bind(stmt.target, raw_v, v_dims)
                             if not bres["ok"]:
                                 raise _DomainError(bres["message"], hint=bres.get("hint"))
                             entry: dict[str, Any] = {"value": prop["value"], "err_rss": prop["err_rss"]}
-                            if v_dims != ZERO_DIMS:
-                                entry["unit"] = format_dims(v_dims)
+                            if unit is not None:
+                                entry["unit"] = unit
                             bound_summary[stmt.target] = entry
                         elif self._is_scalar(raw_v):
                             fval = float(raw_v)
@@ -454,8 +469,8 @@ class CGRMEngine:
                                 raise _DomainError(bres["message"], hint=bres.get("hint"))
                             if self._is_bitwise_expr(stmt.expr):
                                 bound_summary[stmt.target] = f"0x{int(fval) & 0xFFFFFFFF:08x}"
-                            elif v_dims != ZERO_DIMS:
-                                bound_summary[stmt.target] = {"value": fval, "unit": format_dims(v_dims)}
+                            elif unit is not None:
+                                bound_summary[stmt.target] = {"value": fval, "unit": unit}
                             else:
                                 bound_summary[stmt.target] = fval
                         else:
@@ -479,8 +494,9 @@ class CGRMEngine:
             extra["bound_vars"] = bound_summary
 
         last_raw, last_dims = _unwrap_qty(last_val)
-        if last_dims != ZERO_DIMS:
-            extra["unit"] = format_dims(last_dims)
+        unit = _unit_label(last_expr, last_dims)
+        if unit is not None:
+            extra["unit"] = unit
 
         if isinstance(last_raw, DualNumber):
             prop = last_raw.propagate_uncertainty(self._merged_sigmas())
@@ -861,7 +877,7 @@ class CGRMEngine:
                 raise _DimensionError(f"Bitwise 'bit_not' requires a dimensionless u32 operand, got [{format_dims(da)}].")
             res = float((~self._to_u32(a, op)) & 0xFFFFFFFF)
             path = "bitwise_u32"
-        elif op in ("sqrt", "sin", "cos", "tan", "exp", "log", "log10"):
+        elif op in _DUAL_FUNCS or op in ("sqrt", "sin", "cos", "tan", "exp", "log", "log10"):
             if op == "sqrt":
                 out_dims = dims_sqrt(da)
             elif da != ZERO_DIMS:
@@ -871,6 +887,8 @@ class CGRMEngine:
                 )
             if isinstance(a, DualNumber):
                 res = getattr(a, op)()
+            elif self._is_scalar(a) and op in _DUAL_FUNCS:
+                res = getattr(DualNumber.const(float(a)), op)().val
             elif self._is_scalar(a):
                 fa = float(a)
                 if op == "sqrt":
@@ -1043,6 +1061,20 @@ class CGRMEngine:
                     res = float(res_p)
             else:
                 raise _DomainError("Operator 'pow' requires two scalars.")
+        elif op in ("atan2", "min", "max"):
+            if not (self._is_scalar_or_dual(a) and self._is_scalar_or_dual(b)):
+                raise _DomainError(f"Function '{op}' requires numbers.")
+            if da != db:
+                raise _DimensionError(
+                    f"Function '{op}' requires operands with the same unit, got [{format_dims(da)}] and [{format_dims(db)}]."
+                )
+            picked = getattr(DualNumber.lift(a), op)(b)
+            out_dims = ZERO_DIMS if op == "atan2" else da
+            if isinstance(a, DualNumber) or isinstance(b, DualNumber):
+                res = picked
+                path = "dual_cl001"
+            else:
+                res = picked.val
         elif op in ("bit_xor", "bit_and", "bit_or", "rotr32", "add_mod32"):
             if da != ZERO_DIMS or db != ZERO_DIMS:
                 raise _DimensionError(f"Bitwise operator '{op}' requires dimensionless u32 operands.")

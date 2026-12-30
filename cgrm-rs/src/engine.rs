@@ -110,6 +110,34 @@ fn is_bitwise_dsl(node: &DslExpr) -> bool {
     }
 }
 
+/// Functions of one dimensionless number, computed by `DualNumber::function` with or without uncertainty.
+const DUAL_FUNCS: &[&str] = &[
+    "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "gamma", "erf", "erfc",
+];
+
+/// Unit to report for a result; an inverse trigonometric function returns radians.
+fn unit_label(op: Option<&str>, dims: Dims) -> Option<String> {
+    if dims != ZERO_DIMS {
+        return Some(format_dims(dims));
+    }
+    matches!(op, Some("asin" | "acos" | "atan" | "atan2")).then(|| "rad".to_string())
+}
+
+fn ast_op(node: &AstExpr) -> Option<&str> {
+    match node {
+        AstExpr::Un { op, .. } | AstExpr::Bin { op, .. } => Some(op),
+        _ => None,
+    }
+}
+
+fn dsl_op(node: &DslExpr) -> Option<&str> {
+    match node {
+        DslExpr::Ast(a) => ast_op(a),
+        DslExpr::Un { op, .. } | DslExpr::Bin { op, .. } => Some(op),
+        _ => None,
+    }
+}
+
 fn err_resp(err: &CgrmError) -> Value {
     json!({
         "ok": false,
@@ -423,8 +451,8 @@ impl CgrmEngine {
                 }
                 prop["ok"] = json!(true);
                 prop["kind"] = json!("dual");
-                if dims != ZERO_DIMS {
-                    prop["unit"] = json!(format_dims(dims));
+                if let Some(unit) = unit_label(ast_op(expr), dims) {
+                    prop["unit"] = json!(unit);
                 }
                 prop["latency_ms"] = json!(dt_ms);
                 prop
@@ -438,8 +466,8 @@ impl CgrmEngine {
                     ));
                 }
                 let mut obj = json!({ "ok": true, "kind": "scalar", "value": x, "latency_ms": dt_ms });
-                if dims != ZERO_DIMS {
-                    obj["unit"] = json!(format_dims(dims));
+                if let Some(unit) = unit_label(ast_op(expr), dims) {
+                    obj["unit"] = json!(unit);
                 }
                 if let Some(bname) = bind {
                     match check_stored(self.model.bind_scalar(bname, x, None, dims, BTreeMap::new())) {
@@ -519,6 +547,7 @@ impl CgrmEngine {
         };
         let mut last_val = EvalValue::Scalar(0.0, ZERO_DIMS);
         let mut last_is_bit = false;
+        let mut last_op: Option<&str> = None;
         let mut bound_map = serde_json::Map::new();
 
         for iter_idx in 0..repeat {
@@ -532,6 +561,7 @@ impl CgrmEngine {
                     Err(e) => return err_resp(&e),
                 };
                 last_is_bit = is_bitwise_dsl(&stmt.expr);
+                last_op = dsl_op(&stmt.expr);
                 if let Some(target) = &stmt.target {
                     match &val {
                         EvalValue::Dual(d, dims) => {
@@ -542,8 +572,8 @@ impl CgrmEngine {
                             if let Err(e) = check_stored(self.model.bind_scalar(target, v, Some(e), *dims, d.partials.clone())) {
                                 return err_resp(&e);
                             }
-                            if *dims != ZERO_DIMS {
-                                bound_map.insert(target.clone(), json!({"value": v, "err_rss": e, "unit": format_dims(*dims)}));
+                            if let Some(unit) = unit_label(last_op, *dims) {
+                                bound_map.insert(target.clone(), json!({"value": v, "err_rss": e, "unit": unit}));
                             } else {
                                 bound_map.insert(target.clone(), json!({"value": v, "err_rss": e}));
                             }
@@ -554,8 +584,8 @@ impl CgrmEngine {
                             }
                             if last_is_bit {
                                 bound_map.insert(target.clone(), json!(format!("0x{:08x}", (*x as u64 & 0xFFFF_FFFF) as u32)));
-                            } else if *dims != ZERO_DIMS {
-                                bound_map.insert(target.clone(), json!({"value": x, "unit": format_dims(*dims)}));
+                            } else if let Some(unit) = unit_label(last_op, *dims) {
+                                bound_map.insert(target.clone(), json!({"value": x, "unit": unit}));
                             } else {
                                 bound_map.insert(target.clone(), json!(x));
                             }
@@ -579,8 +609,8 @@ impl CgrmEngine {
                 let mut prop = d.propagate_json(&sigmas);
                 prop["ok"] = json!(true);
                 prop["kind"] = json!("dual");
-                if dims != ZERO_DIMS {
-                    prop["unit"] = json!(format_dims(dims));
+                if let Some(unit) = unit_label(last_op, dims) {
+                    prop["unit"] = json!(unit);
                 }
                 prop["latency_ms"] = json!(dt_ms);
                 prop
@@ -588,8 +618,8 @@ impl CgrmEngine {
             EvalValue::Bool(b) => json!({ "ok": true, "kind": "bool", "value": b, "latency_ms": dt_ms }),
             EvalValue::Scalar(x, dims) => {
                 let mut obj = json!({ "ok": true, "kind": "scalar", "value": x, "latency_ms": dt_ms });
-                if dims != ZERO_DIMS {
-                    obj["unit"] = json!(format_dims(dims));
+                if let Some(unit) = unit_label(last_op, dims) {
+                    obj["unit"] = json!(unit);
                 }
                 if last_is_bit {
                     obj["hex"] = json!(format!("0x{:08x}", (x as u64 & 0xFFFF_FFFF) as u32));
@@ -1102,6 +1132,26 @@ impl CgrmEngine {
                 }
                 _ => Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires a scalar operand."), None)),
             },
+            _ if DUAL_FUNCS.contains(&op) => {
+                let Some((d, da)) = lift_dual(&a) else {
+                    return Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires a scalar operand."), None));
+                };
+                if da != ZERO_DIMS {
+                    return Err(CgrmError::new(
+                        "ERR_DIMENSION_MISMATCH",
+                        format!("Transcendental '{op}()' requires a dimensionless operand, got [{}].", format_dims(da)),
+                        None,
+                    ));
+                }
+                let r = d
+                    .function(op)
+                    .unwrap_or_else(|| Err(format!("Unknown function '{op}'.")))
+                    .map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))?;
+                Ok(match a {
+                    EvalValue::Dual(..) => EvalValue::Dual(r, ZERO_DIMS),
+                    _ => EvalValue::Scalar(r.val, ZERO_DIMS),
+                })
+            }
             _ => Err(CgrmError::new("ERR_INVALID_OP", format!("Unknown unary operator '{op}'."), None)),
         }?;
         if let Some(log) = trace_log {
@@ -1162,6 +1212,31 @@ impl CgrmEngine {
                     _ => ua.wrapping_add(ub),
                 };
                 Ok(EvalValue::Scalar(out as f64, ZERO_DIMS))
+            }
+            "atan2" | "min" | "max" => {
+                let (Some((da, dma)), Some((db, dmb))) = (lift_dual(&a), lift_dual(&b)) else {
+                    return Err(CgrmError::new("ERR_DOMAIN", format!("Function '{op}' requires numbers."), None));
+                };
+                if dma != dmb {
+                    return Err(CgrmError::new(
+                        "ERR_DIMENSION_MISMATCH",
+                        format!(
+                            "Function '{op}' requires operands with the same unit, got [{}] and [{}].",
+                            format_dims(dma),
+                            format_dims(dmb)
+                        ),
+                        None,
+                    ));
+                }
+                let r = if op == "atan2" { da.atan2(&db) } else { da.pick(&db, op) }
+                    .map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))?;
+                let out_dims = if op == "atan2" { ZERO_DIMS } else { dma };
+                if matches!(a, EvalValue::Dual(..)) || matches!(b, EvalValue::Dual(..)) {
+                    path = "dual_cl001";
+                    Ok(EvalValue::Dual(r, out_dims))
+                } else {
+                    Ok(EvalValue::Scalar(r.val, out_dims))
+                }
             }
             "add" | "sub" => {
                 if matches!(a, EvalValue::Dual(_, _)) || matches!(b, EvalValue::Dual(_, _)) {

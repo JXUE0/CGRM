@@ -4,9 +4,26 @@ use crate::schema::AstExpr;
 
 const UNARY_FUNCS: &[&str] = &[
     "neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "tan", "exp", "log", "log10", "bit_not",
+    "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "gamma", "erf", "erfc",
 ];
-const BINARY_FUNCS: &[&str] = &["pow", "rotr32", "dot", "wedge", "geo"];
-const VARIADIC_FUNCS: &[&str] = &["add_mod32", "bit_xor", "bit_and", "bit_or"];
+const BINARY_FUNCS: &[&str] = &["pow", "rotr32", "dot", "wedge", "geo", "atan2"];
+const VARIADIC_FUNCS: &[&str] = &["add_mod32", "bit_xor", "bit_and", "bit_or", "min", "max"];
+
+/// Names a model may know from other languages, and what to write here.
+const OTHER_NAMES: &[(&str, &str)] = &[
+    ("arcsin", "asin"),
+    ("arccos", "acos"),
+    ("arctan", "atan"),
+    ("arctan2", "atan2"),
+    ("arcsinh", "asinh"),
+    ("arccosh", "acosh"),
+    ("arctanh", "atanh"),
+    ("ln", "log (natural logarithm)"),
+    ("log2", "log(x) / log(2)"),
+    ("cbrt", "x**(1/3)"),
+    ("factorial", "gamma(n + 1)"),
+    ("tgamma", "gamma"),
+];
 
 #[derive(Debug, Clone)]
 pub enum DslExpr {
@@ -538,7 +555,10 @@ impl Parser {
             }
             return Ok(acc);
         }
-        Err(format!("Unknown DSL function '{name}'."))
+        match OTHER_NAMES.iter().find(|(other, _)| *other == name) {
+            Some((_, here)) => Err(format!("Unknown DSL function '{name}'. Use {here}.")),
+            None => Err(format!("Unknown DSL function '{name}'.")),
+        }
     }
 }
 

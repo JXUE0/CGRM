@@ -4,7 +4,8 @@ Zero Python eval() or exec(). Supports:
   - Decimal numbers, scientific notation, and 32-bit hex literals (0x6a09e667)
   - Identifiers (Unicode/Spanish friendly) and indexed variable lookup (k[i] -> k0, k1, ...)
   - Standard precedence: ** (pow), unary (-, ~, not), (*, /), (+, -), &, ^, |, (==, <, >), and, or
-  - Unary/binary/variadic function calls: sqrt, sin, cos, exp, log, abs, inv, rev, bit_not,
+  - Unary/binary/variadic function calls: sqrt, sin, cos, tan, exp, log, log10, asin, acos, atan,
+    atan2, sinh, cosh, tanh, asinh, acosh, atanh, gamma, erf, erfc, abs, min, max, inv, rev, bit_not,
     pow, rotr32, dot, wedge, geo, add_mod32, bit_xor, bit_and, bit_or
   - Multi-statement programs separated by ';' or newlines with assignments (`var = expr`)
 """
@@ -16,9 +17,20 @@ from typing import Any
 
 from cgrm.schema import ASTExpr, BinaryNode, ConstNode, UnaryNode, VarNode
 
-_UNARY_FUNCS = frozenset({"neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "tan", "exp", "log", "log10", "bit_not"})
-_BINARY_FUNCS = frozenset({"pow", "rotr32", "dot", "wedge", "geo"})
-_VARIADIC_FUNCS = frozenset({"add_mod32", "bit_xor", "bit_and", "bit_or"})
+_UNARY_FUNCS = frozenset({
+    "neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "tan", "exp", "log", "log10", "bit_not",
+    "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "gamma", "erf", "erfc",
+})
+_BINARY_FUNCS = frozenset({"pow", "rotr32", "dot", "wedge", "geo", "atan2"})
+_VARIADIC_FUNCS = frozenset({"add_mod32", "bit_xor", "bit_and", "bit_or", "min", "max"})
+
+# Names a model may know from other languages, and what to write here.
+_OTHER_NAMES = {
+    "arcsin": "asin", "arccos": "acos", "arctan": "atan", "arctan2": "atan2",
+    "arcsinh": "asinh", "arccosh": "acosh", "arctanh": "atanh",
+    "ln": "log (natural logarithm)", "log2": "log(x) / log(2)", "cbrt": "x**(1/3)",
+    "factorial": "gamma(n + 1)", "tgamma": "gamma",
+}
 
 _TOKEN_RX = re.compile(
     r"""
@@ -334,6 +346,8 @@ class _Parser:
             for nxt in args[1:]:
                 acc = BinaryNode.model_construct(t="bin", op=name, a=acc, b=nxt)
             return acc
+        if name in _OTHER_NAMES:
+            raise DSLSyntaxError(f"Unknown DSL function '{name}'. Use {_OTHER_NAMES[name]}.")
         raise DSLSyntaxError(
             f"Unknown DSL function '{name}'. Supported: {sorted(_UNARY_FUNCS | _BINARY_FUNCS | _VARIADIC_FUNCS | {'molar_mass', 'solve', 'integrate'})}"
         )

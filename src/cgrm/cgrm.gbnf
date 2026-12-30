@@ -58,11 +58,14 @@ binary-node ::= "{" ws
 ws "}"
 
 unary-op  ::= "\"neg\"" | "\"not\"" | "\"abs\"" | "\"inv\"" | "\"rev\""
-            | "\"sqrt\"" | "\"sin\"" | "\"cos\"" | "\"exp\"" | "\"log\"" | "\"bit_not\""
+            | "\"sqrt\"" | "\"sin\"" | "\"cos\"" | "\"tan\"" | "\"exp\"" | "\"log\"" | "\"log10\"" | "\"bit_not\""
+            | "\"asin\"" | "\"acos\"" | "\"atan\"" | "\"sinh\"" | "\"cosh\"" | "\"tanh\""
+            | "\"asinh\"" | "\"acosh\"" | "\"atanh\"" | "\"gamma\"" | "\"erf\"" | "\"erfc\""
 binary-op ::= "\"add\"" | "\"sub\"" | "\"mul\"" | "\"div\"" | "\"pow\""
             | "\"geo\"" | "\"wedge\"" | "\"dot\""
             | "\"and\"" | "\"or\"" | "\"eq\"" | "\"lt\"" | "\"gt\""
             | "\"bit_xor\"" | "\"bit_and\"" | "\"bit_or\"" | "\"rotr32\"" | "\"add_mod32\""
+            | "\"atan2\"" | "\"min\"" | "\"max\""
 
 # --- Lexical primitives (Unicode/Spanish friendly) ---
 ident-lead ::= [a-zA-Z\xC0-\xD6\xD8-\xF6\xF8-\xFF\u0100-\u024F]
