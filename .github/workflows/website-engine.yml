@@ -45,22 +45,23 @@ jobs:
   commit:
     name: Commit the built engine
     needs: build
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.head_ref == 'claude/project-thread-bye85j'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.head_ref || 'main' }}
       - uses: actions/download-artifact@v4
         with:
           name: cgrm_engine
           path: worker
       - name: Commit if it changed
         run: |
-          git diff --quiet -- worker/cgrm_engine.wasm && exit 0
+          git add worker/cgrm_engine.wasm
+          git diff --cached --quiet && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "build: update the website engine" -- worker/cgrm_engine.wasm
+          git commit -m "build: update the website engine"
           git push
