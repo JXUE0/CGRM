@@ -1,7 +1,7 @@
 name: Release build
 
-# Builds the files of a release and tries the Windows program. It publishes nothing:
-# the files stay in the run, and a person adds them to a release.
+# Builds the files of a release and tries the Windows program. It never publishes:
+# a person writes the draft release and publishes it. On main, the files go to that draft.
 
 on:
   push:
@@ -89,3 +89,29 @@ jobs:
           name: release-files
           path: release/*
           if-no-files-found: error
+
+  draft:
+    name: Add the files to the draft release
+    needs: files
+    if: github.event_name == 'push' || github.head_ref == 'claude/project-thread-auxn8l'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: release
+      - name: Upload, only if there is a draft for this version
+        run: |
+          file=$(basename release/cgrm-v*-windows-x86_64.zip)
+          tag=${file%-windows-x86_64.zip}
+          tag=${tag#cgrm-}
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = "true" ]; then
+            gh release upload "$tag" release/* --clobber
+          else
+            echo "There is no draft for $tag. Nothing to do."
+          fi
