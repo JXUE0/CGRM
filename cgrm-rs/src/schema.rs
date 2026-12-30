@@ -182,6 +182,40 @@ where
     scored.into_iter().take(n).map(|(_, s)| s).collect()
 }
 
+/// Suggest declared names for an undefined variable, starting with one that differs only in case.
+pub fn undefined_variable_hint<'a, I, J>(token: &str, scalar_names: I, other_names: J) -> String
+where
+    I: IntoIterator<Item = &'a String>,
+    J: IntoIterator<Item = &'a String>,
+{
+    let mut numeric: Vec<String> = scalar_names.into_iter().cloned().collect();
+    numeric.extend(crate::science::CODATA_NAMES.iter().map(|n| n.to_string()));
+    numeric.sort();
+    numeric.dedup();
+    let low = token.to_lowercase();
+    let same_letters: Vec<String> = numeric
+        .iter()
+        .filter(|n| n.to_lowercase() == low)
+        .map(|n| format!("'{n}'"))
+        .collect();
+    if !same_letters.is_empty() {
+        return format!(
+            "Variable names are case-sensitive. Did you mean {}?",
+            same_letters.join(" or ")
+        );
+    }
+    if token == "i" {
+        return "'i' is the loop counter only when 'repeat' > 1. Declare it with assert to use it as a variable.".into();
+    }
+    let others: Vec<&String> = other_names.into_iter().collect();
+    let close = close_matches(token, numeric.iter().chain(others.iter().copied()), 3);
+    if close.is_empty() {
+        "Declare it first with assert.".into()
+    } else {
+        format!("Similar: {close:?}")
+    }
+}
+
 fn validate_ast_syntax(node: &mut AstExpr, vars: &mut Vec<String>) -> Result<(), CgrmError> {
     match node {
         AstExpr::Num { v } => {
@@ -336,7 +370,6 @@ where
             || known_entities.contains(token)
             || known_entities.contains(&low)
             || scalar_vars.contains(token)
-            || scalar_vars.contains(&low)
             || resolver(token).is_some()
     };
 
@@ -506,16 +539,7 @@ where
                 validate_ast_syntax(ast_expr, &mut vars)?;
                 for v in vars {
                     if !entity_exists(&v) {
-                        let close = close_matches(
-                            &v,
-                            known_entities.iter().chain(scalar_vars.iter()),
-                            3,
-                        );
-                        let hint = if close.is_empty() {
-                            "Declare it first with assert.".into()
-                        } else {
-                            format!("Similar: {close:?}")
-                        };
+                        let hint = undefined_variable_hint(&v, scalar_vars, known_entities);
                         return Err(CgrmError::new(
                             "ERR_UNKNOWN_ENTITY",
                             format!("Undefined variable '{v}'."),

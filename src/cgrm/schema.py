@@ -253,6 +253,21 @@ def _close_matches(token: str, candidates: Iterable[str], n: int = 3) -> list[st
     return matches
 
 
+def undefined_variable_hint(token: str, scalar_names: Iterable[str], other_names: Iterable[str] = ()) -> str:
+    """Suggest declared names for an undefined variable, starting with one that differs only in case."""
+    from cgrm.science import CODATA_CONSTANTS
+
+    numeric = [*scalar_names, *CODATA_CONSTANTS]
+    same_letters = sorted({n for n in numeric if n.lower() == token.lower()})
+    if same_letters:
+        options = " or ".join(f"'{n}'" for n in same_letters)
+        return f"Variable names are case-sensitive. Did you mean {options}?"
+    if token == "i":
+        return "'i' is the loop counter only when 'repeat' > 1. Declare it with assert to use it as a variable."
+    close = _close_matches(token, [*numeric, *other_names])
+    return f"Similar: {close}" if close else "Declare it first with assert."
+
+
 def _entity_exists(
     token: str,
     known_entities: set[str],
@@ -264,7 +279,7 @@ def _entity_exists(
     low = token.lower()
     if token in CODATA_CONSTANTS or token in known_entities or low in known_entities:
         return True
-    if token in scalar_vars or low in scalar_vars:
+    if token in scalar_vars:
         return True
     if resolver is not None and resolver(token) is not None:
         return True
@@ -357,14 +372,12 @@ def validate_command(
                 hint="Provide either {\"op\":\"eval\",\"expr\":...} or {\"op\":\"eval\",\"code\":\"...\"}.",
             )
         if cmd.expr is not None:
-            all_vars = known_entities | scalars
             for var in _extract_vars(cmd.expr):
                 if not _entity_exists(var, known_entities, scalars, resolver):
-                    close = _close_matches(var, all_vars)
                     return CGRMError(
                         code="ERR_UNKNOWN_ENTITY",
                         message=f"Undefined variable '{var}'.",
-                        hint=f"Similar: {close}" if close else "Declare it first with assert.",
+                        hint=undefined_variable_hint(var, scalars, known_entities),
                     )
 
     return cmd

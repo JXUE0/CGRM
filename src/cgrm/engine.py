@@ -47,6 +47,7 @@ from cgrm.schema import (
     StateCmd,
     UnaryNode,
     VarNode,
+    undefined_variable_hint,
     validate_command,
 )
 
@@ -95,6 +96,17 @@ class Multivector:
         }
 
 
+# solve(): stop when the Newton step is this small relative to x.
+_SOLVE_REL_TOL = 1e-13
+_SOLVE_STALL_TOL = 6e-8
+_SOLVE_MAX_ITERATIONS = 256
+
+# integrate(): starting panels, how closely a panel must match its halves, and the refinement limit.
+_INTEGRATE_PANELS = 8
+_INTEGRATE_PANEL_TOL = 1e-11
+_INTEGRATE_TOTAL_TOL = 1e-9
+_INTEGRATE_MAX_SPLITS = 512
+
 EvalValue = Union[float, bool, DualNumber, Quantity, torch.Tensor, Multivector]
 
 
@@ -119,12 +131,10 @@ class CGRMEngine:
         self.model = model
 
     def _resolve_entity(self, name: str) -> str | None:
+        """Resolve a concept (case-insensitive) or, failing that, a numeric variable (case-sensitive)."""
         rw = self.model.resolve_word(name)
         if rw is not None:
             return rw
-        sc = self.model._resolve_scalar_key(name)
-        if sc is not None:
-            return sc
         low = re.sub(r"\s+", " ", unicodedata.normalize("NFC", name).strip().lower())
         if low in self.model.axioms_index:
             return low
@@ -132,7 +142,7 @@ class CGRMEngine:
         for k in self.model.axioms_index:
             if strip_accents(k) == low_no:
                 return k
-        return None
+        return self.model._resolve_scalar_key(name)
 
     def _canonical_relation(self, rel: str) -> str:
         if rel in self.model.rotors:
@@ -199,6 +209,7 @@ class CGRMEngine:
     def _exec_query(self, cmd: QueryCmd) -> dict[str, Any]:
         t0 = time.perf_counter()
         s = "?" if cmd.s == "?" else (self._resolve_entity(cmd.s) or cmd.s.lower())
+        scalar_key = None if cmd.s == "?" else self.model._resolve_scalar_key(cmd.s)
         r = "?" if cmd.r == "?" else self._canonical_relation(cmd.r)
         o = "?" if cmd.o == "?" else (self._resolve_entity(cmd.o) or cmd.o.lower())
 
@@ -215,7 +226,7 @@ class CGRMEngine:
 
         # A) Scalar store matches
         for sc_ent, (sc_rel, sc_val) in self.model.scalar_store.items():
-            if (s == "?" or s == sc_ent) and (r == "?" or r.lower() == sc_rel.lower()) and o == "?":
+            if (s == "?" or scalar_key == sc_ent) and (r == "?" or r.lower() == sc_rel.lower()) and o == "?":
                 _add(sc_ent, sc_rel, sc_val, 1.0, "scalar")
 
         # B) Exact axioms_index matches
@@ -270,7 +281,15 @@ class CGRMEngine:
     def _merged_sigmas(self) -> dict[str, float]:
         sigmas = {k: c.err for k, c in CODATA_CONSTANTS.items() if c.err > 0.0}
         sigmas.update(self.model.scalar_err_store)
+        sigmas.update(self.model.retired_err_store)
         return sigmas
+
+    def _bind(self, name: str, raw: Union[float, DualNumber], dims: Dims) -> dict[str, Any]:
+        """Store an evaluated result, keeping its derivatives so later expressions stay correlated."""
+        if isinstance(raw, DualNumber):
+            err = float(raw.propagate_uncertainty(self._merged_sigmas())["err_rss"])
+            return self.model.assert_scalar(name, "bound", raw.val, err=err, dims_override=dims, partials=raw.partials)
+        return self.model.assert_scalar(name, "bound", float(raw), dims_override=dims)
 
     @torch.no_grad()
     def _exec_eval(self, cmd: EvalCmd) -> dict[str, Any]:
@@ -309,9 +328,7 @@ class CGRMEngine:
         if isinstance(val, DualNumber):
             prop = val.propagate_uncertainty(self._merged_sigmas())
             if cmd.bind is not None:
-                bound_res = self.model.assert_scalar(
-                    cmd.bind, "bound", float(prop["value"]), err=float(prop["err_rss"]), dims_override=out_dims
-                )
+                bound_res = self._bind(cmd.bind, val, out_dims)
                 if not bound_res["ok"]:
                     return _err_response(CGRMError(code=bound_res["code"], message=bound_res["message"]))
                 extra["bound"] = bound_res["entity"]
@@ -322,7 +339,7 @@ class CGRMEngine:
                     CGRMError(code="ERR_DOMAIN", message="Evaluation produced a non-finite float64 result.")
                 )
             if cmd.bind is not None:
-                bound_res = self.model.assert_scalar(cmd.bind, "bound", val, dims_override=out_dims)
+                bound_res = self._bind(cmd.bind, val, out_dims)
                 if not bound_res["ok"]:
                     return _err_response(CGRMError(code=bound_res["code"], message=bound_res["message"]))
                 extra["bound"] = bound_res["entity"]
@@ -398,7 +415,7 @@ class CGRMEngine:
         bound_summary: dict[str, Any] = {}
         try:
             for iter_idx in range(cmd.repeat):
-                loop_vars: dict[str, EvalValue] = {"i": float(iter_idx)}
+                loop_vars: dict[str, EvalValue] = {"i": float(iter_idx)} if cmd.repeat > 1 else {}
                 for stmt in stmts:
                     val = self._eval_node(stmt.expr, prefer_vector=False, trace_log=trace_log, loop_vars=loop_vars)
                     last_val = val
@@ -407,9 +424,7 @@ class CGRMEngine:
                         raw_v, v_dims = _unwrap_qty(val)
                         if isinstance(raw_v, DualNumber):
                             prop = raw_v.propagate_uncertainty(self._merged_sigmas())
-                            bres = self.model.assert_scalar(
-                                stmt.target, "bound", float(prop["value"]), err=float(prop["err_rss"]), dims_override=v_dims
-                            )
+                            bres = self._bind(stmt.target, raw_v, v_dims)
                             if not bres["ok"]:
                                 raise _DomainError(bres["message"])
                             entry: dict[str, Any] = {"value": prop["value"], "err_rss": prop["err_rss"]}
@@ -418,7 +433,7 @@ class CGRMEngine:
                             bound_summary[stmt.target] = entry
                         elif self._is_scalar(raw_v):
                             fval = float(raw_v)
-                            bres = self.model.assert_scalar(stmt.target, "bound", fval, dims_override=v_dims)
+                            bres = self._bind(stmt.target, fval, v_dims)
                             if not bres["ok"]:
                                 raise _DomainError(bres["message"])
                             if self._is_bitwise_expr(stmt.expr):
@@ -473,9 +488,8 @@ class CGRMEngine:
     def _lookup_var(self, name: str, prefer_vector: bool, loop_vars: dict[str, EvalValue] | None = None) -> EvalValue:
         if not prefer_vector and loop_vars is not None and name in loop_vars:
             return loop_vars[name]
-        canon = self._resolve_entity(name) or name.strip().lower()
         if prefer_vector:
-            v = self.model.vec(canon)
+            v = self.model.vec(name)
             if v is not None:
                 return v.to(dtype=torch.float64)
             raise _DomainError(
@@ -483,19 +497,26 @@ class CGRMEngine:
                 hint="Use an entity present in vault for dot/wedge/geo.",
             )
 
-        if canon in self.model.scalar_store:
-            val = float(self.model.scalar_store[canon][1])
-            dims = self.model.scalar_dims_store.get(canon, ZERO_DIMS)
-            inner: Union[float, DualNumber] = DualNumber.variable(canon, val) if canon in self.model.scalar_err_store else val
-            return _wrap_qty(inner, dims)
+        key = self.model._resolve_scalar_key(name)
+        if key is not None:
+            inner: Union[float, DualNumber] = float(self.model.scalar_store[key][1])
+            if key in self.model.scalar_partials_store:
+                inner = DualNumber(inner, dict(self.model.scalar_partials_store[key]))
+            elif key in self.model.scalar_err_store:
+                inner = DualNumber.variable(key, inner)
+            return _wrap_qty(inner, self.model.scalar_dims_store.get(key, ZERO_DIMS))
         if name in CODATA_CONSTANTS:
             c = CODATA_CONSTANTS[name]
             inner_c: Union[float, DualNumber] = DualNumber.variable(name, c.value) if c.err > 0.0 else c.value
             return _wrap_qty(inner_c, c.dims)
-        v = self.model.vec(canon)
+        # A number declared as 'M' must not silently turn into the concept vector 'm'.
+        case_clash = any(k.lower() == name.lower() for k in self.model.scalar_store)
+        v = None if case_clash else self.model.vec(name)
         if v is not None:
             return v.to(dtype=torch.float64)
-        raise _DomainError(f"Variable '{name}' is not defined.", hint="Declare it first with assert.")
+        raise _DomainError(
+            f"Variable '{name}' is not defined.", hint=undefined_variable_hint(name, self.model.scalar_store)
+        )
 
     @staticmethod
     def _is_scalar(val: EvalValue) -> bool:
@@ -604,71 +625,154 @@ class CGRMEngine:
             return self._eval_binary(node, prefer_vector=prefer_vector, trace_log=trace_log, loop_vars=loop_vars)
         raise _DomainError(f"Unsupported AST node: {type(node).__name__}")
 
-    def _eval_solve(self, node: SolveNode, loop_vars: dict[str, EvalValue] | None = None) -> float:
+    @staticmethod
+    def _as_dual(raw: EvalValue, what: str) -> DualNumber:
+        if isinstance(raw, DualNumber):
+            return raw
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+            return DualNumber.const(float(raw))
+        raise _DomainError(f"{what} must evaluate to a scalar.")
+
+    def _eval_solve(self, node: SolveNode, loop_vars: dict[str, EvalValue] | None = None) -> Union[float, DualNumber]:
+        """Newton-Raphson root. Converges on the step relative to x, so equations in tiny units work.
+
+        The root carries the uncertainty of the variables in the equation: dx/dp = -(df/dp) / (df/dx).
+        """
         x0_val, x0_dims = _unwrap_qty(self._eval_node(node.x0, prefer_vector=False, trace_log=None, loop_vars=loop_vars))
         if x0_dims != ZERO_DIMS or not self._is_scalar_or_dual(x0_val):
             raise _DomainError("solve() initial guess x0 must be a dimensionless scalar.")
         x = float(x0_val.val if isinstance(x0_val, DualNumber) else x0_val)
         base_vars = dict(loop_vars) if loop_vars else {}
         solve_key = f"__solve_{node.var}"
-        for _ in range(64):
+
+        def residual(at: float) -> DualNumber:
             local = dict(base_vars)
-            local[node.var] = DualNumber.variable(solve_key, x)
-            out_raw, _ = _unwrap_qty(self._eval_node(node.expr, prefer_vector=False, trace_log=None, loop_vars=local))
-            if isinstance(out_raw, DualNumber):
-                fx = out_raw.val
-                dfx = out_raw.partials.get(solve_key, 0.0)
-            elif self._is_scalar(out_raw):
-                fx = float(out_raw)
-                dfx = 0.0
-            else:
-                raise _DomainError("solve() expression must evaluate to a scalar.")
-            if abs(fx) < 1e-13:
-                return x
-            if abs(dfx) < 1e-15 or not math.isfinite(dfx):
+            local[node.var] = DualNumber.variable(solve_key, at)
+            raw, _ = _unwrap_qty(self._eval_node(node.expr, prefer_vector=False, trace_log=None, loop_vars=local))
+            return self._as_dual(raw, "solve() expression")
+
+        def root(at: float) -> Union[float, DualNumber]:
+            f = residual(at)
+            others = {k: g for k, g in f.partials.items() if k != solve_key}
+            if not others:
+                return at
+            slope = f.partials.get(solve_key, 0.0)
+            if slope == 0.0:
+                raise _DomainError(f"solve() cannot propagate uncertainty: zero derivative at the root {node.var}={at}.")
+            return DualNumber(at, {k: -g / slope for k, g in others.items()})
+
+        best_x, best_f = x, math.inf
+        for _ in range(_SOLVE_MAX_ITERATIONS):
+            f = residual(x)
+            if f.val == 0.0:
+                return root(x)
+            dfx = f.partials.get(solve_key, 0.0)
+            if dfx == 0.0 or not math.isfinite(dfx):
                 raise _DomainError(f"solve() zero or non-finite derivative at {node.var}={x}.")
-            step = fx / dfx
+            step = f.val / dfx
             x_next = x - step
             if not math.isfinite(x_next):
                 raise _DomainError("solve() diverged to a non-finite value.")
+            # Rounding noise can stop the residual from shrinking before the step is tiny (double roots).
+            if abs(f.val) >= best_f and abs(step) <= _SOLVE_STALL_TOL * abs(x):
+                return root(best_x)
+            if abs(f.val) < best_f:
+                best_x, best_f = x, abs(f.val)
             x = x_next
-            if abs(step) <= 1e-13 * max(1.0, abs(x)):
-                return x
-        raise _DomainError(f"solve() did not converge within 64 Newton-Raphson iterations (last {node.var}={x}).")
+            if abs(step) <= _SOLVE_REL_TOL * abs(x):
+                return root(x)
+        raise _DomainError(
+            f"solve() did not converge within {_SOLVE_MAX_ITERATIONS} Newton-Raphson iterations (last {node.var}={x})."
+        )
 
-    def _eval_integrate(self, node: IntegrateNode, loop_vars: dict[str, EvalValue] | None = None) -> float:
+    def _eval_integrate(self, node: IntegrateNode, loop_vars: dict[str, EvalValue] | None = None) -> EvalValue:
+        """Adaptive 16-point Gauss-Legendre quadrature that keeps the unit and uncertainty of the integrand.
+
+        Each panel is compared with its two halves and split until both agree. A divergent integral never
+        agrees and returns ERR_DOMAIN. A feature much narrower than (b - a) / 256 can still go unseen.
+        """
         a_val, a_dims = _unwrap_qty(self._eval_node(node.a, prefer_vector=False, trace_log=None, loop_vars=loop_vars))
         b_val, b_dims = _unwrap_qty(self._eval_node(node.b, prefer_vector=False, trace_log=None, loop_vars=loop_vars))
         if a_dims != ZERO_DIMS or b_dims != ZERO_DIMS or not (self._is_scalar_or_dual(a_val) and self._is_scalar_or_dual(b_val)):
             raise _DomainError("integrate() bounds a and b must be dimensionless scalars.")
-        fa = float(a_val.val if isinstance(a_val, DualNumber) else a_val)
-        fb = float(b_val.val if isinstance(b_val, DualNumber) else b_val)
-        if fa == fb:
-            return 0.0
+        lower, upper = DualNumber.lift(a_val), DualNumber.lift(b_val)
         base_vars = dict(loop_vars) if loop_vars else {}
-        panels = 8
-        h = (fb - fa) / panels
-        total = 0.0
-        for p in range(panels):
-            x_lo = fa + p * h
-            mid = x_lo + 0.5 * h
-            half = 0.5 * h
-            panel_sum = 0.0
+        dims: Dims = ZERO_DIMS
+
+        def integrand(at: float) -> DualNumber:
+            nonlocal dims
+            local = dict(base_vars)
+            local[node.var] = at
+            raw, dims = _unwrap_qty(self._eval_node(node.expr, prefer_vector=False, trace_log=None, loop_vars=local))
+            return self._as_dual(raw, "integrate() integrand")
+
+        # Integral and integral of the magnitude, for the value (key "") and for each partial derivative.
+        def panel(lo: float, hi: float) -> dict[str, tuple[float, float]]:
+            mid, half = 0.5 * (lo + hi), 0.5 * (hi - lo)
+            acc: dict[str, tuple[float, float]] = {}
             for xi, wi in GAUSS_LEGENDRE_16:
-                local = dict(base_vars)
-                local[node.var] = mid + half * xi
-                y_raw, _ = _unwrap_qty(self._eval_node(node.expr, prefer_vector=False, trace_log=None, loop_vars=local))
-                if isinstance(y_raw, DualNumber):
-                    yv = y_raw.val
-                elif self._is_scalar(y_raw):
-                    yv = float(y_raw)
-                else:
-                    raise _DomainError("integrate() integrand must evaluate to a scalar.")
-                panel_sum += wi * yv
-            total += half * panel_sum
-        if not math.isfinite(total):
+                y = integrand(mid + half * xi)
+                for key, g in (("", y.val), *y.partials.items()):
+                    total, size = acc.get(key, (0.0, 0.0))
+                    acc[key] = (total + wi * g, size + wi * abs(g))
+            return {key: (half * total, abs(half) * size) for key, (total, size) in acc.items()}
+
+        zero = (0.0, 0.0)
+        h = (upper.val - lower.val) / _INTEGRATE_PANELS
+        edges = [lower.val + p * h for p in range(_INTEGRATE_PANELS)] + [upper.val]
+        pending = [(lo, hi, panel(lo, hi)) for lo, hi in zip(edges, edges[1:])]
+        scale: dict[str, float] = {}
+        for _, _, whole in pending:
+            for key, (_, size) in whole.items():
+                scale[key] = scale.get(key, 0.0) + size
+        pending.reverse()
+
+        totals: dict[str, float] = {}
+        sizes: dict[str, float] = {}
+        errors: dict[str, float] = {}
+        splits = 0
+        not_converged = _DomainError(
+            f"integrate() did not converge on [{lower.val:g}, {upper.val:g}]; the integral may diverge.",
+            hint="Check for a singularity inside the interval, or split the integral around it.",
+        )
+        while pending:
+            lo, hi, whole = pending.pop()
+            mid = 0.5 * (lo + hi)
+            if lo != hi and mid in (lo, hi):
+                raise not_converged
+            left, right = panel(lo, mid), panel(mid, hi)
+            keys = sorted({*whole, *left, *right})
+            halves = {
+                k: (left.get(k, zero)[0] + right.get(k, zero)[0], left.get(k, zero)[1] + right.get(k, zero)[1]) for k in keys
+            }
+            gaps = {k: abs(whole.get(k, zero)[0] - halves[k][0]) for k in keys}
+            if all(gaps[k] <= _INTEGRATE_PANEL_TOL * scale.get(k, 0.0) for k in keys):
+                for k in keys:
+                    totals[k] = totals.get(k, 0.0) + halves[k][0]
+                    sizes[k] = sizes.get(k, 0.0) + halves[k][1]
+                    errors[k] = errors.get(k, 0.0) + gaps[k]
+                continue
+            splits += 1
+            if splits > _INTEGRATE_MAX_SPLITS:
+                raise not_converged
+            for k in keys:
+                scale[k] = scale.get(k, 0.0) + halves[k][1] - whole.get(k, zero)[1]
+            pending.append((mid, hi, right))
+            pending.append((lo, mid, left))
+        if any(errors[k] > _INTEGRATE_TOTAL_TOL * sizes[k] for k in totals):
+            raise not_converged
+
+        value = totals.pop("")
+        partials = totals
+        for bound, sign in ((upper, 1.0), (lower, -1.0)):
+            if bound.partials:
+                edge = sign * integrand(bound.val).val
+                for k, g in bound.partials.items():
+                    partials[k] = partials.get(k, 0.0) + edge * g
+        partials = {k: g for k, g in partials.items() if g != 0.0}
+        if not math.isfinite(value) or not all(math.isfinite(g) for g in partials.values()):
             raise _DomainError("integrate() produced a non-finite result.")
-        return total
+        return _wrap_qty(DualNumber(value, partials) if partials else value, dims)
 
     def _eval_unary(
         self,
@@ -857,11 +961,9 @@ class CGRMEngine:
                     res = da_n.sub(db_n) if op == "sub" else da_n.add(db_n)
                     path = "dual_cl001"
                 else:
-                    fa, fb = float(a), float(b)
-                    direct = fa - fb if op == "sub" else fa + fb
-                    max_mag = max(abs(fa), abs(fb), 1.0)
-                    path = "ieee754_f64_fallback" if (max_mag > 1e6 or abs(direct) < 1e-3 * max_mag) else "rotor_cl20"
-                    res = self.model._rotor_add_sub(fa, fb, sub=(op == "sub"))
+                    res = float(a) - float(b) if op == "sub" else float(a) + float(b)
+                    if not math.isfinite(res):
+                        raise _DomainError("Float64 addition/subtraction overflowed.")
             elif isinstance(a, torch.Tensor) and isinstance(b, torch.Tensor):
                 res = a + b if op == "add" else a - b
                 path = "clifford_cl128"
@@ -964,7 +1066,7 @@ class CGRMEngine:
                 if not (math.isfinite(fa) and math.isfinite(fb)):
                     raise _DomainError(f"Operator '{op}' received a non-finite scalar.")
                 if op == "eq":
-                    res = math.isclose(fa, fb, rel_tol=1e-9, abs_tol=1e-12)
+                    res = math.isclose(fa, fb, rel_tol=1e-9)
                 else:
                     res = fa < fb if op == "lt" else fa > fb
             else:

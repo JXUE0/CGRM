@@ -28,12 +28,15 @@ cgrm exec '[{"op":"assert","s":"L","r":"len","o":145,"err":0.4,"unit":"cm"},{"op
 ```
 
 ### Supported Scientific Capabilities
+- **Variable names are case-sensitive:** `M` and `m` are two variables. Write each name in an expression exactly as you declared it.
 - **SI Dimensional Analysis (`[m, kg, s, A, K, mol, cd]`):** pass `"unit"` on `assert` (`cm`, `km`, `nm`, `degC`, `K`, `eV`, `atm`, `L`, `m/s^2`, `J/(mol*K)`, `g/mol`, etc.). Rejects invalid operations (`m + s`, `exp(m)`, `sqrt(m)`) with `ERR_DIMENSION_MISMATCH` and `T < 0 K` with `ERR_PHYSICAL_BOUND`.
+- **Temperature differences:** `degC` and `K` are absolute temperatures. For a change in temperature (`ΔT` in `m*c*ΔT`), use `delta_degC` or `delta_K`.
+- **Comparisons:** `==` is relative to the size of the values. Write `a == b`, not `a - b == 0`.
 - **Error Theory (`Cl(0,0,1)` Dual AD):** pass `"err"` on `assert` to get exact analytical `partials`, quadrature `err_rss`, `err_max`, `rel_err`, and `error_budget`.
 - **CODATA 2022 Constants (read-only, SI):** `pi`, `euler_e`, `c_0`, `h_planck`, `hbar`, `k_B`, `N_A`, `R_gas`, `e_charge`, `G_grav`, `g_0`, `m_e`, `m_p`, `eps_0`, `mu_0`, `sigma_sb`, `F_faraday`.
 - **IUPAC Periodic Table (118 elements):** `molar_mass(H2O)` or `molar_mass("Ca(OH)2")` returns SI `kg/mol`.
-- **Dual Solvers & Functions:** `solve(expr, var, x0)` (Newton-Raphson), `integrate(expr, var, a, b)` (Gauss-Legendre 16x8), `sqrt`, `sin`, `cos`, `tan`, `exp`, `log`, `log10`.
-- **32-Bit Bitwise + Bounded Loops:** `rotr32`, `add_mod32`, `^`, `&`, `|`, `~`, hex `0x...`, and `"repeat": 1..1024`.
+- **Dual Solvers & Functions:** `solve(expr, var, x0)` (Newton-Raphson), `integrate(expr, var, a, b)` (adaptive Gauss-Legendre; divergent integrals return `ERR_DOMAIN`), `sqrt`, `sin`, `cos`, `tan`, `exp`, `log`, `log10`.
+- **32-Bit Bitwise + Bounded Loops:** `rotr32`, `add_mod32`, `^`, `&`, `|`, `~`, hex `0x...`, and `"repeat": 1..1024`. With `repeat` above 1, `i` is the loop counter; otherwise it is an ordinary variable.
 
 ## 3. Self-Correction Rule
 

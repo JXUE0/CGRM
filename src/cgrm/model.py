@@ -302,6 +302,10 @@ class CGRMCompleteModel(nn.Module):
         self.scalar_store: dict[str, tuple[str, float]] = {}
         self.scalar_err_store: dict[str, float] = {}
         self.scalar_dims_store: dict[str, tuple[int, int, int, int, int, int, int]] = {}
+        # Bound results: derivatives with respect to the measured variables they came from.
+        self.scalar_partials_store: dict[str, dict[str, float]] = {}
+        # Uncertainty of measurements that were replaced while a bound result still depends on them.
+        self.retired_err_store: dict[str, float] = {}
         self.dynamic_triples: list[tuple[str, str, str, float]] = []
         self._replay_log: list[tuple[str, str, str, float]] = []
         self._session_added_edges: set[tuple[str, str, str]] = set()
@@ -352,6 +356,8 @@ class CGRMCompleteModel(nn.Module):
             self.P_inv_64.copy_((1.0 / 1e-4) * torch.eye(self.dim, dtype=torch.float64))
         self.scalar_store = dict(checkpoint.get("scalar_store", {}))
         self.scalar_err_store = dict(checkpoint.get("scalar_err_store", {}))
+        self.scalar_partials_store = {}
+        self.retired_err_store = {}
         self.dynamic_triples = []
         self._replay_log = []
         self._session_added_edges = set()
@@ -467,7 +473,8 @@ class CGRMCompleteModel(nn.Module):
         return [(self._vault_keys[idx.item()], float(val.item())) for val, idx in zip(vals, indices)]
 
     def _resolve_scalar_key(self, word: str) -> str | None:
-        w = re.sub(r"\s+", " ", unicodedata.normalize("NFC", word).strip().lower())
+        """Find a declared numeric variable. Case matters (``M`` is not ``m``); accents do not."""
+        w = re.sub(r"\s+", " ", unicodedata.normalize("NFC", word).strip())
         if w in self.scalar_store:
             return w
         w_no = strip_accents(w)
@@ -475,6 +482,41 @@ class CGRMCompleteModel(nn.Module):
             if strip_accents(k) == w_no:
                 return k
         return None
+
+    def _scalar_key_to_store(self, word: str) -> str:
+        """Key for a scalar being declared; reuses the accented spelling of a known variable or concept."""
+        existing = self._resolve_scalar_key(word)
+        if existing is not None:
+            return existing
+        w = re.sub(r"\s+", " ", unicodedata.normalize("NFC", word).strip())
+        concept = self.resolve_word(w)
+        if concept is not None and strip_accents(concept) == strip_accents(w):
+            return concept
+        return w
+
+    def _retire_measurement(self, name: str, new_partials: dict[str, float]) -> dict[str, float]:
+        """Detach results that depend on ``name`` before ``name`` takes a new value.
+
+        They keep the old measurement under the id ``name@N``, so it stays correlated among them and
+        independent of the new one. Returns ``new_partials`` with the same renaming.
+        """
+        from cgrm.science import CODATA_CONSTANTS
+
+        users = [p for p in self.scalar_partials_store.values() if name in p]
+        if not users and name not in new_partials:
+            return new_partials
+        if name in self.scalar_err_store and name not in self.scalar_partials_store:
+            sigma = self.scalar_err_store[name]
+        else:
+            sigma = CODATA_CONSTANTS[name].err if name in CODATA_CONSTANTS else 0.0
+        n = 1
+        while f"{name}@{n}" in self.retired_err_store:
+            n += 1
+        old_id = f"{name}@{n}"
+        self.retired_err_store[old_id] = sigma
+        for partials in users:
+            partials[old_id] = partials.pop(name)
+        return {(old_id if k == name else k): g for k, g in new_partials.items()}
 
     @torch.no_grad()
     def assert_scalar(
@@ -485,15 +527,12 @@ class CGRMCompleteModel(nn.Module):
         err: float | None = None,
         unit: str | None = None,
         dims_override: tuple[int, int, int, int, int, int, int] | None = None,
+        partials: dict[str, float] | None = None,
     ) -> dict:
         from cgrm.science import ZERO_DIMS, DimensionError, format_dims, parse_unit
 
         t0 = time.perf_counter()
-        canon_s = (
-            self.resolve_word(s)
-            or self._resolve_scalar_key(s)
-            or re.sub(r"\s+", " ", unicodedata.normalize("NFC", s).strip().lower())
-        )
+        canon_s = self._scalar_key_to_store(s)
         val_f = float(value)
         if not math.isfinite(val_f):
             return {
@@ -533,10 +572,32 @@ class CGRMCompleteModel(nn.Module):
                     "ok": False,
                     "code": "ERR_PHYSICAL_BOUND",
                     "message": f"Physical bound violation: absolute temperature '{canon_s}' = {val_f:.4f} K < 0 K.",
-                    "hint": "Absolute thermodynamic temperature cannot be negative in Kelvin.",
+                    "hint": (
+                        "Absolute thermodynamic temperature cannot be negative in Kelvin. "
+                        "For a temperature difference use unit 'delta_degC' or 'delta_K'."
+                    ),
                 }
 
+        new_partials = dict(partials) if partials else {}
+        same_measurement = (
+            not new_partials
+            and canon_s not in self.scalar_partials_store
+            and canon_s in self.scalar_store
+            and self.scalar_store[canon_s][1] == val_f
+            and self.scalar_err_store.get(canon_s, 0.0) == (err_f or 0.0)
+            and self.scalar_dims_store.get(canon_s, ZERO_DIMS) == dims
+        )
+        if not same_measurement:
+            new_partials = self._retire_measurement(canon_s, new_partials)
+
         self.scalar_store[canon_s] = (r, val_f)
+        if new_partials:
+            self.scalar_partials_store[canon_s] = new_partials
+        else:
+            self.scalar_partials_store.pop(canon_s, None)
+        if self.retired_err_store:
+            in_use = {k for p in self.scalar_partials_store.values() for k in p}
+            self.retired_err_store = {k: e for k, e in self.retired_err_store.items() if k in in_use}
         if err_f is not None and err_f > 0.0:
             self.scalar_err_store[canon_s] = err_f
         else:
@@ -753,6 +814,8 @@ class CGRMCompleteModel(nn.Module):
         self.scalar_store.clear()
         self.scalar_err_store.clear()
         self.scalar_dims_store.clear()
+        self.scalar_partials_store.clear()
+        self.retired_err_store.clear()
         self.active_topic = None
         self.dynamic_facts_count = 0
 
@@ -788,7 +851,9 @@ class CGRMCompleteModel(nn.Module):
     # RECURSIVE ARITHMETIC AST ENGINE + Cl(2,0) ROTORS
     # -----------------------------------------------------------------
     def _rotor_add_sub(self, a: float, b: float, sub: bool = False) -> float:
-        """Add or subtract via Cl(2,0) rotor composition, with exact IEEE-754 float64 fallback on cancellation or large magnitudes."""
+        """Demonstration only: `eval` uses plain IEEE-754 addition, which is exact where this is not.
+
+        Add or subtract via Cl(2,0) rotor composition, with exact IEEE-754 float64 fallback on cancellation or large magnitudes."""
         if not (math.isfinite(a) and math.isfinite(b)):
             raise ValueError("Non-finite operand in rotor addition/subtraction.")
         direct = a - b if sub else a + b

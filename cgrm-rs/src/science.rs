@@ -160,6 +160,8 @@ fn lookup_base_atom(sym: &str) -> Option<(f64, Dims, bool)> {
         "s" => Some((1.0, [0, 0, 1, 0, 0, 0, 0], true)),
         "A" => Some((1.0, [0, 0, 0, 1, 0, 0, 0], true)),
         "K" => Some((1.0, [0, 0, 0, 0, 1, 0, 0], true)),
+        // Temperature differences: same size as a kelvin, no 273.15 offset, may be negative
+        "delta_degC" | "delta_K" => Some((1.0, [0, 0, 0, 0, 1, 0, 0], false)),
         "mol" => Some((1.0, [0, 0, 0, 0, 0, 1, 0], true)),
         "cd" => Some((1.0, [0, 0, 0, 0, 0, 0, 1], true)),
         "Hz" => Some((1.0, [0, 0, -1, 0, 0, 0, 0], true)),
@@ -259,7 +261,7 @@ fn tokenize_unit(s: &str) -> Result<Vec<String>, String> {
         }
         if c.is_ascii_alphabetic() || c == 'µ' {
             let start = i;
-            while i < n && (chars[i].is_ascii_alphabetic() || chars[i] == 'µ') {
+            while i < n && (chars[i].is_ascii_alphabetic() || chars[i] == 'µ' || chars[i] == '_') {
                 i += 1;
             }
             toks.push(chars[start..i].iter().collect());
@@ -270,6 +272,8 @@ fn tokenize_unit(s: &str) -> Result<Vec<String>, String> {
     Ok(toks)
 }
 
+/// Parse an SI unit expression. `degC` and `K` alone are absolute temperatures; `delta_degC` and
+/// `delta_K` are differences.
 pub fn parse_unit(unit_str: &str) -> Result<UnitSpec, String> {
     let s = unit_str.trim();
     if s.is_empty() || s == "1" || s == "dimensionless" {
@@ -378,6 +382,12 @@ pub struct PhysicalConstant {
     pub err: f64,
     pub dims: Dims,
 }
+
+/// Names accepted by [`lookup_codata`], used to suggest a constant when a name is not defined.
+pub const CODATA_NAMES: [&str; 17] = [
+    "pi", "euler_e", "c_0", "h_planck", "hbar", "k_B", "N_A", "R_gas", "e_charge", "G_grav", "g_0", "m_e", "m_p",
+    "eps_0", "mu_0", "sigma_sb", "F_faraday",
+];
 
 pub fn lookup_codata(name: &str) -> Option<PhysicalConstant> {
     match name {
