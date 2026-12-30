@@ -1,38 +1,41 @@
-<p align="left">
-  <img src="docs/assets/cgrm-logo.svg" alt="CGRM Core Logo" width="56" height="56" align="left" style="margin-right: 14px;" />
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/cgrm-logo-dark.svg" />
+    <img src="docs/assets/cgrm-logo.svg" alt="CGRM" width="72" height="72" />
+  </picture>
 </p>
 
-# CGRM — Deterministic Scientific Verifier for LLMs
+# CGRM: the math backpack for your AI model
 
-[![Live Arena](https://img.shields.io/badge/Live%20Arena-cgrm.xuestudios.com-0F5C5C?style=flat-square)](https://cgrm.xuestudios.com/#arena)
-[![Release v1.2.0](https://img.shields.io/badge/Release-v1.2.0-0F5C5C?style=flat-square)](https://github.com/JXUE0/CGRM/releases/tag/v1.2.0)
-[![Rust cgrm-rs](https://img.shields.io/badge/Rust-cgrm.exe%203.3%20MB-B43E2F?style=flat-square)](cgrm-rs/Cargo.toml)
-[![HF LoRA](https://img.shields.io/badge/HF%20LoRA-CGRM--Sci--LoRA-0F5C5C?style=flat-square)](https://huggingface.co/XueStudios/CGRM-Sci-LoRA)
-[![HF Space](https://img.shields.io/badge/HF%20Space-CGRM--Verifier-0F5C5C?style=flat-square)](https://huggingface.co/spaces/XueStudios/CGRM-Verifier)
-[![License: MIT](https://img.shields.io/badge/License-MIT-12151C?style=flat-square)](LICENSE)
+Your model reads the question. CGRM does the calculation, checks the units, and returns the number, or the reason there isn't one.
 
-> **Ecosystem:** [cgrm.xuestudios.com](https://cgrm.xuestudios.com/) · [Live Cloud Arena](https://cgrm.xuestudios.com/#arena) · [CGRM-Lab (Pure-Rust Desktop UI)](https://github.com/JXUE0/CGRM-Lab) · [CGRM-Sci-LoRA (3B Adapter)](https://huggingface.co/XueStudios/CGRM-Sci-LoRA) · [CGRM-Canvas (Math Image Synthesis)](https://github.com/JXUE0/CGRM-Canvas)
+<a href="https://cgrm.xuestudios.com/"><img src="docs/assets/plates/units.png" alt="6,511 small squares in rows of 89. A magnifier shows the last one, in yellow" width="360" /></a>
 
-**LLMs are great at intuition and language, but terrible at exact math and physics.** They mix up units, hallucinate uncertainty propagation, and burn thousands of tokens guessing arithmetic.
+*Someone said 73 × 89 + 14 is 6,510, and the model agreed. CGRM counted one more.*
 
-**CGRM** fixes this by splitting the work:
-- **The LLM** translates a user's question into compact JSON commands (`assert` + `eval`).
-- **CGRM** executes the calculation deterministically in IEEE-754 `float64` in **< 1 ms**, checks SI units and physical bounds, and returns the exact verified result (or a self-correcting error).
+**[Website](https://cgrm.xuestudios.com/)** | **[Try it in the browser](https://cgrm.xuestudios.com/#verifier)** | **[Download v1.2.0 for Windows](https://github.com/JXUE0/CGRM/releases/tag/v1.2.0)** (one 3.6 MB program) | [MIT License](LICENSE)
 
-No Python or PyTorch required at runtime — the entire headless verifier, scientific constants, periodic table, MCP server, and Rust library crate ship inside **`cgrm-rs`** (`cgrm.exe`). For the standalone native desktop chat & telemetry UI, see **[`JXUE0/CGRM-Lab`](https://github.com/JXUE0/CGRM-Lab)**.
+Language models are good at language and weak at exact arithmetic. They mix up units, guess at uncertainty, and spend thousands of tokens on sums. CGRM splits the work:
+
+- **The model** turns the question into short JSON commands (`assert` and `eval`).
+- **CGRM** runs the calculation the same way every time in `float64`, checks SI units and physical limits, and returns the result or an error that says what to fix.
+
+The Windows program needs no Python or PyTorch. It holds the calculator, the scientific constants, the periodic table and the MCP server.
+
+> The v1.2.0 download is older than the corrections listed under *Unreleased* in the [changelog](CHANGELOG.md). Until the next version, build from source to have them.
 
 ---
 
-## Quickstart (Pick 1 of 3 Ways)
+## Three ways to carry it
 
-### 1. Headless Backpack Proxy (`cgrm proxy`)
+### 1. In front of a local model (`cgrm proxy`)
 Point any OpenAI-compatible chat client (or use **[`CGRM-Lab`](https://github.com/JXUE0/CGRM-Lab)**) at `http://127.0.0.1:8765/v1` while `cgrm` forwards to your local LLM (Foundry Local on `:1337` or Ollama on `:11434`):
 
 ```bash
 cgrm proxy --upstream http://127.0.0.1:1337/v1 --port 8765
 ```
 
-### 2. Agent Skill / One-Shot CLI (Zero Servers, Zero MCP)
+### 2. From the command line, or as an agent skill
 Install the bundled Agent Skill ([`skills/cgrm-verifier/SKILL.md`](skills/cgrm-verifier/SKILL.md)) so any coding/chat agent can verify calculations in a single CLI call:
 
 ```bash
@@ -40,8 +43,8 @@ cgrm exec '[{"op":"assert","s":"L","r":"len","o":145,"err":0.4,"unit":"cm"},{"op
 # -> value: 2.416036726 s, err_rss: ±0.003332 s, unit: "s" (in 0.09 ms)
 ```
 
-### 3. Try in Your Browser
-Test side-by-side (**Unassisted LLM vs. Same LLM + CGRM**) on Cloudflare Workers AI at **[cgrm.xuestudios.com/#arena](https://cgrm.xuestudios.com/#arena)**.
+### 3. In your browser
+Ask the same model twice, alone and with CGRM, at **[cgrm.xuestudios.com/#arena](https://cgrm.xuestudios.com/#arena)**.
 
 ---
 
@@ -59,22 +62,27 @@ Test side-by-side (**Unassisted LLM vs. Same LLM + CGRM**) on Cloudflare Workers
 
 ---
 
-## Benchmark Summary
+## Benchmarks
 
-![CGRM Multi-Model Benchmark Overview](docs/assets/benchmarks-overview.png)
+Same model, same question, with and without CGRM. Three cases from the first test, all with Qwen3.5-9B run locally:
 
-| Model | Unassisted Accuracy | **With CGRM** | Token Savings | CGRM Kernel Time |
-| :--- | :---: | :---: | :---: | :---: |
-| **`deepseek-v4.1-flash`** | 50% (3/6) | **100% (6/6)** | **-75.4% tokens** | `243.9 ms` total |
-| **`mimo-v2.6-flash`** | 67% (4/6) | **100% (6/6)** | **-53.4% tokens** | `292.7 ms` total |
-| **`qwen3.5-9b` (Local)** | 12.5% (1/8) | **87.5% (7/8)** | **-38.1% tokens** | `326.2 ms` total |
+| Question | Right answer | Alone | With CGRM |
+| :--- | :--- | :--- | :--- |
+| Someone says that 73 × 89 + 14 is 6,510. Is it? | 6,511 | Agreed (wrong) | No, 6,511 (right) |
+| Is 17.4 × 8.9 more than 155? | No, it is 154.86 | Yes (wrong) | No (right) |
+| What is the energy of 84.5 kg moving at 27.3 m/s, 18.4 m above the ground? | 46,735.88 J | Cut off at 450 tokens (not counted) | No answer: the model wrote a command that CGRM could not read (failed) |
 
-- **64-Round `SHA-256("abc")`:** Unassisted LLMs time out at `90 s`; with CGRM's compact DSL + `repeat: 64`, both DeepSeek (`3,874` tok) and MiMo (`1,151` tok) produce the exact hash `ba7816bf...f20015ad` in **`11.1 ms`**.
-- **3B Local Scientific LoRA ([`XueStudios/CGRM-Sci-LoRA`](https://huggingface.co/XueStudios/CGRM-Sci-LoRA)):** On 22 stratified unseen SI/CODATA/IUPAC/solver cases on an AMD RX 7800 XT, `Qwen2.5-3B-Instruct` jumped from **`0.0%` → `80.0%` exact `float64`** (`100%` valid `<cgrm>` JSON, `90%` exact SI units, `0` false triggers on passive chat).
+**The full test needs to be repeated.** The first one asked 20 questions to three models. Its totals aren't here because it cut some of the lone answers off at 450 tokens and may have misread others written as fractions. The [website](https://cgrm.xuestudios.com/#benchmarks) lists the 20 runs one by one, and [`benchmarks/`](benchmarks/) has the new test, which hasn’t been run with these models yet.
+
+**Speed.** The example above took 0.09 ms in the Windows program. The 20 runs used the Python version, which took between 13 and 132 ms per question, plus the time of the model.
+
+**SHA-256.** Alone, DeepSeek v4.1 Flash and MiMo v2.6 Flash ran out of time at 90 s on the 64 rounds of `SHA-256("abc")`. With `repeat: 64`, both got the right hash (`ba7816bf...f20015ad`), in 3,874 and 1,151 tokens.
+
+**A small model trained to use CGRM.** [CGRM-Sci-LoRA](https://huggingface.co/XueStudios/CGRM-Sci-LoRA) teaches `Qwen2.5-3B-Instruct` the command format. It went from 0% to 80% on 22 unseen cases. The base model was asked for commands without being shown their format, so this measures how well the format was learned.
 
 ---
 
-## Deep Dive & Advanced Usage
+## More detail
 
 <details>
 <summary><strong>1. Transparent Backpack Proxy (<code>cgrm proxy</code>) & MCP Server (<code>cgrm mcp</code>)</strong></summary>
@@ -91,7 +99,7 @@ Test side-by-side (**Unassisted LLM vs. Same LLM + CGRM**) on Cloudflare Workers
 </details>
 
 <details>
-<summary><strong>2. Python Package & Tests (77 Python + 9 Rust tests)</strong></summary>
+<summary><strong>2. Python package and tests</strong></summary>
 
 ```bash
 # Python package
@@ -109,8 +117,6 @@ cd cgrm-rs && cargo test && cargo build --release
 
 CGRM also includes a `float64` **Sherman-Morrison RLS** associative memory (`20/20` exact recall, `cos = 1.0000`), Clifford `Cl(128,0)` relational rotors, crystallized antonym blocking, and Boros-style byte-exact `SHA-256` replay verification (`state(verify)`).
 
-![CGRM Epistemic Guardrails and Boros-Style Replay](docs/assets/guardrails-replay.png)
-
 </details>
 
 <details>
@@ -121,8 +127,8 @@ CGRM also includes a `float64` **Sherman-Morrison RLS** associative memory (`20/
 | `cgrm-rs/` | Native Rust library crate (`cgrm`) and headless CLI binary (`exec`, `proxy`, `mcp`, `init`, `bench`). |
 | `src/cgrm/` | Python reference implementation (`science.py`, `dual.py`, `dsl.py`, `engine.py`, `schema.py`, `model.py`, `mcp_server.py`). |
 | `skills/cgrm-verifier/` | Ready-to-install Agent Skill (`SKILL.md`). |
-| `docs/` & `worker/` | Public landing page, in-browser verifier, and Cloudflare Workers AI Live Arena. |
-| `benchmarks/` & `tests/` | Reproducible benchmark suites and 86 automated tests (`77` Python + `9` Rust). |
+| `docs/` & `worker/` | Website, in-browser calculator, and the live comparison. |
+| `benchmarks/` & `tests/` | Benchmark scripts and automated tests. |
 
 </details>
 
@@ -131,3 +137,5 @@ CGRM also includes a `float64` **Sherman-Morrison RLS** associative memory (`20/
 ## License & Governance
 
 [MIT License](LICENSE) · [Security Policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md)
+
+CGRM stands for Clifford Geometric Relational Model. By [Xue Studios](https://xuestudios.com/). Related projects: [CGRM-Lab](https://github.com/JXUE0/CGRM-Lab) (desktop app), [CGRM-Canvas](https://github.com/JXUE0/CGRM-Canvas) (images from formulas, including the plate above) and [CGRM-Sci-LoRA](https://github.com/JXUE0/CGRM-Sci-LoRA).
