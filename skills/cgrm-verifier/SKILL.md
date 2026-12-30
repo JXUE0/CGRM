@@ -1,6 +1,6 @@
 ---
 name: cgrm-verifier
-description: Deterministic float64 scientific verifier for LLMs. Use whenever a task requires exact physics/chemistry calculations, SI dimensional validation, CODATA 2022 constants, IUPAC molar mass, Cl(0,0,1) error propagation, Newton-Raphson root solving, numerical integration, or 32-bit bitwise/SHA-256 math without hallucination or Chain-of-Thought drift.
+description: Deterministic float64 scientific verifier for LLMs. Use whenever a task requires exact physics/chemistry calculations, SI dimensional validation, CODATA 2022 constants, IUPAC molar mass, Cl(0,0,1) error propagation, Newton-Raphson root solving, numerical integration, statistics, line and curve fits, t, chi-square and ANOVA tests, or 32-bit bitwise/SHA-256 math without hallucination or Chain-of-Thought drift.
 ---
 
 # CGRM Scientific Verifier Skill
@@ -35,7 +35,11 @@ cgrm exec '[{"op":"assert","s":"L","r":"len","o":145,"err":0.4,"unit":"cm"},{"op
 - **Error Theory (`Cl(0,0,1)` Dual AD):** pass `"err"` on `assert` to get exact analytical `partials`, quadrature `err_rss`, `err_max`, `rel_err`, and `error_budget`.
 - **CODATA 2022 Constants (read-only, SI):** `pi`, `euler_e`, `c_0`, `h_planck`, `hbar`, `k_B`, `N_A`, `R_gas`, `e_charge`, `G_grav`, `g_0`, `m_e`, `m_p`, `eps_0`, `mu_0`, `sigma_sb`, `F_faraday`.
 - **IUPAC Periodic Table (118 elements):** `molar_mass(H2O)` or `molar_mass("Ca(OH)2")` returns SI `kg/mol`.
-- **Dual Solvers & Functions:** `solve(expr, var, x0)` (Newton-Raphson), `integrate(expr, var, a, b)` (adaptive Gauss-Legendre; divergent integrals return `ERR_DOMAIN`), `sqrt`, `sin`, `cos`, `tan`, `exp`, `log`, `log10`.
+- **Dual Solvers & Functions:** `solve(expr, var, x0)` (Newton-Raphson), `integrate(expr, var, a, b)` (adaptive Gauss-Legendre; divergent integrals return `ERR_DOMAIN`), `sqrt`, `exp`, `log` (natural), `log10`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2(y, x)`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `gamma`, `erf`, `erfc`, `abs`, `min`, `max`. Angles are in radians.
+- **Lists of data:** `"o"` on `assert` can be a list of up to 512 numbers that share the `"unit"`; `"err"` is one number or one per value. Arithmetic goes value by value (`2*x`, `x*y`), and `x[0]` is the first value. `len`, `sum`, `mean`, `median`, `stdev` and `variance` (sample), `pstdev` and `pvariance` (population), `sem`.
+- **Fits:** `f = fit_line(x, y)` creates `f_slope` and `f_intercept`; `f = fit_poly(x, y, 2)` creates `f_c0`, `f_c1`, `f_c2` (degree 1 to 5); `f = fit_curve(y, A*exp(-k*x), A=1, k=k0)` fits any expression from starting values, which carry the unit of the parameter. With `err` on `y` the points weigh `1/err**2` and the errors of the fit come from it; without it they come from the scatter. `x` is taken as exact.
+- **Tests, all two-sided:** `t_test(a, b)` (unequal variances), `t_test_pooled(a, b)` (equal variances), `t_test_paired(a, b)`, `t_test(a, mean)`, `chi2_test(observed, expected)`, `anova(a, b, c)`. Read `p`.
+- **`notes` in a result says what it assumes.** Report it with the number.
 - **32-Bit Bitwise + Bounded Loops:** `rotr32`, `add_mod32`, `^`, `&`, `|`, `~`, hex `0x...`, and `"repeat": 1..1024`. With `repeat` above 1, `i` is the loop counter; otherwise it is an ordinary variable.
 - **Limits per statement:** 64 nested levels and 256 chained operations. Split a longer expression into assignments separated by `;`.
 

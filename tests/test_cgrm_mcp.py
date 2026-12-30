@@ -101,3 +101,25 @@ def test_mcp_descriptions_explain_units_and_names():
     text = {t.name: t.description for t in asyncio.run(server.list_tools())}["cgrm_assert"]
     assert "delta_degC" in text
     assert "case-sensitive" in text
+
+
+def test_mcp_assert_accepts_a_list_and_eval_fits_it():
+    server, _ = create_server(weights_path=None)
+    _call_tool_text(server, "cgrm_assert", {"s": "t", "r": "time", "o": [1, 2, 3, 4], "unit": "s"})
+    stored = json.loads(
+        _call_tool_text(
+            server, "cgrm_assert", {"s": "d", "r": "distance", "o": [2.0, 4.1, 5.9, 8.0], "err": [0.1, 0.1, 0.2, 0.2], "unit": "m"}
+        )
+    )
+    assert (stored["kind"], stored["n"]) == ("list", 4)
+    fit = json.loads(_call_tool_text(server, "cgrm_eval", {"code": "f = fit_line(t, d)"}))
+    assert fit["bound_vars"]["f_slope"]["unit"] == "m/s"
+    assert any("1/err**2" in note for note in fit["notes"])
+
+
+def test_mcp_descriptions_explain_the_functions():
+    server, _ = create_server(weights_path=None)
+    tools = {t.name: t.description for t in asyncio.run(server.list_tools())}
+    for word in ("asin", "radians", "fit_line", "stdev", "t_test", "notes"):
+        assert word in tools["cgrm_eval"], word
+    assert "512" in tools["cgrm_assert"]

@@ -20,15 +20,22 @@ fn tools_schema() -> Value {
     json!([
         {
             "name": "cgrm_assert",
-            "description": "Assert a relational triple (s, r, o) into float64 Sherman-Morrison memory, or bind a float64 scalar when o is numeric. A scalar takes an optional SI unit ('cm', 'kg', 'm/s^2', 'eV') and measurement uncertainty err, in the same unit. Variable names are case-sensitive: M and m are two variables. 'degC' and 'K' are absolute temperatures; for a change in temperature use 'delta_degC' or 'delta_K'.",
+            "description": "Assert a relational triple (s, r, o) into float64 Sherman-Morrison memory, or bind a float64 scalar when o is numeric. A scalar takes an optional SI unit ('cm', 'kg', 'm/s^2', 'eV') and measurement uncertainty err, in the same unit. For data, o is a list of up to 512 numbers that share the unit, and err is one number or one per value. Variable names are case-sensitive: M and m are two variables. 'degC' and 'K' are absolute temperatures; for a change in temperature use 'delta_degC' or 'delta_K'.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "s": { "type": "string" },
                     "r": { "type": "string" },
-                    "o": { "oneOf": [{ "type": "string" }, { "type": "number" }] },
+                    "o": { "oneOf": [
+                        { "type": "string" },
+                        { "type": "number" },
+                        { "type": "array", "items": { "type": "number" }, "minItems": 1, "maxItems": 512 }
+                    ] },
                     "w": { "type": "number", "default": 1.0 },
-                    "err": { "type": "number", "minimum": 0.0 },
+                    "err": { "oneOf": [
+                        { "type": "number", "minimum": 0.0 },
+                        { "type": "array", "items": { "type": "number", "minimum": 0.0 }, "maxItems": 512 }
+                    ] },
                     "unit": { "type": "string", "maxLength": 64 }
                 },
                 "required": ["s", "r", "o"]
@@ -50,7 +57,7 @@ fn tools_schema() -> Value {
         },
         {
             "name": "cgrm_eval",
-            "description": "Evaluate an exact float64 / Cl(0,0,1) dual / u32 bitwise expression via JSON AST ('expr') OR compact DSL ('code', with optional bounded 'repeat' 1..1024, 'trace', 'bind'). Write each variable name exactly as it was declared: names are case-sensitive. With repeat > 1, 'i' is the loop counter.",
+            "description": "Evaluate an exact float64 / Cl(0,0,1) dual / u32 bitwise expression via JSON AST ('expr') OR compact DSL ('code', with optional bounded 'repeat' 1..1024, 'trace', 'bind'). Write each variable name exactly as it was declared: names are case-sensitive. With repeat > 1, 'i' is the loop counter. Functions: sqrt, exp, log (natural), log10, sin, cos, tan, asin, acos, atan, atan2(y, x), sinh, cosh, tanh, asinh, acosh, atanh, gamma, erf, erfc, abs, min, max, molar_mass(H2O), solve(expr, var, x0), integrate(expr, var, a, b). Angles are in radians. Lists of data: len, sum, mean, median, stdev and variance (sample), pstdev and pvariance (population), sem(x), x[0], and 2*x or x*y value by value. Fits: f = fit_line(x, y) creates f_slope and f_intercept; f = fit_poly(x, y, 2) creates f_c0, f_c1, f_c2; f = fit_curve(y, A*exp(-k*x), A=1, k=0.1) needs starting values and creates f_A and f_k. An err on y weighs the points. Tests give p: t_test(a, b), t_test(a, mean), t_test_pooled, t_test_paired, chi2_test(observed, expected), anova(a, b, c). 'notes' in the result says what it assumes: report it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

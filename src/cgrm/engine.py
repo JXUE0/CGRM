@@ -11,10 +11,14 @@ from typing import Any, Union
 import torch
 import torch.nn.functional as F
 
+from cgrm.data import START_UNIT_HINT, DataList, Record, fit_curve, fit_polynomial, hypothesis_test, summarize
 from cgrm.dsl import (
+    DataCallNode,
     DSLSyntaxError,
+    FitCurveNode,
     IndexedVarNode,
     IntegrateNode,
+    ListNode,
     MolarMassNode,
     SolveNode,
     parse_dsl_program,
@@ -50,6 +54,7 @@ from cgrm.schema import (
     undefined_variable_hint,
     validate_command,
 )
+from cgrm.stats import BadStep
 
 
 class _DomainError(Exception):
@@ -107,7 +112,17 @@ _INTEGRATE_PANEL_TOL = 1e-11
 _INTEGRATE_TOTAL_TOL = 1e-9
 _INTEGRATE_MAX_SPLITS = 512
 
-EvalValue = Union[float, bool, DualNumber, Quantity, torch.Tensor, Multivector]
+# Functions of one dimensionless number, computed by DualNumber with or without uncertainty.
+_DUAL_FUNCS = frozenset({
+    "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "gamma", "erf", "erfc",
+})
+_ANGLE_FUNCS = frozenset({"asin", "acos", "atan", "atan2"})
+
+EvalValue = Union[float, bool, DualNumber, Quantity, torch.Tensor, Multivector, DataList, Record]
+
+# Operators that work on a list value by value.
+_LISTWISE_UNARY = _DUAL_FUNCS | {"neg", "abs", "inv", "sqrt", "sin", "cos", "tan", "exp", "log", "log10"}
+_LISTWISE_BINARY = frozenset({"add", "sub", "mul", "div", "pow", "atan2"})
 
 
 def _unwrap_qty(v: EvalValue) -> tuple[EvalValue, Dims]:
@@ -120,6 +135,13 @@ def _wrap_qty(v: Union[float, DualNumber], dims: Dims) -> Union[float, DualNumbe
     return Quantity(v, dims) if dims != ZERO_DIMS else v
 
 
+def _unit_label(node: Any, dims: Dims) -> str | None:
+    """Unit to report for a result; an inverse trigonometric function returns radians."""
+    if dims != ZERO_DIMS:
+        return format_dims(dims)
+    return "rad" if isinstance(node, (UnaryNode, BinaryNode)) and node.op in _ANGLE_FUNCS else None
+
+
 def _err_response(err: CGRMError) -> dict[str, Any]:
     return {"ok": False, "code": err.code, "error": err.to_llm_str()}
 
@@ -129,6 +151,11 @@ class CGRMEngine:
 
     def __init__(self, model: CGRMCompleteModel):
         self.model = model
+        self._notes: list[str] = []  # what the results of the current eval assume
+
+    def _note(self, text: str) -> None:
+        if text not in self._notes:
+            self._notes.append(text)
 
     def _resolve_entity(self, name: str) -> str | None:
         """Resolve a concept (case-insensitive) or, failing that, a numeric variable (case-sensitive)."""
@@ -142,7 +169,7 @@ class CGRMEngine:
         for k in self.model.axioms_index:
             if strip_accents(k) == low_no:
                 return k
-        return self.model._resolve_scalar_key(name)
+        return self.model._resolve_scalar_key(name) or self.model.resolve_list_key(name)
 
     def _canonical_relation(self, rel: str) -> str:
         if rel in self.model.rotors:
@@ -167,7 +194,7 @@ class CGRMEngine:
 
     def _execute_json(self, raw_json: str) -> dict[str, Any]:
         known_entities = set(self.model.vault.keys()) | set(self.model.axioms_index.keys())
-        scalar_vars = set(self.model.scalar_store.keys())
+        scalar_vars = set(self.model.scalar_store.keys()) | set(self.model.list_store.keys())
         known_rels = self.model.known_relations()
 
         parsed = validate_command(
@@ -198,8 +225,9 @@ class CGRMEngine:
     # 1. ASSERT
     # -----------------------------------------------------------------
     def _exec_assert(self, cmd: AssertCmd) -> dict[str, Any]:
-        if isinstance(cmd.o, float):
-            res = self.model.assert_scalar(cmd.s, cmd.r, cmd.o, err=cmd.err, unit=cmd.unit)
+        if isinstance(cmd.o, (float, list)):
+            store = self.model.assert_list if isinstance(cmd.o, list) else self.model.assert_scalar
+            res = store(cmd.s, cmd.r, cmd.o, err=cmd.err, unit=cmd.unit)
             if not res["ok"]:
                 return _err_response(
                     CGRMError(code=res["code"], message=res["message"], hint=res.get("hint"))
@@ -240,6 +268,11 @@ class CGRMEngine:
         for sc_ent, (sc_rel, sc_val) in self.model.scalar_store.items():
             if (s == "?" or scalar_key == sc_ent) and (r == "?" or r.lower() == sc_rel.lower()) and o == "?":
                 _add(sc_ent, sc_rel, sc_val, 1.0, "scalar")
+
+        list_key = None if cmd.s == "?" else self.model.resolve_list_key(cmd.s)
+        for name, (rel, points, _) in self.model.list_store.items():
+            if (s == "?" or list_key == name) and (r == "?" or r.lower() == rel.lower()) and o == "?":
+                _add(name, rel, f"list of {len(points)} values", 1.0, "list")
 
         # B) Exact axioms_index matches
         if s != "?":
@@ -294,17 +327,50 @@ class CGRMEngine:
         sigmas = {k: c.err for k, c in CODATA_CONSTANTS.items() if c.err > 0.0}
         sigmas.update(self.model.scalar_err_store)
         sigmas.update(self.model.retired_err_store)
+        sigmas.update(self.model.source_err_store)
         return sigmas
 
-    def _bind(self, name: str, raw: Union[float, DualNumber], dims: Dims) -> dict[str, Any]:
+    def _bind(self, name: str, raw: Union[float, DualNumber, DataList, Record], dims: Dims) -> dict[str, Any]:
         """Store an evaluated result, keeping its derivatives so later expressions stay correlated."""
+        if isinstance(raw, DataList):
+            return self.model.bind_list(name, raw.items, raw.dims)
+        if isinstance(raw, Record):
+            return self.model.bind_record(name, raw.fields, raw.sources)
         if isinstance(raw, DualNumber):
             err = float(raw.propagate_uncertainty(self._merged_sigmas())["err_rss"])
             return self.model.assert_scalar(name, "bound", raw.val, err=err, dims_override=dims, partials=raw.partials)
         return self.model.assert_scalar(name, "bound", float(raw), dims_override=dims)
 
-    @torch.no_grad()
+    def _quantity_json(self, value: Union[float, DualNumber], dims: Dims, sources: dict[str, float]) -> Any:
+        """A bare number, or its value with the unit and the uncertainty it has."""
+        out: dict[str, Any] = {"value": value.val if isinstance(value, DualNumber) else value}
+        if isinstance(value, DualNumber):
+            out["err_rss"] = value.propagate_uncertainty({**self._merged_sigmas(), **sources})["err_rss"]
+        if dims != ZERO_DIMS:
+            out["unit"] = format_dims(dims)
+        return out if len(out) > 1 else out["value"]
+
+    def _data_json(self, val: Union[DataList, Record]) -> dict[str, Any]:
+        if isinstance(val, Record):
+            fields = {name: self._quantity_json(v, dims, val.sources) for name, v, dims in val.fields}
+            return {"kind": val.kind, **fields}
+        out: dict[str, Any] = {"kind": "list", "n": len(val.items), "value": val.values}
+        if any(p.partials for p in val.items):
+            sigmas = self._merged_sigmas()
+            out["err_rss"] = [p.propagate_uncertainty(sigmas)["err_rss"] for p in val.items]
+        if val.dims != ZERO_DIMS:
+            out["unit"] = format_dims(val.dims)
+        return out
+
     def _exec_eval(self, cmd: EvalCmd) -> dict[str, Any]:
+        self._notes = []
+        res = self._run_eval(cmd)
+        if res["ok"] and self._notes:
+            res["notes"] = self._notes
+        return res
+
+    @torch.no_grad()
+    def _run_eval(self, cmd: EvalCmd) -> dict[str, Any]:
         t0 = time.perf_counter()
         trace_log: list[dict[str, Any]] | None = [] if cmd.trace else None
         if cmd.code is not None:
@@ -324,9 +390,23 @@ class CGRMEngine:
         dt_ms = (time.perf_counter() - t0) * 1000.0
         extra: dict[str, Any] = {"trace": trace_log} if trace_log is not None else {}
         val, out_dims = _unwrap_qty(val)
-        if out_dims != ZERO_DIMS:
-            extra["unit"] = format_dims(out_dims)
+        unit = _unit_label(cmd.expr, out_dims)
+        if unit is not None:
+            extra["unit"] = unit
 
+        if isinstance(val, DataList):
+            unit = _unit_label(cmd.expr, val.dims)
+            if unit is not None:
+                extra["unit"] = unit
+        if isinstance(val, (DataList, Record)):
+            if cmd.bind is not None:
+                bound_res = self._bind(cmd.bind, val, ZERO_DIMS)
+                if not bound_res["ok"]:
+                    return _err_response(
+                        CGRMError(code=bound_res["code"], message=bound_res["message"], hint=bound_res.get("hint"))
+                    )
+                extra["bound"] = bound_res["entity"]
+            return {"ok": True, **self._data_json(val), **extra, "latency_ms": round(dt_ms, 4)}
         if isinstance(val, bool):
             if cmd.bind is not None:
                 return _err_response(
@@ -438,14 +518,26 @@ class CGRMEngine:
                     last_expr = stmt.expr
                     if stmt.target is not None:
                         raw_v, v_dims = _unwrap_qty(val)
-                        if isinstance(raw_v, DualNumber):
+                        unit = _unit_label(stmt.expr, raw_v.dims if isinstance(raw_v, DataList) else v_dims)
+                        if isinstance(raw_v, (DataList, Record)):
+                            bres = self._bind(stmt.target, raw_v, v_dims)
+                            if not bres["ok"]:
+                                raise _DomainError(bres["message"], hint=bres.get("hint"))
+                            if isinstance(raw_v, Record):
+                                for name, v, dims in raw_v.fields:
+                                    bound_summary[bres["parts"][name]] = self._quantity_json(v, dims, raw_v.sources)
+                            else:
+                                bound_summary[stmt.target] = {"n": len(raw_v.items)}
+                                if unit is not None:
+                                    bound_summary[stmt.target]["unit"] = unit
+                        elif isinstance(raw_v, DualNumber):
                             prop = raw_v.propagate_uncertainty(self._merged_sigmas())
                             bres = self._bind(stmt.target, raw_v, v_dims)
                             if not bres["ok"]:
                                 raise _DomainError(bres["message"], hint=bres.get("hint"))
                             entry: dict[str, Any] = {"value": prop["value"], "err_rss": prop["err_rss"]}
-                            if v_dims != ZERO_DIMS:
-                                entry["unit"] = format_dims(v_dims)
+                            if unit is not None:
+                                entry["unit"] = unit
                             bound_summary[stmt.target] = entry
                         elif self._is_scalar(raw_v):
                             fval = float(raw_v)
@@ -454,8 +546,8 @@ class CGRMEngine:
                                 raise _DomainError(bres["message"], hint=bres.get("hint"))
                             if self._is_bitwise_expr(stmt.expr):
                                 bound_summary[stmt.target] = f"0x{int(fval) & 0xFFFFFFFF:08x}"
-                            elif v_dims != ZERO_DIMS:
-                                bound_summary[stmt.target] = {"value": fval, "unit": format_dims(v_dims)}
+                            elif unit is not None:
+                                bound_summary[stmt.target] = {"value": fval, "unit": unit}
                             else:
                                 bound_summary[stmt.target] = fval
                         else:
@@ -478,10 +570,19 @@ class CGRMEngine:
         if bound_summary:
             extra["bound_vars"] = bound_summary
 
-        last_raw, last_dims = _unwrap_qty(last_val)
-        if last_dims != ZERO_DIMS:
-            extra["unit"] = format_dims(last_dims)
+        last_raw, last_dims = (last_val, last_val.dims) if isinstance(last_val, DataList) else _unwrap_qty(last_val)
+        unit = _unit_label(last_expr, last_dims)
+        if unit is not None:
+            extra["unit"] = unit
 
+        if isinstance(last_raw, Record) and stmts[-1].target is not None:
+            # Its fields are in bound_vars, under the names that later expressions use.
+            return {"ok": True, "kind": last_raw.kind, **extra, "latency_ms": round(dt_ms, 4)}
+        if isinstance(last_raw, DataList) and stmts[-1].target is not None:
+            size = {"n": len(last_raw.items), "min": min(last_raw.values), "max": max(last_raw.values)}
+            return {"ok": True, "kind": "list", **size, **extra, "latency_ms": round(dt_ms, 4)}
+        if isinstance(last_raw, (DataList, Record)):
+            return {"ok": True, **self._data_json(last_raw), **extra, "latency_ms": round(dt_ms, 4)}
         if isinstance(last_raw, DualNumber):
             prop = last_raw.propagate_uncertainty(self._merged_sigmas())
             return {"ok": True, "kind": "dual", **prop, **extra, "latency_ms": round(dt_ms, 4)}
@@ -508,6 +609,8 @@ class CGRMEngine:
             v = self.model.vec(name)
             if v is not None:
                 return v.to(dtype=torch.float64)
+            if self.model.resolve_list_key(name) is not None:
+                raise _DomainError(f"'{name}' is a list of data, not a concept.", hint="For lists write sum(x*y).")
             raise _DomainError(
                 f"Variable '{name}' is a scalar, not a Clifford vector in vault.",
                 hint="Use an entity present in vault for dot/wedge/geo.",
@@ -521,6 +624,13 @@ class CGRMEngine:
             elif key in self.model.scalar_err_store:
                 inner = DualNumber.variable(key, inner)
             return _wrap_qty(inner, self.model.scalar_dims_store.get(key, ZERO_DIMS))
+        list_key = self.model.resolve_list_key(name)
+        if list_key is not None:
+            _, points, dims = self.model.list_store[list_key]
+            return DataList(points, dims)
+        if name in self.model.record_store:
+            parts = ", ".join(self.model.record_store[name])
+            raise _DomainError(f"'{name}' has several results.", hint=f"Use one of: {parts}.")
         if name in CODATA_CONSTANTS:
             c = CODATA_CONSTANTS[name]
             inner_c: Union[float, DualNumber] = DualNumber.variable(name, c.value) if c.err > 0.0 else c.value
@@ -588,6 +698,8 @@ class CGRMEngine:
             val_repr: Any = {"value": prop["value"], "err_rss": prop["err_rss"], "partials": prop["partials"]}
         elif isinstance(raw_res, Multivector):
             val_repr = raw_res.to_dict()
+        elif isinstance(raw_res, DataList):
+            val_repr = {"n": len(raw_res.items)}
         elif isinstance(raw_res, torch.Tensor):
             val_repr = {"vector_norm": round(float(torch.norm(raw_res).item()), 6)}
         else:
@@ -619,10 +731,23 @@ class CGRMEngine:
             return self._eval_solve(node, loop_vars=loop_vars)
         if isinstance(node, IntegrateNode):
             return self._eval_integrate(node, loop_vars=loop_vars)
+        if isinstance(node, ListNode):
+            return self._eval_list(node, trace_log, loop_vars)
+        if isinstance(node, DataCallNode):
+            return self._eval_data_call(node, trace_log, loop_vars)
+        if isinstance(node, FitCurveNode):
+            return self._eval_fit_curve(node, loop_vars)
         if isinstance(node, IndexedVarNode):
             idx_raw, idx_dims = _unwrap_qty(self._eval_node(node.index, prefer_vector=False, trace_log=None, loop_vars=loop_vars))
             if idx_dims != ZERO_DIMS or not self._is_scalar(idx_raw) or float(idx_raw) != math.trunc(float(idx_raw)) or float(idx_raw) < 0:
                 raise _DomainError(f"Index for '{node.base}[...]' must be a dimensionless non-negative integer, got {idx_raw}.")
+            list_key = self.model.resolve_list_key(node.base)
+            if list_key is not None:
+                _, points, dims = self.model.list_store[list_key]
+                if int(idx_raw) >= len(points):
+                    raise _DomainError(f"'{node.base}' has {len(points)} values, numbered from 0; got index {int(idx_raw)}.")
+                point = points[int(idx_raw)]
+                return _wrap_qty(point if point.partials else point.val, dims)
             target_name = f"{node.base}{int(idx_raw)}"
             res = self._lookup_var(target_name, prefer_vector=prefer_vector, loop_vars=None)
             raw_r, _ = _unwrap_qty(res)
@@ -640,6 +765,132 @@ class CGRMEngine:
         if isinstance(node, BinaryNode):
             return self._eval_binary(node, prefer_vector=prefer_vector, trace_log=trace_log, loop_vars=loop_vars)
         raise _DomainError(f"Unsupported AST node: {type(node).__name__}")
+
+    @staticmethod
+    def _reject_record(*operands: EvalValue) -> None:
+        if any(isinstance(x, Record) for x in operands):
+            raise _DomainError(
+                "A fit or a test has several results.",
+                hint="Assign it and use the one you need: f = fit_line(x, y); f_slope.",
+            )
+
+    # --- Lists of data -------------------------------------------------------------------
+
+    def _number(self, val: EvalValue, what: str) -> tuple[DualNumber, Dims]:
+        raw, dims = _unwrap_qty(val)
+        if not self._is_scalar_or_dual(raw):
+            raise _DomainError(f"{what} must be a number.")
+        return DualNumber.lift(raw), dims
+
+    def _eval_list(
+        self, node: ListNode, trace_log: list[dict[str, Any]] | None, loop_vars: dict[str, EvalValue] | None
+    ) -> DataList:
+        points: list[DualNumber] = []
+        unit = ZERO_DIMS
+        for i, item in enumerate(node.items):
+            point, dims = self._number(
+                self._eval_node(item, prefer_vector=False, trace_log=trace_log, loop_vars=loop_vars), f"Value {i} of the list"
+            )
+            if i > 0 and dims != unit:
+                raise _DimensionError(
+                    f"The values of a list must have the same unit: value 0 is [{format_dims(unit)}] "
+                    f"and value {i} is [{format_dims(dims)}]."
+                )
+            unit = dims
+            points.append(point)
+        return DataList(points, unit)
+
+    def _listwise(self, op: str, operands: list[EvalValue]) -> DataList:
+        """Apply an operator value by value. A single number goes with every value of a list."""
+        lists = [x for x in operands if isinstance(x, DataList)]
+        n = len(lists[0].items)
+        if any(len(x.items) != n for x in lists):
+            raise _DomainError(f"Operator '{op}' needs lists of the same length, got {' and '.join(str(len(x.items)) for x in lists)}.")
+        points: list[DualNumber] = []
+        unit = ZERO_DIMS
+        for i in range(n):
+            args = [Quantity(x.items[i], x.dims) if isinstance(x, DataList) else x for x in operands]
+            try:
+                val, _ = self._apply_unary(op, args[0]) if len(args) == 1 else self._apply_binary(op, args[0], args[1])
+                point, dims = self._number(val, f"Operator '{op}'")
+            except (ZeroDivisionError, OverflowError, ValueError) as exc:
+                if isinstance(exc, DimensionError):
+                    raise
+                raise _DomainError(f"{exc} (value {i} of the list)") from exc
+            except _DomainError as exc:
+                raise _DomainError(f"{exc.message} (value {i} of the list)", hint=exc.hint) from exc
+            if i > 0 and dims != unit:
+                raise _DimensionError(f"Operator '{op}' gives values with different units, so they cannot form a list.")
+            unit = dims
+            points.append(point)
+        return DataList(points, unit)
+
+    def _eval_data_call(
+        self, node: DataCallNode, trace_log: list[dict[str, Any]] | None, loop_vars: dict[str, EvalValue] | None
+    ) -> EvalValue:
+        name = node.name
+        args = [self._eval_node(a, prefer_vector=False, trace_log=trace_log, loop_vars=loop_vars) for a in node.args]
+        if not isinstance(args[0], DataList):
+            raise _DomainError(
+                f"{name}() needs a list of data.",
+                hint="Declare it with assert and \"o\": [1.2, 1.4, 1.3], or write [1.2, 1.4, 1.3] in the code.",
+            )
+        try:
+            if len(args) == 1:
+                val, dims = summarize(name, args[0], self._note)
+                return _wrap_qty(val if val.partials else val.val, dims)
+            sigmas = self._merged_sigmas()
+            if name in ("fit_line", "fit_poly"):
+                if not isinstance(args[1], DataList):
+                    raise _DomainError(f"{name}() needs two lists: x and y.")
+                degree = 1.0
+                if name == "fit_poly":
+                    power, power_dims = self._number(args[2], "The degree")
+                    degree = power.val
+                    if power_dims != ZERO_DIMS or degree not in (1.0, 2.0, 3.0, 4.0, 5.0):
+                        raise _DomainError("fit_poly() needs a degree from 1 to 5.")
+                return fit_polynomial(name, args[0], args[1], int(degree), sigmas, self._note)
+            tested = [a if isinstance(a, DataList) else self._number(a, f"An argument of {name}()") for a in args]
+            return hypothesis_test(name, tested, sigmas, self._note)
+        except DimensionError:
+            raise
+        except (ValueError, OverflowError) as exc:
+            raise _DomainError(f"{name}(): {exc}") from exc
+
+    def _eval_fit_curve(self, node: FitCurveNode, loop_vars: dict[str, EvalValue] | None) -> Record:
+        y = self._eval_node(node.y, prefer_vector=False, trace_log=None, loop_vars=loop_vars)
+        if not isinstance(y, DataList):
+            raise _DomainError("fit_curve() needs the list of y data first.")
+        start: list[tuple[str, float, Dims]] = []
+        for name, expr in node.start:
+            value, dims = self._number(
+                self._eval_node(expr, prefer_vector=False, trace_log=None, loop_vars=loop_vars), f"The starting value of '{name}'"
+            )
+            start.append((name, value.val, dims))
+
+        def model(params: list[DualNumber]) -> DataList:
+            local = dict(loop_vars) if loop_vars else {}
+            local.update({name: Quantity(p, dims) for (name, _, dims), p in zip(start, params)})
+            try:
+                out = self._eval_node(node.model, prefer_vector=False, trace_log=None, loop_vars=local)
+            except DimensionError:
+                raise
+            except _DomainError as exc:
+                raise BadStep(exc.message) from exc
+            except (ValueError, OverflowError, ZeroDivisionError) as exc:
+                raise BadStep(str(exc)) from exc
+            if isinstance(out, DataList):
+                return out
+            value, dims = self._number(out, "The model of fit_curve()")
+            return DataList([value], dims)
+
+        try:
+            return fit_curve(y, model, start, self._merged_sigmas(), self._note)
+        except (DimensionError, _DimensionError) as exc:
+            message = exc.message if isinstance(exc, _DimensionError) else str(exc)
+            raise _DimensionError(f"fit_curve(): {message}", hint=START_UNIT_HINT) from exc
+        except (ValueError, OverflowError) as exc:
+            raise _DomainError(f"fit_curve(): {exc}") from exc
 
     @staticmethod
     def _as_dual(raw: EvalValue, what: str) -> DualNumber:
@@ -800,6 +1051,17 @@ class CGRMEngine:
         op = node.op
         child_pref = prefer_vector and op in ("neg", "inv", "rev")
         a_full = self._eval_node(node.a, prefer_vector=child_pref, trace_log=trace_log, loop_vars=loop_vars)
+        wrapped, path = self._apply_unary(op, a_full)
+        self._record_trace(trace_log, op, node, wrapped, path)
+        return wrapped
+
+    def _apply_unary(self, op: str, a_full: EvalValue) -> tuple[EvalValue, str]:
+        """Result of an operator on one value, and the numerical path that computed it."""
+        if isinstance(a_full, DataList):
+            if op not in _LISTWISE_UNARY:
+                raise _DomainError(f"Operator '{op}' works on one number, not on a list.")
+            return self._listwise(op, [a_full]), "dual_cl001"
+        self._reject_record(a_full)
         a, da = _unwrap_qty(a_full)
         res: EvalValue
         out_dims: Dims = ZERO_DIMS
@@ -861,7 +1123,7 @@ class CGRMEngine:
                 raise _DimensionError(f"Bitwise 'bit_not' requires a dimensionless u32 operand, got [{format_dims(da)}].")
             res = float((~self._to_u32(a, op)) & 0xFFFFFFFF)
             path = "bitwise_u32"
-        elif op in ("sqrt", "sin", "cos", "tan", "exp", "log", "log10"):
+        elif op in _DUAL_FUNCS or op in ("sqrt", "sin", "cos", "tan", "exp", "log", "log10"):
             if op == "sqrt":
                 out_dims = dims_sqrt(da)
             elif da != ZERO_DIMS:
@@ -871,6 +1133,8 @@ class CGRMEngine:
                 )
             if isinstance(a, DualNumber):
                 res = getattr(a, op)()
+            elif self._is_scalar(a) and op in _DUAL_FUNCS:
+                res = getattr(DualNumber.const(float(a)), op)().val
             elif self._is_scalar(a):
                 fa = float(a)
                 if op == "sqrt":
@@ -897,9 +1161,7 @@ class CGRMEngine:
                 raise _DomainError(f"Operator '{op}' requires a scalar operand.")
         else:
             raise _DomainError(f"Unknown unary operator '{op}'.")
-        wrapped = _wrap_qty(res, out_dims) if isinstance(res, (float, DualNumber)) else res
-        self._record_trace(trace_log, op, node, wrapped, path)
-        return wrapped
+        return (_wrap_qty(res, out_dims) if isinstance(res, (float, DualNumber)) else res), path
 
     def _eval_binary(
         self,
@@ -950,7 +1212,20 @@ class CGRMEngine:
         else:
             a = self._eval_node(node.a, prefer_vector=False, trace_log=trace_log, loop_vars=loop_vars)
             b = self._eval_node(node.b, prefer_vector=False, trace_log=trace_log, loop_vars=loop_vars)
+        wrapped, path = self._apply_binary(op, a, b)
+        self._record_trace(trace_log, op, node, wrapped, path)
+        return wrapped
 
+    def _apply_binary(self, op: str, a: EvalValue, b: EvalValue) -> tuple[EvalValue, str]:
+        """Result of an operator on two values, and the numerical path that computed it."""
+        self._reject_record(a, b)
+        if isinstance(a, DataList) or isinstance(b, DataList):
+            if op not in _LISTWISE_BINARY:
+                raise _DomainError(
+                    f"Operator '{op}' works on single numbers, not on lists.",
+                    hint="min(x) and max(x) take one list; x[0] is the first value of x.",
+                )
+            return self._listwise(op, [a, b]), "dual_cl001"
         if isinstance(a, Multivector) or isinstance(b, Multivector):
             raise _DomainError(
                 f"Operator '{op}' does not accept a 'geo' multivector operand.",
@@ -1043,6 +1318,20 @@ class CGRMEngine:
                     res = float(res_p)
             else:
                 raise _DomainError("Operator 'pow' requires two scalars.")
+        elif op in ("atan2", "min", "max"):
+            if not (self._is_scalar_or_dual(a) and self._is_scalar_or_dual(b)):
+                raise _DomainError(f"Function '{op}' requires numbers.")
+            if da != db:
+                raise _DimensionError(
+                    f"Function '{op}' requires operands with the same unit, got [{format_dims(da)}] and [{format_dims(db)}]."
+                )
+            picked = getattr(DualNumber.lift(a), op)(b)
+            out_dims = ZERO_DIMS if op == "atan2" else da
+            if isinstance(a, DualNumber) or isinstance(b, DualNumber):
+                res = picked
+                path = "dual_cl001"
+            else:
+                res = picked.val
         elif op in ("bit_xor", "bit_and", "bit_or", "rotr32", "add_mod32"):
             if da != ZERO_DIMS or db != ZERO_DIMS:
                 raise _DimensionError(f"Bitwise operator '{op}' requires dimensionless u32 operands.")
@@ -1090,9 +1379,7 @@ class CGRMEngine:
         else:
             raise _DomainError(f"Unknown binary operator '{op}'.")
 
-        wrapped = _wrap_qty(res, out_dims) if isinstance(res, (float, DualNumber)) else res
-        self._record_trace(trace_log, op, node, wrapped, path)
-        return wrapped
+        return (_wrap_qty(res, out_dims) if isinstance(res, (float, DualNumber)) else res), path
 
     # -----------------------------------------------------------------
     # 4. STATE
@@ -1117,6 +1404,7 @@ class CGRMEngine:
                 "ok": True,
                 "action": "list_entities",
                 "scalars": {k: {"r": r, "value": v} for k, (r, v) in self.model.scalar_store.items()},
+                "lists": {k: {"r": r, "n": len(points)} for k, (r, points, _) in self.model.list_store.items()},
                 "session_entities": sorted(self.model._session_vault_keys),
                 "vault_total": len(vault_keys),
                 "vault_sample": vault_keys[:50],
