@@ -13,7 +13,7 @@ Your model reads the question. CGRM does the calculation, checks the units, and 
 
 *Someone said 73 × 89 + 14 is 6,510, and the model agreed. CGRM counted one more.*
 
-**[Website](https://cgrm.xuestudios.com/)** | **[Try it in the browser](https://cgrm.xuestudios.com/#verifier)** | **[Download v1.3.0 for Windows](https://github.com/JXUE0/CGRM/releases/tag/v1.3.0)** (one 3.6 MB program) | [MIT License](LICENSE)
+**[Website](https://cgrm.xuestudios.com/)** | **[Try it in the browser](https://cgrm.xuestudios.com/#verifier)** | **[Download v1.3.0 for Windows](https://github.com/JXUE0/CGRM/releases/tag/v1.3.0)** (one 4.2 MB program) | [MIT License](LICENSE)
 
 Language models are good at language and weak at exact arithmetic. They mix up units, guess at uncertainty, and spend thousands of tokens on sums. CGRM splits the work:
 
@@ -42,6 +42,8 @@ Install the bundled Agent Skill ([`skills/cgrm-verifier/SKILL.md`](skills/cgrm-v
 cgrm exec '[{"op":"assert","s":"L","r":"len","o":145,"err":0.4,"unit":"cm"},{"op":"eval","code":"2*pi*sqrt(L/g_0)"}]'
 # -> value: 2.416036726 s, err_rss: ±0.003332 s, unit: "s" (in 0.09 ms)
 ```
+
+On Windows, run it in PowerShell 7. The older Windows PowerShell 5.1 removes the inner quotes. In Command Prompt, use double quotes outside and `\"` inside.
 
 ### 3. In your browser
 Ask the same model twice, alone and with CGRM, at **[cgrm.xuestudios.com/#arena](https://cgrm.xuestudios.com/#arena)**.
