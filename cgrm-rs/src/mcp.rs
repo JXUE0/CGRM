@@ -16,7 +16,7 @@ fn format_tool_result(res: &Value) -> String {
     res.to_string()
 }
 
-fn tools_schema() -> Value {
+pub(crate) fn tools_schema() -> Value {
     json!([
         {
             "name": "cgrm_assert",

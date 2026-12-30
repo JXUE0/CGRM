@@ -6,11 +6,15 @@
 //! `integrate`, 32-bit bitwise operations, Sherman-Morrison associative memory, and the
 //! headless OpenAI-compatible backpack proxy helpers.
 
+mod clock;
 pub mod dsl;
 pub mod dual;
 pub mod engine;
 pub mod mcp;
 pub mod model;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod proxy;
 pub mod schema;
 pub mod science;
+#[cfg(target_arch = "wasm32")]
+pub mod web;

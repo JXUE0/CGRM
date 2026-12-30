@@ -37,6 +37,11 @@ enum Tok {
     Eof,
 }
 
+/// Every plain function of the DSL. `molar_mass`, `solve` and `integrate` have their own syntax.
+pub fn function_names() -> Vec<&'static str> {
+    [UNARY_FUNCS, BINARY_FUNCS, VARIADIC_FUNCS].concat()
+}
+
 fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
     let chars: Vec<char> = src.chars().collect();
     let n = chars.len();

@@ -1,10 +1,11 @@
 //! Transport-agnostic execution engine for CGRM's 4-primitive contract in pure f64.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::time::Instant;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use serde_json::{json, Value};
 
+use crate::clock::Instant;
 use crate::dsl::{parse_dsl_program, DslExpr};
 use crate::dual::DualNumber;
 use crate::model::{
@@ -141,11 +142,37 @@ fn lift_dual(v: &EvalValue) -> Option<(DualNumber, Dims)> {
 
 pub struct CgrmEngine {
     pub model: CgrmModel,
+    /// Evaluation steps left before `ERR_LIMIT`; unlimited unless `limit_steps` is called.
+    steps_left: AtomicU64,
 }
 
 impl CgrmEngine {
     pub fn new(model: CgrmModel) -> Self {
-        Self { model }
+        Self { model, steps_left: AtomicU64::new(u64::MAX) }
+    }
+
+    /// Bound the work of all later commands together, for input from strangers.
+    ///
+    /// Each nested `integrate` multiplies the work by at least 384, so a short line can run for years.
+    pub fn limit_steps(&mut self, steps: u64) {
+        self.steps_left.store(steps, Relaxed);
+    }
+
+    fn spend_steps(&self, steps: usize) -> Result<(), CgrmError> {
+        match self.steps_left.load(Relaxed).checked_sub(steps as u64) {
+            Some(left) => {
+                self.steps_left.store(left, Relaxed);
+                Ok(())
+            }
+            None => {
+                self.steps_left.store(0, Relaxed);
+                Err(CgrmError::new(
+                    "ERR_LIMIT",
+                    "The calculation needs more steps than this server allows.",
+                    Some("Use fewer nested integrals or a smaller 'repeat', or run it in the CGRM program.".into()),
+                ))
+            }
+        }
     }
 
     /// Resolve a concept (case-insensitive) or, failing that, a numeric variable (case-sensitive).
@@ -533,6 +560,10 @@ impl CgrmEngine {
                 };
                 last_is_bit = is_bitwise_dsl(&stmt.expr);
                 if let Some(target) = &stmt.target {
+                    // Binding looks through the declared names, so it costs more the more there are.
+                    if let Err(e) = self.spend_steps(self.model.scalar_store.len()) {
+                        return err_resp(&e);
+                    }
                     match &val {
                         EvalValue::Dual(d, dims) => {
                             let sigmas = self.merged_sigmas();
@@ -617,6 +648,7 @@ impl CgrmEngine {
         mut trace_log: Option<&mut Vec<Value>>,
         local_vars: Option<&HashMap<String, EvalValue>>,
     ) -> Result<EvalValue, CgrmError> {
+        self.spend_steps(1)?;
         match node {
             DslExpr::Ast(a) => self.eval_node(a, prefer_vector, trace_log, local_vars),
             DslExpr::MolarMass { formula } => {
@@ -938,6 +970,7 @@ impl CgrmEngine {
         mut trace_log: Option<&mut Vec<Value>>,
         local_vars: Option<&HashMap<String, EvalValue>>,
     ) -> Result<EvalValue, CgrmError> {
+        self.spend_steps(1)?;
         match node {
             AstExpr::Num { v } => Ok(EvalValue::Scalar(*v, ZERO_DIMS)),
             AstExpr::Var { name } => self.lookup_var(name, prefer_vector, local_vars),

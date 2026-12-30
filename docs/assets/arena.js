@@ -193,11 +193,13 @@ async function renderSafeMathCanvas(code, canvasEl) {
   return { ms: +(performance.now() - t0).toFixed(1), sha };
 }
 
+const withUnit = (text, unit) => (unit ? `${text} ${unit}` : text);
+
 function renderCgrmCard(cgrm) {
   const container = document.getElementById("arenaCgrmCard");
   container.textContent = "";
   const results = cgrm.results || [];
-  const last = [...results].reverse().find((r) => r && r.ok && (r.kind === "dual" || r.kind === "scalar" || r.kind === "bool")) || results[results.length - 1];
+  const last = cgrm.answer || results[results.length - 1];
   const canvasRes = results.find((r) => r && r.ok && r.kind === "canvas" && r.code);
   const explainRes = results.find((r) => r && r.ok && r.kind === "explain" && r.text);
   const usedOps = Array.isArray(cgrm.used_ops)
@@ -239,7 +241,7 @@ function renderCgrmCard(cgrm) {
       valEl.textContent = last.error || "No executable commands";
     } else if (last.kind === "dual") {
       lbl.textContent = "Answer, with its uncertainty";
-      valEl.textContent = `${Number(last.value).toPrecision(10)} ± ${Number(last.err_rss).toPrecision(6)}`;
+      valEl.textContent = withUnit(`${Number(last.value).toPrecision(10)} ± ${Number(last.err_rss).toPrecision(6)}`, last.unit);
       const items = [];
       if (last.rel_err !== null && last.rel_err !== undefined) items.push(`Rel. err: ${(last.rel_err * 100).toFixed(4)}%`);
       if (last.err_max !== undefined) items.push(`Max bound: ±${Number(last.err_max).toPrecision(5)}`);
@@ -256,7 +258,8 @@ function renderCgrmCard(cgrm) {
       metaEl.appendChild(s);
     } else {
       lbl.textContent = "Answer";
-      valEl.textContent = typeof last.value === "number" ? Number(last.value).toPrecision(12).replace(/\.?0+$/, "") : String(last.value);
+      const text = typeof last.value === "number" ? Number(last.value).toPrecision(12).replace(/\.?0+$/, "") : JSON.stringify(last.value ?? null);
+      valEl.textContent = withUnit(text, last.unit);
     }
     hero.appendChild(lbl); hero.appendChild(valEl);
     if (metaEl.childNodes.length) hero.appendChild(metaEl);
@@ -317,7 +320,7 @@ function renderCgrmCard(cgrm) {
   }
 
   const dslCmds = (cgrm.commands || []).filter((c) => (c.op === "eval" || c.op === "canvas") && c.code).map((c) => `[${c.op}] ${c.code}`);
-  const asserts = (cgrm.commands || []).filter((c) => c.op === "assert").map((c) => `${c.s} = ${c.o}${c.err ? " ± " + c.err : ""}`);
+  const asserts = (cgrm.commands || []).filter((c) => c.op === "assert").map((c) => withUnit(`${c.s} = ${c.o}${c.err ? " ± " + c.err : ""}`, c.unit));
   const d1 = document.createElement("details");
   d1.className = "arena-details";
   d1.open = !canvasRes;
@@ -469,10 +472,14 @@ async function runArena() {
       ? `${(data.solo.latency_ms / 1000).toFixed(2)} s vs ${(cgrmTotal / 1000).toFixed(2)} s (${speedup}×)${sav}`
       : `${(data.solo.latency_ms / 1000).toFixed(2)} s vs ${(cgrmTotal / 1000).toFixed(2)} s${sav}`;
     document.getElementById("arenaSummary").classList.add("show");
-    const lastOk = [...(data.cgrm.results || [])].reverse().find((r) => r && r.ok && (r.kind === "dual" || r.kind === "scalar" || r.kind === "bool"));
+    const answer = data.cgrm.answer;
     const hasCanvasOk = (data.cgrm.results || []).some((r) => r && r.ok && r.kind === "canvas");
-    const shortAns = lastOk
-      ? (lastOk.hex || (lastOk.kind === "dual" ? `${Number(lastOk.value).toPrecision(5)}±${Number(lastOk.err_rss).toPrecision(3)}` : String(Number(lastOk.value).toPrecision(6))))
+    const shortAns = answer
+      ? (!answer.ok ? "refused" : answer.hex || withUnit(
+        answer.kind === "dual" ? `${Number(answer.value).toPrecision(5)}±${Number(answer.err_rss).toPrecision(3)}`
+          : typeof answer.value === "number" ? answer.value.toPrecision(6) : JSON.stringify(answer.value ?? null),
+        answer.unit,
+      ))
       : (hasCanvasOk ? "drawing" : (data.cgrm.parse_error ? "cut off" : "not used"));
     saveArenaHistory({
       prompt,
