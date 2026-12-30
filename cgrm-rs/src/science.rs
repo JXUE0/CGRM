@@ -153,6 +153,10 @@ pub struct UnitSpec {
 fn lookup_base_atom(sym: &str) -> Option<(f64, Dims, bool)> {
     match sym {
         "1" | "dimensionless" => Some((1.0, ZERO_DIMS, false)),
+        // Counting words. The SI gives a number of entities the unit one.
+        "count" | "counts" | "particle" | "particles" | "atom" | "atoms" | "nucleus" | "nuclei" | "molecule"
+        | "molecules" | "ion" | "ions" | "electron" | "electrons" | "photon" | "photons" | "event" | "events"
+        | "decay" | "decays" => Some((1.0, ZERO_DIMS, false)),
         "rad" => Some((1.0, ZERO_DIMS, true)),
         "deg" => Some((PI / 180.0, ZERO_DIMS, false)),
         "m" => Some((1.0, [1, 0, 0, 0, 0, 0, 0], true)),
@@ -181,9 +185,9 @@ fn lookup_base_atom(sym: &str) -> Option<(f64, Dims, bool)> {
         "atm" => Some((101325.0, [-1, 1, -2, 0, 0, 0, 0], false)),
         "bar" => Some((1e5, [-1, 1, -2, 0, 0, 0, 0], true)),
         "cal" => Some((4.184, [2, 1, -2, 0, 0, 0, 0], true)),
-        "min" => Some((60.0, [0, 0, 1, 0, 0, 0, 0], false)),
-        "h" | "hr" => Some((3600.0, [0, 0, 1, 0, 0, 0, 0], false)),
-        "day" => Some((86400.0, [0, 0, 1, 0, 0, 0, 0], false)),
+        "min" | "minute" | "minutes" => Some((60.0, [0, 0, 1, 0, 0, 0, 0], false)),
+        "h" | "hr" | "hour" | "hours" => Some((3600.0, [0, 0, 1, 0, 0, 0, 0], false)),
+        "d" | "day" | "days" => Some((86400.0, [0, 0, 1, 0, 0, 0, 0], false)),
         "Angstrom" => Some((1e-10, [1, 0, 0, 0, 0, 0, 0], false)),
         "Da" => Some((1.66053906892e-27, [0, 1, 0, 0, 0, 0, 0], true)),
         "amu" => Some((1.66053906892e-27, [0, 1, 0, 0, 0, 0, 0], false)),

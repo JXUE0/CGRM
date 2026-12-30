@@ -7,7 +7,7 @@ pub const COMMANDS: &str = "\
 - Evaluate in exact float64/SI: {\"op\":\"eval\",\"code\":\"2*pi*sqrt(L/g_0)\"}\n\
 - Names are case-sensitive: M and m are two variables. Write each name exactly as you declared it.\n\
 - degC and K are absolute temperatures. For a change in temperature use delta_degC or delta_K.\n\
-Built-in SI constants (read-only): pi, c_0, h_planck, hbar, k_B, N_A, R_gas, e_charge, G_grav, g_0. \
+Built-in SI constants (read-only): pi, c_0, h_planck, hbar, k_B, N_A, R_gas, e_charge, G_grav, g_0, m_e, m_p, eps_0, mu_0, sigma_sb. \
 Built-in functions: molar_mass(N2), solve(expr,var,x0), integrate(expr,var,a,b), sqrt, exp, log (natural), log10, \
 sin, cos, tan, asin, acos, atan, atan2(y,x), sinh, cosh, tanh, gamma, erf, abs, min, max. Angles are in radians.";
 

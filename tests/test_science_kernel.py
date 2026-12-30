@@ -170,3 +170,16 @@ def test_unit_on_a_relational_triple_is_an_error(eng: CGRMEngine) -> None:
     res = _exec(eng, {"op": "assert", "s": "agua", "r": "IsA", "o": "liquido", "unit": "kg"})
     assert res["ok"] is False
     assert res["code"] == "ERR_DOMAIN"
+
+
+def test_counting_words_are_plain_numbers_and_times_have_names(eng: CGRMEngine) -> None:
+    for word in ("count", "nuclei", "particles", "photon", "decays"):
+        res = _exec(eng, {"op": "assert", "s": "n", "r": "v", "o": 1200, "err": 35, "unit": word})
+        assert (res["ok"], res["value"]) == (True, 1200.0), word
+    for word, seconds in (("minutes", 60.0), ("hours", 3600.0), ("d", 86400.0), ("days", 86400.0)):
+        res = _exec(eng, {"op": "assert", "s": "t", "r": "v", "o": 1, "unit": word})
+        assert (res["value"], res["unit"]) == (seconds, "s"), word
+    assert _exec(eng, {"op": "eval", "code": "n + t"})["code"] == "ERR_DIMENSION_MISMATCH"
+    for word in ("kcount", "apples", "parsec", "dd"):
+        res = _exec(eng, {"op": "assert", "s": "x", "r": "v", "o": 1, "unit": word})
+        assert res["code"] == "ERR_DIMENSION_MISMATCH", word

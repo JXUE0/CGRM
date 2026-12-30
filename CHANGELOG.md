@@ -30,6 +30,7 @@ The first eight returned `ok: true` with a wrong value, in both the Python and t
 - **Tests:** `t_test`, `t_test_pooled`, `t_test_paired`, `chi2_test` and `anova`, with a two-sided or upper-tail `p`.
 - **`notes` in the result of `eval`** says what a statistical result assumes.
 - **`unit` in the MCP tool `cgrm_assert`,** in both servers.
+- **Counting words as units:** `count`, `particles`, `atoms`, `nuclei`, `molecules`, `ions`, `electrons`, `photons`, `events` and `decays`, in singular or plural, are plain numbers. `1200 counts / 60 s` is `20 Hz`. Times also accept `d`, `days`, `hours` and `minutes`.
 - **Instructions for the model:** the MCP tools, the proxy and the compiler prompt explain case-sensitive names and temperature differences.
 - **Temperature differences:** the units `delta_degC` and `delta_K` have no 273.15 offset and accept negative values.
 - **The grammar `cgrm.gbnf` covers `code`, `repeat`, `unit`,** lists, `tan` and `log10`, which the engines already accepted or accept now.
@@ -41,6 +42,7 @@ The first eight returned `ok: true` with a wrong value, in both the Python and t
 - **The website shows the 20 benchmark runs one by one** instead of totals. Some of the lone answers were cut off or may have been misread.
 - **The live comparison gives the same 700 tokens to both sides.** The model alone had 260.
 - **The live comparison calculates with `cgrm-rs`,** compiled to WebAssembly, instead of its own JavaScript engine. It now knows units, constants, `solve`, `integrate`, lists of data, fits and tests, and gives the same results and errors as the program. A refused calculation is shown as the answer.
+- **The live comparison corrects the model once.** When commands could not run because of how they were written, the model gets the reason and a second try, and the page says so. A question that CGRM refuses, such as `5 m + 3 s`, gets none.
 - **`CgrmEngine::limit_steps`** bounds the work of a public server and returns `ERR_LIMIT`. The program, the MCP server and the proxy have no such limit.
 - **`benchmarks/compare.py` is a new test:** 48 questions, the same tokens with and without CGRM, a reader that accepts fractions, and every reply saved.
 

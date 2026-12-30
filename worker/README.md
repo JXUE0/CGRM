@@ -4,6 +4,13 @@
 
 It has no calculation rules of its own. `cgrm_engine.wasm` is the Rust engine in `cgrm-rs`, the same one as in the `cgrm` program and its MCP server. The model's instructions take what the engine accepts from it too (`cgrm-rs/src/guide.rs`), so a new function needs no change here.
 
+## What the model writes
+
+- `prompt.js` tells the model how to turn a question into commands. Small models copy its examples, so change them with care and try the site's own examples again.
+- When the commands could not run because of how they were written (broken JSON or syntax, a name that was never declared, a unit that the model made up), the model gets the reason and one second try. The page says so.
+- A question that CGRM refuses gets no second try: units that do not match, a temperature below absolute zero, a division by zero, or a unit in the question that CGRM does not know. A second try that drops or changes a unit is not used.
+- When the answer runs out of room inside a drawing, the finished calculation still counts, and the page says that the drawing is missing.
+
 ## Deploy
 
 ```bash

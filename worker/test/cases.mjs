@@ -16,6 +16,12 @@ export const cases = {
   "cancellation": [calc("((9999991 * 9999989) - (9999990 ** 2)) + (sqrt(137) / log(7.5))")],
   "sha-256 sigma1": [value("e", 0x510e527f), calc("rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25)")],
   "bitwise": [calc("~0"), calc("add_mod32(4294967295, 2)"), calc("5 & 3 | 8"), calc("-1 & 1")],
+  "counts and times in words": [
+    { op: "assert", s: "n", r: "value", o: 1200, err: 35, unit: "counts" }, { op: "assert", s: "t", r: "value", o: 2, unit: "minutes" },
+    { op: "assert", s: "T", r: "value", o: 8.02, unit: "days" }, { op: "assert", s: "h", r: "value", o: 1, unit: "d" },
+    { op: "assert", s: "c", r: "value", o: 3, unit: "molecules/L" }, { op: "assert", s: "k", r: "value", o: 1, unit: "kcount" },
+    calc("n / t"), calc("h / T"), calc("c * t"),
+  ],
   "constants": [calc("h_planck * c_0"), calc("G_grav * m_e"), calc("c_0 = 1"), calc("R_gas / N_A == k_B")],
   "temperature": [value("t", 25, { unit: "degC" }), value("d", 10, { unit: "delta_degC" }), calc("t + d"), value("bad", -300, { unit: "degC" })],
   "molar mass": [calc("molar_mass(H2O)"), calc('molar_mass("Ca(OH)2")'), calc("molar_mass(Xx)")],
