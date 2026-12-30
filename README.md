@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="docs/assets/cgrm-logo.svg" alt="CGRM Core Logo" width="56" height="56" align="left" style="margin-right: 14px;" />
+</p>
+
 # CGRM — Deterministic Scientific Verifier for LLMs
 
 [![Live Arena](https://img.shields.io/badge/Live%20Arena-cgrm.xuestudios.com-0F5C5C?style=flat-square)](https://cgrm.xuestudios.com/#arena)
