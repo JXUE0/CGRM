@@ -5,11 +5,12 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
+use crate::clock::Instant;
+
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::clock::Instant;
 use crate::schema::{normalize_identifier, strip_accents};
 
 pub const OPERATORS: &[&str] = &[

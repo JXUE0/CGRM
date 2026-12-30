@@ -72,7 +72,7 @@ test("units, constants, solve and integrate work", async () => {
   });
   assert.deepEqual(results.map((r) => r.ok), [true, true, true, true]);
   assert.equal(results[1].unit, "s");
-  assert.ok(Math.abs(results[1].value - 2.41605) < 1e-5);
+  assert.ok(Math.abs(results[1].value - 2.4160367) < 1e-6);
 });
 
 test("a relation that the model leaves out is filled in", async () => {

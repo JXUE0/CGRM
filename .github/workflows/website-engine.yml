@@ -33,14 +33,14 @@ jobs:
         run: |
           node worker/build.mjs
           cargo build --release --manifest-path cgrm-rs/Cargo.toml
-      - name: Test
-        run: node --test worker/test/*.test.mjs
-      - name: Check that the Worker bundles
-        run: npx --yes wrangler@4 deploy --dry-run
       - uses: actions/upload-artifact@v4
         with:
           name: cgrm_engine
           path: worker/cgrm_engine.wasm
+      - name: Test
+        run: node --test worker/test/*.test.mjs
+      - name: Check that the Worker bundles
+        run: npx --yes wrangler@4 deploy --dry-run
 
   commit:
     name: Commit the built engine
