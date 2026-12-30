@@ -7,6 +7,9 @@ Zero Python eval() or exec(). Supports:
   - Unary/binary/variadic function calls: sqrt, sin, cos, tan, exp, log, log10, asin, acos, atan,
     atan2, sinh, cosh, tanh, asinh, acosh, atanh, gamma, erf, erfc, abs, min, max, inv, rev, bit_not,
     pow, rotr32, dot, wedge, geo, add_mod32, bit_xor, bit_and, bit_or
+  - Lists of data [1.2, 1.4], element by element arithmetic, x[i], and functions of lists: len, sum, mean, median,
+    stdev, variance, pstdev, pvariance, sem, min, max, fit_line, fit_poly, fit_curve, t_test, t_test_pooled,
+    t_test_paired, chi2_test, anova
   - Multi-statement programs separated by ';' or newlines with assignments (`var = expr`)
 """
 from __future__ import annotations
@@ -15,7 +18,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from cgrm.schema import ASTExpr, BinaryNode, ConstNode, UnaryNode, VarNode
+from cgrm.schema import MAX_LIST, ASTExpr, BinaryNode, ConstNode, UnaryNode, VarNode
 
 _UNARY_FUNCS = frozenset({
     "neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "tan", "exp", "log", "log10", "bit_not",
@@ -23,6 +26,13 @@ _UNARY_FUNCS = frozenset({
 })
 _BINARY_FUNCS = frozenset({"pow", "rotr32", "dot", "wedge", "geo", "atan2"})
 _VARIADIC_FUNCS = frozenset({"add_mod32", "bit_xor", "bit_and", "bit_or", "min", "max"})
+# Functions of lists of data, with the number of arguments. min and max take a list or several numbers.
+_DATA_FUNCS = {
+    "len": 1, "sum": 1, "mean": 1, "median": 1, "stdev": 1, "variance": 1, "pstdev": 1, "pvariance": 1, "sem": 1,
+    "fit_line": 2, "fit_poly": 3, "t_test": 2, "t_test_pooled": 2, "t_test_paired": 2, "chi2_test": 2, "anova": None,
+}
+_FIT_CURVE_USAGE = "fit_curve(y, model, a=1, b=2) expects the y data, a model that uses the x data, and starting values."
+MAX_FIT_PARAMS = 10
 
 # Names a model may know from other languages, and what to write here.
 _OTHER_NAMES = {
@@ -30,6 +40,13 @@ _OTHER_NAMES = {
     "arcsinh": "asinh", "arccosh": "acosh", "arctanh": "atanh",
     "ln": "log (natural logarithm)", "log2": "log(x) / log(2)", "cbrt": "x**(1/3)",
     "factorial": "gamma(n + 1)", "tgamma": "gamma",
+    "avg": "mean", "average": "mean", "count": "len", "stderr": "sem",
+    **dict.fromkeys(("std", "sd", "stddev"), "stdev (sample, n - 1) or pstdev (population, n)"),
+    "var": "variance (sample, n - 1) or pvariance (population, n)",
+    **dict.fromkeys(("linregress", "linreg", "corr", "corrcoef", "pearsonr"), "fit_line(x, y), which also gives r"),
+    "polyfit": "fit_poly(x, y, degree)", "curve_fit": "fit_curve(y, model, a=1, b=2)",
+    **dict.fromkeys(("ttest", "ttest_ind", "ttest_1samp"), "t_test"), "ttest_rel": "t_test_paired",
+    "chisquare": "chi2_test(observed, expected)",
 }
 
 _TOKEN_RX = re.compile(
@@ -90,6 +107,30 @@ class IntegrateNode:
 
 
 @dataclass(frozen=True)
+class ListNode:
+    """List of data written in the code: [1.2, 1.4, x]."""
+
+    items: tuple[Any, ...]
+
+
+@dataclass(frozen=True)
+class DataCallNode:
+    """Function of lists of data: mean(x), fit_line(x, y), t_test(a, b)."""
+
+    name: str
+    args: tuple[Any, ...]
+
+
+@dataclass(frozen=True)
+class FitCurveNode:
+    """fit_curve(y, model, a=1, b=2) -> least-squares fit of any expression with named parameters."""
+
+    y: Any
+    model: Any
+    start: tuple[tuple[str, Any], ...]
+
+
+@dataclass(frozen=True)
 class DSLStatement:
     target: str | None  # Variable name to bind, or None for expression statement
     expr: Any  # ASTExpr (may contain IndexedVarNode)
@@ -137,6 +178,12 @@ def _check_chain(root: Any) -> None:
             children = (node.expr, node.x0)
         elif isinstance(node, IntegrateNode):
             children = (node.expr, node.a, node.b)
+        elif isinstance(node, ListNode):
+            children = node.items
+        elif isinstance(node, DataCallNode):
+            children = node.args
+        elif isinstance(node, FitCurveNode):
+            children = (node.y, node.model, *(x0 for _, x0 in node.start))
         else:
             children = ()
         pending.extend((child, depth + 1) for child in children)
@@ -287,6 +334,14 @@ class _Parser:
             node = self._parse_or()
             self._eat("OP", ")")
             return node
+        if kind == "OP" and val == "[":
+            self._eat("OP", "[")
+            items = self._parse_args("]")
+            if not 1 <= len(items) <= MAX_LIST:
+                raise DSLSyntaxError(f"A list needs 1 to {MAX_LIST} values, got {len(items)}.")
+            if any(isinstance(x, ListNode) for x in items):
+                raise DSLSyntaxError("Lists inside lists are not supported.")
+            return ListNode(items=tuple(items))
         if kind == "IDENT":
             name = self._eat("IDENT")[1]
             # Function call
@@ -301,6 +356,37 @@ class _Parser:
             return VarNode(name=name)
         raise DSLSyntaxError(f"Unexpected token {kind} ('{val}').")
 
+    def _parse_args(self, closing: str) -> list[Any]:
+        args: list[Any] = []
+        if self._peek() != ("OP", closing):
+            args.append(self._parse_or())
+            while self._peek() == ("OP", ","):
+                self._eat("OP", ",")
+                args.append(self._parse_or())
+        self._eat("OP", closing)
+        return args
+
+    def _parse_fit_curve(self) -> FitCurveNode:
+        data: list[Any] = []
+        start: list[tuple[str, Any]] = []
+        while True:
+            if self._peek(0)[0] == "IDENT" and self._peek(1) == ("OP", "="):
+                name = self._eat("IDENT")[1]
+                self._eat("OP", "=")
+                start.append((name, self._parse_or()))
+            elif start:
+                raise DSLSyntaxError(_FIT_CURVE_USAGE)
+            else:
+                data.append(self._parse_or())
+            if self._peek() != ("OP", ","):
+                break
+            self._eat("OP", ",")
+        self._eat("OP", ")")
+        names = {name for name, _ in start}
+        if len(data) != 2 or not 1 <= len(start) <= MAX_FIT_PARAMS or len(names) != len(start):
+            raise DSLSyntaxError(_FIT_CURVE_USAGE)
+        return FitCurveNode(y=data[0], model=data[1], start=tuple(start))
+
     def _parse_call(self, name: str) -> Any:
         self._eat("OP", "(")
         if name == "molar_mass":
@@ -314,13 +400,9 @@ class _Parser:
             self._eat("OP", ")")
             return MolarMassNode(formula=formula)
 
-        args: list[Any] = []
-        if self._peek() != ("OP", ")"):
-            args.append(self._parse_or())
-            while self._peek() == ("OP", ","):
-                self._eat("OP", ",")
-                args.append(self._parse_or())
-        self._eat("OP", ")")
+        if name == "fit_curve":
+            return self._parse_fit_curve()
+        args = self._parse_args(")")
 
         if name == "solve":
             if len(args) != 3 or not isinstance(args[1], VarNode):
@@ -339,6 +421,14 @@ class _Parser:
             if len(args) != 2:
                 raise DSLSyntaxError(f"Function '{name}' expects 2 arguments, got {len(args)}.")
             return BinaryNode.model_construct(t="bin", op=name, a=args[0], b=args[1])
+        if name in _DATA_FUNCS:
+            expected = _DATA_FUNCS[name]
+            if len(args) != expected if expected is not None else len(args) < 2:
+                wanted = "2 or more" if expected is None else expected
+                raise DSLSyntaxError(f"Function '{name}' expects {wanted} arguments, got {len(args)}.")
+            return DataCallNode(name=name, args=tuple(args))
+        if name in ("min", "max") and len(args) == 1:
+            return DataCallNode(name=name, args=tuple(args))
         if name in _VARIADIC_FUNCS:
             if len(args) < 2:
                 raise DSLSyntaxError(f"Function '{name}' expects at least 2 arguments, got {len(args)}.")
@@ -349,7 +439,7 @@ class _Parser:
         if name in _OTHER_NAMES:
             raise DSLSyntaxError(f"Unknown DSL function '{name}'. Use {_OTHER_NAMES[name]}.")
         raise DSLSyntaxError(
-            f"Unknown DSL function '{name}'. Supported: {sorted(_UNARY_FUNCS | _BINARY_FUNCS | _VARIADIC_FUNCS | {'molar_mass', 'solve', 'integrate'})}"
+            f"Unknown DSL function '{name}'. Supported: {sorted(_UNARY_FUNCS | _BINARY_FUNCS | _VARIADIC_FUNCS | _DATA_FUNCS.keys() | {'molar_mass', 'solve', 'integrate', 'fit_curve'})}"
         )
 
 

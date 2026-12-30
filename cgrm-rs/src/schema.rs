@@ -97,7 +97,19 @@ pub enum AstExpr {
 pub enum AssertObject {
     Scalar(f64),
     Entity(String),
+    List(Vec<f64>),
 }
+
+/// Measurement uncertainty: one for every value, or one per value of a list.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum Uncertainty {
+    One(f64),
+    Each(Vec<f64>),
+}
+
+/// Values in one list of data.
+pub const MAX_LIST: usize = 512;
 
 fn default_weight() -> f64 {
     1.0
@@ -122,7 +134,7 @@ pub enum CgrmCommand {
         #[serde(default = "default_weight")]
         w: f64,
         #[serde(default)]
-        err: Option<f64>,
+        err: Option<Uncertainty>,
         #[serde(default)]
         unit: Option<String>,
     },
@@ -393,12 +405,25 @@ where
                     None,
                 ));
             }
-            if let Some(ev) = err {
-                if !ev.is_finite() || *ev < 0.0 {
+            let errs = match err {
+                Some(Uncertainty::One(ev)) => std::slice::from_ref(ev),
+                Some(Uncertainty::Each(list)) => list.as_slice(),
+                None => &[],
+            };
+            if let Some(ev) = errs.iter().find(|ev| !ev.is_finite() || **ev < 0.0) {
+                return Err(CgrmError::new(
+                    "ERR_SYNTAX",
+                    format!("Uncertainty 'err' must be finite and >= 0, got {ev}."),
+                    None,
+                ));
+            }
+            if let Some(Uncertainty::Each(list)) = err {
+                let expected = if let AssertObject::List(values) = o { values.len() } else { 1 };
+                if !matches!(o, AssertObject::List(_)) || list.len() != expected {
                     return Err(CgrmError::new(
-                        "ERR_SYNTAX",
-                        format!("Uncertainty 'err' must be finite and >= 0, got {ev}."),
-                        None,
+                        "ERR_DOMAIN",
+                        format!("'err' has {} values and 'o' has {expected}.", list.len()),
+                        Some("Give one err for all the values, or a list with one err per value.".into()),
                     ));
                 }
             }
@@ -410,6 +435,18 @@ where
                             "Scalar 'o' must be finite.",
                             None,
                         ));
+                    }
+                }
+                AssertObject::List(values) => {
+                    if values.is_empty() || values.len() > MAX_LIST {
+                        return Err(CgrmError::new(
+                            "ERR_SYNTAX",
+                            format!("A list needs 1 to {MAX_LIST} values, got {}.", values.len()),
+                            None,
+                        ));
+                    }
+                    if !values.iter().all(|v| v.is_finite()) {
+                        return Err(CgrmError::new("ERR_SYNTAX", "The values of a list must be finite.", None));
                     }
                 }
                 AssertObject::Entity(ent) => {

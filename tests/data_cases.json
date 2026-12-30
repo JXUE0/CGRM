@@ -1,0 +1,1970 @@
+[
+ {
+  "name": "NIST Norris, linear regression",
+  "source": "NIST StRD, certified values",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [0.2, 337.4, 118.2, 884.6, 10.1, 226.5, 666.3, 996.3, 448.6, 777.0, 558.2, 0.4, 0.6, 775.5, 666.9, 338.0, 447.5, 11.6, 556.0, 228.1, 995.8, 887.6, 120.2, 0.3, 0.3, 556.8, 339.1, 887.2, 999.0, 779.0, 11.1, 118.3, 229.2, 669.1, 448.9, 0.5]
+   },
+   {
+    "op": "assert",
+    "s": "y",
+    "r": "data",
+    "o": [0.1, 338.8, 118.1, 888.0, 9.2, 228.1, 668.5, 998.5, 449.1, 778.9, 559.2, 0.3, 0.1, 778.1, 668.8, 339.3, 448.9, 10.8, 557.7, 228.3, 998.0, 888.8, 119.6, 0.3, 0.6, 557.6, 339.3, 888.0, 998.5, 778.9, 10.2, 117.6, 228.9, 668.4, 449.2, 0.2]
+   }
+  ],
+  "code": "f = fit_line(x, y)",
+  "rel": 1e-12,
+  "expect": {
+   "kind": "fit",
+   "bound_vars.f_slope.value": 1.00211681802045,
+   "bound_vars.f_slope.err_rss": 0.000429796848199937,
+   "bound_vars.f_intercept.value": -0.262323073774029,
+   "bound_vars.f_intercept.err_rss": 0.232818234301152,
+   "bound_vars.f_residual_stdev": 0.884796396144373,
+   "bound_vars.f_r2": 0.999993745883712,
+   "bound_vars.f_df": 34.0
+  }
+ },
+ {
+  "name": "NIST SiRstv, analysis of variance",
+  "source": "NIST StRD, certified values",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "a",
+    "r": "data",
+    "o": [196.3052, 196.124, 196.189, 196.2569, 196.3403]
+   },
+   {
+    "op": "assert",
+    "s": "b",
+    "r": "data",
+    "o": [196.3042, 196.3825, 196.1669, 196.3257, 196.0422]
+   },
+   {
+    "op": "assert",
+    "s": "c",
+    "r": "data",
+    "o": [196.1303, 196.2005, 196.2889, 196.0343, 196.1811]
+   },
+   {
+    "op": "assert",
+    "s": "d",
+    "r": "data",
+    "o": [196.2795, 196.1748, 196.1494, 196.1485, 195.9885]
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [196.2119, 196.1051, 196.185, 196.0052, 196.209]
+   }
+  ],
+  "code": "anova(a, b, c, d, e)",
+  "rel": 2e-10,
+  "expect": {
+   "kind": "test",
+   "F": 1.18046237440255,
+   "df1": 4.0,
+   "df2": 20.0
+  }
+ },
+ {
+  "name": "NIST AtmWtAg, analysis of variance",
+  "source": "NIST StRD, certified values",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "a",
+    "r": "data",
+    "o": [107.8681568, 107.8681465, 107.8681572, 107.8681785, 107.8681446, 107.8681903, 107.8681526, 107.8681494, 107.8681616, 107.8681587, 107.8681519, 107.8681486, 107.8681419, 107.8681569, 107.8681508, 107.8681672, 107.8681385, 107.8681518, 107.8681662, 107.8681424, 107.868136, 107.8681333, 107.868161, 107.8681477]
+   },
+   {
+    "op": "assert",
+    "s": "b",
+    "r": "data",
+    "o": [107.8681079, 107.8681344, 107.8681513, 107.8681197, 107.8681604, 107.8681385, 107.8681642, 107.8681365, 107.8681151, 107.8681082, 107.8681517, 107.8681448, 107.8681198, 107.8681482, 107.8681334, 107.8681609, 107.8681101, 107.8681512, 107.8681469, 107.868136, 107.8681254, 107.8681261, 107.868145, 107.8681368]
+   }
+  ],
+  "code": "anova(a, b)",
+  "rel": 2e-10,
+  "expect": {
+   "kind": "test",
+   "F": 15.946733567793,
+   "df1": 1.0,
+   "df2": 46.0
+  }
+ },
+ {
+  "name": "NIST NumAcc1, mean",
+  "source": "NIST StRD, certified values",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [10000001, 10000003, 10000002]
+   }
+  ],
+  "code": "mean(x)",
+  "rel": 1e-15,
+  "expect": {
+   "value": 10000002.0
+  }
+ },
+ {
+  "name": "NIST NumAcc1, standard deviation",
+  "source": "NIST StRD, certified values",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [10000001, 10000003, 10000002]
+   }
+  ],
+  "code": "stdev(x)",
+  "rel": 1e-15,
+  "expect": {
+   "value": 1.0
+  }
+ },
+ {
+  "name": "NIST Misra1a, curve from b1=500, b2=0.0001",
+  "source": "NIST StRD, certified values",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [77.6, 114.9, 141.1, 190.8, 239.9, 289.0, 332.8, 378.4, 434.8, 477.3, 536.8, 593.1, 689.1, 760.0]
+   },
+   {
+    "op": "assert",
+    "s": "y",
+    "r": "data",
+    "o": [10.07, 14.73, 17.94, 23.93, 29.61, 35.18, 40.02, 44.82, 50.76, 55.05, 61.01, 66.4, 75.47, 81.78]
+   }
+  ],
+  "code": "f = fit_curve(y, b1*(1 - exp(-b2*x)), b1=500, b2=0.0001)",
+  "rel": 1e-10,
+  "expect": {
+   "kind": "fit",
+   "bound_vars.f_b1.value": 238.94212918,
+   "bound_vars.f_b1.err_rss": 2.7070075241,
+   "bound_vars.f_b2.value": 0.00055015643181,
+   "bound_vars.f_b2.err_rss": 7.2668688436e-06,
+   "bound_vars.f_residual_stdev": 0.1018787633,
+   "bound_vars.f_df": 12.0
+  }
+ },
+ {
+  "name": "NIST Misra1a, curve from b1=250, b2=0.0005",
+  "source": "NIST StRD, certified values",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [77.6, 114.9, 141.1, 190.8, 239.9, 289.0, 332.8, 378.4, 434.8, 477.3, 536.8, 593.1, 689.1, 760.0]
+   },
+   {
+    "op": "assert",
+    "s": "y",
+    "r": "data",
+    "o": [10.07, 14.73, 17.94, 23.93, 29.61, 35.18, 40.02, 44.82, 50.76, 55.05, 61.01, 66.4, 75.47, 81.78]
+   }
+  ],
+  "code": "f = fit_curve(y, b1*(1 - exp(-b2*x)), b1=250, b2=0.0005)",
+  "rel": 1e-10,
+  "expect": {
+   "kind": "fit",
+   "bound_vars.f_b1.value": 238.94212918,
+   "bound_vars.f_b1.err_rss": 2.7070075241,
+   "bound_vars.f_b2.value": 0.00055015643181,
+   "bound_vars.f_b2.err_rss": 7.2668688436e-06,
+   "bound_vars.f_residual_stdev": 0.1018787633,
+   "bound_vars.f_df": 12.0
+  }
+ },
+ {
+  "name": "NIST Wampler1, polynomial of degree 5",
+  "source": "NIST StRD, certified values",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+   },
+   {
+    "op": "assert",
+    "s": "y",
+    "r": "data",
+    "o": [1, 6, 63, 364, 1365, 3906, 9331, 19608, 37449, 66430, 111111, 177156, 271453, 402234, 579195, 813616, 1118481, 1508598, 2000719, 2613660, 3368421]
+   }
+  ],
+  "code": "fit_poly(x, y, 5)",
+  "rel": 1e-09,
+  "expect": {
+   "c0.value": 1.0,
+   "c1.value": 1.0,
+   "c2.value": 1.0,
+   "c3.value": 1.0,
+   "c4.value": 1.0,
+   "c5.value": 1.0
+  }
+ },
+ {
+  "name": "Student's sleep data, Welch",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "a",
+    "r": "data",
+    "o": [0.7, -1.6, -0.2, -1.2, -0.1, 3.4, 3.7, 0.8, 0.0, 2.0]
+   },
+   {
+    "op": "assert",
+    "s": "b",
+    "r": "data",
+    "o": [1.9, 0.8, 1.1, 0.1, -0.1, 4.4, 5.5, 1.6, 4.6, 3.4]
+   }
+  ],
+  "code": "r = t_test(a, b)",
+  "rel": 1e-12,
+  "expect": {
+   "kind": "test",
+   "bound_vars.r_t": -1.860813467486853,
+   "bound_vars.r_df": 17.77647351617849,
+   "bound_vars.r_p": 0.07939414018735814,
+   "bound_vars.r_mean_diff.value": -1.58,
+   "bound_vars.r_mean_diff.err_rss": 0.8490910172387619
+  },
+  "notes": [
+   "unequal variances (Welch)",
+   "two-sided"
+  ]
+ },
+ {
+  "name": "Student's sleep data, equal variances",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "a",
+    "r": "data",
+    "o": [0.7, -1.6, -0.2, -1.2, -0.1, 3.4, 3.7, 0.8, 0.0, 2.0]
+   },
+   {
+    "op": "assert",
+    "s": "b",
+    "r": "data",
+    "o": [1.9, 0.8, 1.1, 0.1, -0.1, 4.4, 5.5, 1.6, 4.6, 3.4]
+   }
+  ],
+  "code": "t_test_pooled(a, b)",
+  "rel": 1e-12,
+  "expect": {
+   "t": -1.860813467486853,
+   "df": 18.0,
+   "p": 0.0791867142159381
+  },
+  "notes": [
+   "equal variances (Student)"
+  ]
+ },
+ {
+  "name": "Student's sleep data, paired",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "a",
+    "r": "data",
+    "o": [0.7, -1.6, -0.2, -1.2, -0.1, 3.4, 3.7, 0.8, 0.0, 2.0]
+   },
+   {
+    "op": "assert",
+    "s": "b",
+    "r": "data",
+    "o": [1.9, 0.8, 1.1, 0.1, -0.1, 4.4, 5.5, 1.6, 4.6, 3.4]
+   }
+  ],
+  "code": "t_test_paired(a, b)",
+  "rel": 1e-11,
+  "expect": {
+   "t": -4.062127683382036,
+   "df": 9.0,
+   "p": 0.002832890197384273
+  },
+  "notes": [
+   "difference of each pair"
+  ]
+ },
+ {
+  "name": "One sample against a mean with unit",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "m",
+    "r": "data",
+    "o": [499.2, 501.1, 498.7, 500.4, 497.9],
+    "unit": "g"
+   },
+   {
+    "op": "assert",
+    "s": "mu",
+    "r": "data",
+    "o": 500,
+    "unit": "g"
+   }
+  ],
+  "code": "t_test(m, mu)",
+  "rel": 1e-11,
+  "expect": {
+   "t": -0.9363379749681245,
+   "df": 4.0,
+   "p": 0.40210953513894154,
+   "mean_diff.value": -0.00054,
+   "mean_diff.unit": "kg"
+  },
+  "notes": [
+   "one sample"
+  ]
+ },
+ {
+  "name": "Zero needs no unit in a one-sample test",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "d",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "mm"
+   }
+  ],
+  "code": "t_test(d, 0)",
+  "rel": 1e-12,
+  "expect": {
+   "df": 2.0,
+   "mean_diff.unit": "m"
+  }
+ },
+ {
+  "name": "Mendel's peas, 9:3:3:1",
+  "source": "mpmath, 50 digits",
+  "setup": [],
+  "code": "chi2_test([315, 108, 101, 32], [312.75, 104.25, 104.25, 34.75])",
+  "rel": 1e-12,
+  "expect": {
+   "chi2": 0.47002398081534774,
+   "df": 3.0,
+   "p": 0.925425895103616
+  },
+  "notes": [
+   "categories - 1"
+  ]
+ },
+ {
+  "name": "Small differences on a large offset",
+  "source": "mpmath, 50 digits",
+  "setup": [],
+  "code": "t_test([1000000000.25, 1000000000.5, 1000000001], [1000000001.25, 1000000001.5, 1000000002])",
+  "rel": 1e-12,
+  "expect": {
+   "t": -3.2071349029490928,
+   "p": 0.032677923336802986,
+   "mean_diff.value": -1.0
+  }
+ },
+ {
+  "name": "mean(d) keeps unit and uncertainty",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "d",
+    "r": "data",
+    "o": [2.1, 2.5, 1.9, 2.4, 2.6],
+    "err": [0.1, 0.2, 0.1, 0.2, 0.1],
+    "unit": "cm"
+   }
+  ],
+  "code": "mean(d)",
+  "rel": 1e-12,
+  "expect": {
+   "value": 0.023,
+   "err_rss": 0.00066332495807108,
+   "unit": "m"
+  },
+  "notes": [
+   "not from their scatter"
+  ]
+ },
+ {
+  "name": "sum(d) keeps unit and uncertainty",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "d",
+    "r": "data",
+    "o": [2.1, 2.5, 1.9, 2.4, 2.6],
+    "err": [0.1, 0.2, 0.1, 0.2, 0.1],
+    "unit": "cm"
+   }
+  ],
+  "code": "sum(d)",
+  "rel": 1e-12,
+  "expect": {
+   "value": 0.115,
+   "err_rss": 0.0033166247903554,
+   "unit": "m"
+  }
+ },
+ {
+  "name": "stdev(d) keeps unit and uncertainty",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "d",
+    "r": "data",
+    "o": [2.1, 2.5, 1.9, 2.4, 2.6],
+    "err": [0.1, 0.2, 0.1, 0.2, 0.1],
+    "unit": "cm"
+   }
+  ],
+  "code": "stdev(d)",
+  "rel": 1e-12,
+  "expect": {
+   "value": 0.00291547594742265,
+   "err_rss": 0.000600245047998781,
+   "unit": "m"
+  },
+  "notes": [
+   "sample (n - 1)"
+  ]
+ },
+ {
+  "name": "variance(d) keeps unit and uncertainty",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "d",
+    "r": "data",
+    "o": [2.1, 2.5, 1.9, 2.4, 2.6],
+    "err": [0.1, 0.2, 0.1, 0.2, 0.1],
+    "unit": "cm"
+   }
+  ],
+  "code": "variance(d)",
+  "rel": 1e-12,
+  "expect": {
+   "value": 8.5e-06,
+   "err_rss": 3.5e-06,
+   "unit": "m^2"
+  },
+  "notes": [
+   "sample (n - 1)"
+  ]
+ },
+ {
+  "name": "pstdev(d) keeps unit and uncertainty",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "d",
+    "r": "data",
+    "o": [2.1, 2.5, 1.9, 2.4, 2.6],
+    "err": [0.1, 0.2, 0.1, 0.2, 0.1],
+    "unit": "cm"
+   }
+  ],
+  "code": "pstdev(d)",
+  "rel": 1e-12,
+  "expect": {
+   "value": 0.0026076809620810596,
+   "err_rss": 0.0005368754921931593,
+   "unit": "m"
+  },
+  "notes": [
+   "population (n)"
+  ]
+ },
+ {
+  "name": "pvariance(d) keeps unit and uncertainty",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "d",
+    "r": "data",
+    "o": [2.1, 2.5, 1.9, 2.4, 2.6],
+    "err": [0.1, 0.2, 0.1, 0.2, 0.1],
+    "unit": "cm"
+   }
+  ],
+  "code": "pvariance(d)",
+  "rel": 1e-12,
+  "expect": {
+   "value": 6.8e-06,
+   "err_rss": 2.8e-06,
+   "unit": "m^2"
+  },
+  "notes": [
+   "population (n)"
+  ]
+ },
+ {
+  "name": "sem(d) keeps unit and uncertainty",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "d",
+    "r": "data",
+    "o": [2.1, 2.5, 1.9, 2.4, 2.6],
+    "err": [0.1, 0.2, 0.1, 0.2, 0.1],
+    "unit": "cm"
+   }
+  ],
+  "code": "sem(d)",
+  "rel": 1e-12,
+  "expect": {
+   "value": 0.0013038404810405298,
+   "err_rss": 0.00026843774609657965,
+   "unit": "m"
+  },
+  "notes": [
+   "sample (n - 1)"
+  ]
+ },
+ {
+  "name": "median(d) keeps unit and uncertainty",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "d",
+    "r": "data",
+    "o": [2.1, 2.5, 1.9, 2.4, 2.6],
+    "err": [0.1, 0.2, 0.1, 0.2, 0.1],
+    "unit": "cm"
+   }
+  ],
+  "code": "median(d)",
+  "rel": 1e-12,
+  "expect": {
+   "value": 0.024,
+   "err_rss": 0.002,
+   "unit": "m"
+  }
+ },
+ {
+  "name": "min(d) keeps unit and uncertainty",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "d",
+    "r": "data",
+    "o": [2.1, 2.5, 1.9, 2.4, 2.6],
+    "err": [0.1, 0.2, 0.1, 0.2, 0.1],
+    "unit": "cm"
+   }
+  ],
+  "code": "min(d)",
+  "rel": 1e-12,
+  "expect": {
+   "value": 0.019,
+   "err_rss": 0.001,
+   "unit": "m"
+  }
+ },
+ {
+  "name": "max(d) keeps unit and uncertainty",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "d",
+    "r": "data",
+    "o": [2.1, 2.5, 1.9, 2.4, 2.6],
+    "err": [0.1, 0.2, 0.1, 0.2, 0.1],
+    "unit": "cm"
+   }
+  ],
+  "code": "max(d)",
+  "rel": 1e-12,
+  "expect": {
+   "value": 0.026,
+   "err_rss": 0.001,
+   "unit": "m"
+  }
+ },
+ {
+  "name": "len has no unit",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "d",
+    "r": "data",
+    "o": [2.1, 2.5, 1.9, 2.4, 2.6],
+    "err": [0.1, 0.2, 0.1, 0.2, 0.1],
+    "unit": "cm"
+   }
+  ],
+  "code": "len(d)",
+  "rel": 1e-12,
+  "expect": {
+   "value": 5.0
+  },
+  "absent": [
+   "unit"
+  ]
+ },
+ {
+  "name": "Median of an even number of values",
+  "setup": [],
+  "code": "median([4, 1, 3, 2])",
+  "rel": 1e-12,
+  "expect": {
+   "value": 2.5
+  }
+ },
+ {
+  "name": "The budget names the list, not each point",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "d",
+    "r": "data",
+    "o": [2.1, 2.5, 1.9, 2.4, 2.6],
+    "err": [0.1, 0.2, 0.1, 0.2, 0.1],
+    "unit": "cm"
+   },
+   {
+    "op": "assert",
+    "s": "k",
+    "r": "data",
+    "o": 2,
+    "err": 0.1
+   }
+  ],
+  "code": "mean(d) * k",
+  "rel": 1e-12,
+  "expect": {
+   "error_budget.d": 0.00132664991614216,
+   "error_budget.k": 0.0023,
+   "partials.k": 0.023
+  },
+  "absent": [
+   "partials.d[0]"
+  ]
+ },
+ {
+  "name": "Gravity from a pendulum: squared period against length",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "L",
+    "r": "data",
+    "o": [20, 40, 60, 80, 100],
+    "unit": "cm"
+   },
+   {
+    "op": "assert",
+    "s": "T2",
+    "r": "data",
+    "o": [0.8, 1.62, 2.4, 3.24, 4.01],
+    "unit": "s^2"
+   }
+  ],
+  "code": "f = fit_line(L, T2); 4*pi**2 / f_slope",
+  "rel": 1e-11,
+  "expect": {
+   "value": 9.820501891631203,
+   "err_rss": 0.0690959550470422,
+   "unit": "m/s^2"
+  },
+  "notes": [
+   "standard error from the scatter (df = 3)"
+  ]
+ },
+ {
+  "name": "Weighted line: errors come from the err of y",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3, 4, 5],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "y",
+    "r": "data",
+    "o": [1.1, 1.9, 3.2, 3.9, 5.1],
+    "err": [0.1, 0.1, 0.2, 0.1, 0.3],
+    "unit": "m"
+   }
+  ],
+  "code": "f = fit_line(x, y)",
+  "rel": 1e-11,
+  "expect": {
+   "bound_vars.f_slope.value": 0.963963963963964,
+   "bound_vars.f_slope.err_rss": 0.04262413420606707,
+   "bound_vars.f_slope.unit": "m/s",
+   "bound_vars.f_intercept.value": 0.07747747747747748,
+   "bound_vars.f_intercept.err_rss": 0.11861310664959868,
+   "bound_vars.f_intercept.unit": "m",
+   "bound_vars.f_chi2_red": 1.117117117117117,
+   "bound_vars.f_r2": 0.9934901188994812
+  },
+  "notes": [
+   "points weigh 1/err**2"
+  ],
+  "absent": [
+   "bound_vars.f_residual_stdev"
+  ]
+ },
+ {
+  "name": "Slope and intercept stay correlated",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3, 4, 5],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "y",
+    "r": "data",
+    "o": [1.1, 1.9, 3.2, 3.9, 5.1],
+    "err": [0.1, 0.1, 0.2, 0.1, 0.3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "x0",
+    "r": "data",
+    "o": 3,
+    "unit": "s"
+   }
+  ],
+  "code": "f = fit_line(x, y); f_intercept + f_slope * x0",
+  "rel": 1e-11,
+  "expect": {
+   "value": 2.9693693693693692,
+   "err_rss": 0.05902104271769081,
+   "unit": "m"
+  }
+ },
+ {
+  "name": "Correlated also without err: the line at the mean of x",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3, 4, 5]
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1.1, 1.9, 3.2, 3.9, 5.1]
+   }
+  ],
+  "code": "f = fit_line(x, z); f_intercept + f_slope * mean(x)",
+  "rel": 1e-12,
+  "expect": {
+   "value": 3.04,
+   "err_rss": 0.06928203230275509
+  }
+ },
+ {
+  "name": "Parabola with units",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3, 4, 5],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "y",
+    "r": "data",
+    "o": [1.1, 1.9, 3.2, 3.9, 5.1],
+    "err": [0.1, 0.1, 0.2, 0.1, 0.3],
+    "unit": "m"
+   }
+  ],
+  "code": "fit_poly(x, y, 2)",
+  "rel": 1e-10,
+  "expect": {
+   "c0.unit": "m",
+   "c1.unit": "m/s",
+   "c2.unit": "m/s^2",
+   "c0.value": 0.2814859926918392,
+   "c1.value": 0.7634591961023143,
+   "c2.value": 0.037637028014616325,
+   "c0.err_rss": 0.27139285250309847,
+   "c1.err_rss": 0.24366517231593932,
+   "c2.err_rss": 0.04503348327990584
+  }
+ },
+ {
+  "name": "Half-life from a decay curve",
+  "source": "mpmath, 40 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [0, 10, 20, 30, 40, 60],
+    "unit": "min"
+   },
+   {
+    "op": "assert",
+    "s": "N",
+    "r": "data",
+    "o": [1000, 819, 670, 549, 449, 301],
+    "err": [32, 29, 26, 23, 21, 17]
+   },
+   {
+    "op": "assert",
+    "s": "k0",
+    "r": "data",
+    "o": 0.01,
+    "unit": "1/min"
+   }
+  ],
+  "code": "f = fit_curve(N, N0*exp(-k*t), N0=900, k=k0); log(2) / f_k",
+  "rel": 1e-09,
+  "expect": {
+   "value": 2078.115234568472,
+   "err_rss": 94.32252322805351,
+   "unit": "s",
+   "bound_vars.f_N0.value": 1000.1497960965648,
+   "bound_vars.f_N0.err_rss": 24.367215593232434
+  },
+  "notes": [
+   "near the starting values"
+  ]
+ },
+ {
+  "name": "A model without x is a weighted mean",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3, 4, 5],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "y",
+    "r": "data",
+    "o": [1.1, 1.9, 3.2, 3.9, 5.1],
+    "err": [0.1, 0.1, 0.2, 0.1, 0.3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "y0",
+    "r": "data",
+    "o": 1,
+    "unit": "m"
+   }
+  ],
+  "code": "fit_curve(y, m, m=y0)",
+  "rel": 1e-11,
+  "expect": {
+   "m.value": 2.459504132231405,
+   "m.err_rss": 0.05454545454545454
+  }
+ },
+ {
+  "name": "Scatter beyond the err gives a warning",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "y",
+    "r": "data",
+    "o": [1, 3, 2, 5],
+    "err": 0.1
+   }
+  ],
+  "code": "fit_line([1, 2, 3, 4], y)",
+  "rel": 1e-12,
+  "expect": {
+   "kind": "fit"
+  },
+  "notes": [
+   "WARNING"
+  ]
+ },
+ {
+  "name": "An err that every point shares",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3, 4, 5]
+   },
+   {
+    "op": "assert",
+    "s": "raw",
+    "r": "data",
+    "o": [1.1, 1.9, 3.2, 3.9, 5.1],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "c",
+    "r": "data",
+    "o": 2,
+    "err": 0.2
+   }
+  ],
+  "code": "fa = fit_line(x, c*raw); fb = fit_line(x, raw); d = c*fb_slope; fa_slope / d",
+  "rel": 1e-12,
+  "expect": {
+   "value": 1.0
+  },
+  "max": {
+   "err_rss": 1e-12
+  }
+ },
+ {
+  "name": "Only a shared err: scatter plus the shared part",
+  "source": "mpmath, 50 digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3, 4, 5]
+   },
+   {
+    "op": "assert",
+    "s": "raw",
+    "r": "data",
+    "o": [1.1, 1.9, 3.2, 3.9, 5.1]
+   },
+   {
+    "op": "assert",
+    "s": "c",
+    "r": "data",
+    "o": 2,
+    "err": 0.2
+   }
+  ],
+  "code": "fit_line(x, c*raw)",
+  "rel": 1e-11,
+  "expect": {
+   "slope.value": 2.0,
+   "slope.err_rss": 0.22271057451320087
+  },
+  "notes": [
+   "err that the points share"
+  ]
+ },
+ {
+  "name": "Arithmetic goes value by value",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 3, 4]
+   }
+  ],
+  "code": "y = 2*x + 1; y",
+  "rel": 1e-12,
+  "expect": {
+   "value.0": 3.0,
+   "value.2": 9.0,
+   "n": 3
+  }
+ },
+ {
+  "name": "Two lists",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 3],
+    "unit": "N"
+   },
+   {
+    "op": "assert",
+    "s": "y",
+    "r": "data",
+    "o": [2, 10],
+    "unit": "cm"
+   }
+  ],
+  "code": "sum(x*y)",
+  "rel": 1e-12,
+  "expect": {
+   "value": 0.32,
+   "unit": "J"
+  }
+ },
+ {
+  "name": "One value of a list",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 3],
+    "unit": "N",
+    "err": 0.5
+   }
+  ],
+  "code": "x[1]",
+  "rel": 1e-12,
+  "expect": {
+   "value": 3.0,
+   "unit": "N",
+   "err_rss": 0.5
+  }
+ },
+ {
+  "name": "A list written in the code keeps units and errors",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "a",
+    "r": "data",
+    "o": 2,
+    "unit": "cm",
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "b",
+    "r": "data",
+    "o": 4,
+    "unit": "cm",
+    "err": 0.2
+   }
+  ],
+  "code": "mean([a, b])",
+  "rel": 1e-12,
+  "expect": {
+   "value": 0.03,
+   "unit": "m",
+   "err_rss": 0.001118033988749895
+  }
+ },
+ {
+  "name": "A list minus its own mean",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 4],
+    "err": 0.1
+   }
+  ],
+  "code": "r = x - mean(x); sum(r)",
+  "rel": 1e-12,
+  "expect": {
+   "kind": "dual"
+  },
+  "max": {
+   "err_rss": 1e-15,
+   "value": 1e-15
+  }
+ },
+ {
+  "name": "New data does not touch results of the old",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   }
+  ],
+  "code": "m = mean(x); x = 10*x; mean(x) - 10*m",
+  "rel": 1e-12,
+  "expect": {
+   "value": 0.0,
+   "err_rss": 0.0
+  }
+ },
+ {
+  "name": "Celsius data",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "T",
+    "r": "data",
+    "o": [20, 21, 22],
+    "unit": "degC"
+   }
+  ],
+  "code": "mean(T)",
+  "rel": 1e-12,
+  "expect": {
+   "value": 294.15,
+   "unit": "K"
+  }
+ },
+ {
+  "name": "A name can become a list and a number again",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": 3
+   }
+  ],
+  "code": "x = [1, 2]; x = 5; x + 1",
+  "rel": 1e-12,
+  "expect": {
+   "value": 6.0
+  }
+ },
+ {
+  "name": "x[i] still reads x0, x1 when there is no list x",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "k1",
+    "r": "data",
+    "o": 7
+   }
+  ],
+  "code": "k[1]",
+  "rel": 1e-12,
+  "expect": {
+   "value": 7.0
+  }
+ },
+ {
+  "name": "Different units in a list",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3]
+   }
+  ],
+  "code": "[x[0], t[0]]",
+  "error": "ERR_DIMENSION_MISMATCH",
+  "contains": "same unit"
+ },
+ {
+  "name": "Lists of different length",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3]
+   }
+  ],
+  "code": "z + [1, 2]",
+  "error": "ERR_DOMAIN",
+  "contains": "same length"
+ },
+ {
+  "name": "Adding different units",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3]
+   }
+  ],
+  "code": "x + t",
+  "error": "ERR_DIMENSION_MISMATCH"
+ },
+ {
+  "name": "One value is not enough for a deviation",
+  "setup": [],
+  "code": "stdev([1])",
+  "error": "ERR_DOMAIN",
+  "contains": "at least 2"
+ },
+ {
+  "name": "Two points and no err",
+  "setup": [],
+  "code": "fit_line([1, 2], [1, 2])",
+  "error": "ERR_DOMAIN",
+  "contains": "at least 3 points"
+ },
+ {
+  "name": "All x equal",
+  "setup": [],
+  "code": "fit_line([2, 2, 2], [1, 2, 3])",
+  "error": "ERR_DOMAIN",
+  "contains": "different x"
+ },
+ {
+  "name": "Too few different x",
+  "setup": [],
+  "code": "fit_poly([1, 1, 2, 2, 2], [1, 2, 3, 4, 5], 2)",
+  "error": "ERR_DOMAIN",
+  "contains": "different x"
+ },
+ {
+  "name": "Degree out of range",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3]
+   }
+  ],
+  "code": "fit_poly(z, z, 6)",
+  "error": "ERR_DOMAIN",
+  "contains": "1 to 5"
+ },
+ {
+  "name": "Coefficients that would lose their digits",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3]
+   },
+   {
+    "op": "assert",
+    "s": "big",
+    "r": "data",
+    "o": [100000000.1, 100000000.2, 100000000.4, 100000000.5]
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3, 5]
+   }
+  ],
+  "code": "fit_poly(big, z, 2)",
+  "error": "ERR_DOMAIN",
+  "contains": "minus a reference"
+ },
+ {
+  "name": "x with err",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3]
+   }
+  ],
+  "code": "fit_line(e, z)",
+  "error": "ERR_DOMAIN",
+  "contains": "x as exact"
+ },
+ {
+  "name": "Some y with err and some without",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3]
+   },
+   {
+    "op": "assert",
+    "s": "y",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": [0.1, 0, 0.1]
+   }
+  ],
+  "code": "fit_line(z, y)",
+  "error": "ERR_DOMAIN",
+  "contains": "for none"
+ },
+ {
+  "name": "No scatter",
+  "setup": [],
+  "code": "t_test([2, 2, 2], 1)",
+  "error": "ERR_DOMAIN",
+  "contains": "no scatter"
+ },
+ {
+  "name": "No scatter after a unit conversion",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "T",
+    "r": "data",
+    "o": [20.1, 20.1, 20.1],
+    "unit": "degC"
+   }
+  ],
+  "code": "t_test(T, 0)",
+  "error": "ERR_DOMAIN",
+  "contains": "no scatter"
+ },
+ {
+  "name": "Constant difference",
+  "setup": [],
+  "code": "t_test_paired([1.1, 2.1, 3.1], [1, 2, 3])",
+  "error": "ERR_DOMAIN",
+  "contains": "no scatter"
+ },
+ {
+  "name": "Different units in a test",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3]
+   }
+  ],
+  "code": "t_test(x, t)",
+  "error": "ERR_DIMENSION_MISMATCH"
+ },
+ {
+  "name": "Mean without unit in a test",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3]
+   }
+  ],
+  "code": "t_test(x, 2)",
+  "error": "ERR_DIMENSION_MISMATCH"
+ },
+ {
+  "name": "Percentages are not counts",
+  "setup": [],
+  "code": "chi2_test([25.5, 74.5], [30, 70])",
+  "error": "ERR_DOMAIN",
+  "contains": "counts"
+ },
+ {
+  "name": "Totals that differ",
+  "setup": [],
+  "code": "chi2_test([30, 70], [3, 1])",
+  "error": "ERR_DOMAIN",
+  "contains": "same total"
+ },
+ {
+  "name": "Parameters that cannot be told apart",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3]
+   }
+  ],
+  "code": "fit_curve(z, a*b*z, a=1, b=2)",
+  "error": "ERR_DOMAIN",
+  "contains": "do not determine"
+ },
+ {
+  "name": "A parameter that does nothing",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3]
+   }
+  ],
+  "code": "fit_curve(z, a*z + 0*b, a=1, b=2)",
+  "error": "ERR_DOMAIN",
+  "contains": "does not change"
+ },
+ {
+  "name": "A curve that never settles",
+  "setup": [],
+  "code": "fit_curve([1, 2, 3, 4], a*exp(b*[1, 2, 3, 4])/(1 + exp(b*[4, 3, 2, 1])), a=1, b=300)",
+  "error": "ERR_DOMAIN"
+ },
+ {
+  "name": "A starting value without its unit",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3]
+   }
+  ],
+  "code": "fit_curve(z, a*exp(-k*t), a=1, k=1)",
+  "error": "ERR_DIMENSION_MISMATCH",
+  "contains": "can carry a unit"
+ },
+ {
+  "name": "A fit is not a number",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3]
+   }
+  ],
+  "code": "2 * fit_line(z, z)",
+  "error": "ERR_DOMAIN",
+  "contains": "f_slope"
+ },
+ {
+  "name": "A bound fit is not a number",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3]
+   }
+  ],
+  "code": "f = fit_line(z, [1, 2, 4]); f + 1",
+  "error": "ERR_DOMAIN",
+  "contains": "f_slope"
+ },
+ {
+  "name": "Results of a replaced fit are gone",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3]
+   }
+  ],
+  "code": "f = fit_line(z, [1, 2, 4]); f = 1; f_slope",
+  "error": "ERR_DOMAIN",
+  "contains": "f_slope"
+ },
+ {
+  "name": "Index past the end",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3]
+   }
+  ],
+  "code": "z[3]",
+  "error": "ERR_DOMAIN",
+  "contains": "numbered from 0"
+ },
+ {
+  "name": "Comparing a list",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3]
+   }
+  ],
+  "code": "z > 1",
+  "error": "ERR_DOMAIN",
+  "contains": "single numbers"
+ },
+ {
+  "name": "A function of data on a number",
+  "setup": [],
+  "code": "mean(5)",
+  "error": "ERR_DOMAIN",
+  "contains": "needs a list"
+ },
+ {
+  "name": "Lists inside lists",
+  "setup": [],
+  "code": "[1, [2]]",
+  "error": "ERR_SYNTAX",
+  "contains": "inside lists"
+ },
+ {
+  "name": "Empty list",
+  "setup": [],
+  "code": "mean([])",
+  "error": "ERR_SYNTAX",
+  "contains": "1 to 512"
+ },
+ {
+  "name": "std is ambiguous",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3]
+   }
+  ],
+  "code": "std(z)",
+  "error": "ERR_SYNTAX",
+  "contains": "pstdev"
+ },
+ {
+  "name": "fit_curve without starting values",
+  "setup": [
+   {
+    "op": "assert",
+    "s": "x",
+    "r": "data",
+    "o": [1, 2, 3],
+    "unit": "m"
+   },
+   {
+    "op": "assert",
+    "s": "t",
+    "r": "data",
+    "o": [1, 2, 4],
+    "unit": "s"
+   },
+   {
+    "op": "assert",
+    "s": "e",
+    "r": "data",
+    "o": [1, 2, 3],
+    "err": 0.1
+   },
+   {
+    "op": "assert",
+    "s": "z",
+    "r": "data",
+    "o": [1, 2, 3]
+   }
+  ],
+  "code": "fit_curve(z, a*z)",
+  "error": "ERR_SYNTAX",
+  "contains": "starting values"
+ },
+ {
+  "name": "Logarithm of a zero in the list",
+  "setup": [],
+  "code": "log([1, 0])",
+  "error": "ERR_DOMAIN",
+  "contains": "value 1 of the list"
+ },
+ {
+  "name": "A constant cannot become a list",
+  "setup": [],
+  "code": "c_0 = [1, 2]",
+  "error": "ERR_DOMAIN",
+  "contains": "read-only"
+ }
+]

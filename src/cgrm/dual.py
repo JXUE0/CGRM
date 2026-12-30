@@ -15,6 +15,11 @@ from dataclasses import dataclass, field
 from cgrm.special import digamma, gamma
 
 
+def source_name(key: str) -> str:
+    """Declared name behind a source of uncertainty: point 3 of list x is the source ``x[3]``."""
+    return key.partition("[")[0]
+
+
 def _check_finite(val: float, partials: dict[str, float], op_name: str) -> None:
     if not math.isfinite(val):
         raise OverflowError(f"Dual '{op_name}' produced a non-finite nominal value.")
@@ -302,14 +307,18 @@ class DualNumber:
     # --- Error Theory propagation summary ---
 
     def propagate_uncertainty(self, sigmas: dict[str, float]) -> dict[str, object]:
-        """Compute exact first-order RSS error, worst-case linear bound, and per-variable error budget."""
+        """Compute exact first-order RSS error, worst-case linear bound, and per-variable error budget.
+
+        The points of a list share one entry of the budget and are left out of ``partials``.
+        """
         budget: dict[str, float] = {}
         rss_sq = 0.0
         err_max = 0.0
         for var, deriv in sorted(self.partials.items()):
             s = float(sigmas.get(var, 0.0))
             contrib = abs(deriv * s)
-            budget[var] = contrib
+            name = source_name(var)
+            budget[name] = math.hypot(budget[name], contrib) if name in budget else contrib
             rss_sq += contrib * contrib
             err_max += contrib
 
@@ -320,6 +329,6 @@ class DualNumber:
             "err_rss": err_rss,
             "err_max": err_max,
             "rel_err": rel_err,
-            "partials": dict(sorted(self.partials.items())),
+            "partials": {k: g for k, g in sorted(self.partials.items()) if "[" not in k},
             "error_budget": budget,
         }

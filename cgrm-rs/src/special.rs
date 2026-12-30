@@ -142,3 +142,88 @@ pub fn atanh(x: f64) -> f64 {
     let ax = x.abs();
     (0.5 * (2.0 * ax / (1.0 - ax)).ln_1p()).copysign(x)
 }
+
+// --- Tail probabilities of the t, F and chi-square distributions ---
+
+/// b0 + a1/(b1 + a2/(b2 + ...)) by the modified Lentz method; `terms(n)` returns (a_n, b_n).
+fn continued_fraction(b0: f64, terms: impl Fn(f64) -> (f64, f64)) -> Result<f64, String> {
+    let nonzero = |x: f64| if x == 0.0 { 1e-300 } else { x };
+    let mut f = nonzero(b0);
+    let (mut c, mut d) = (f, 0.0);
+    for n in 1..100_000 {
+        let (a, b) = terms(n as f64);
+        d = 1.0 / nonzero(b + a * d);
+        c = nonzero(b + a / c);
+        f *= c * d;
+        if (c * d - 1.0).abs() < 4e-16 {
+            return Ok(f);
+        }
+    }
+    Err("A probability did not converge.".into())
+}
+
+/// Regularized incomplete beta function I_x(a, b), with y = 1 - x given apart to keep its digits.
+fn beta_fraction(a: f64, b: f64, x: f64, y: f64) -> Result<f64, String> {
+    if x <= 0.0 {
+        return Ok(0.0);
+    }
+    if y <= 0.0 {
+        return Ok(1.0);
+    }
+    if x > (a + 1.0) / (a + b + 2.0) {
+        return Ok(1.0 - beta_fraction(b, a, y, x)?);
+    }
+    let terms = |n: f64| {
+        let m = (n / 2.0).floor();
+        if n % 2.0 == 0.0 {
+            (m * (b - m) * x / ((a + 2.0 * m - 1.0) * (a + 2.0 * m)), 1.0)
+        } else {
+            (-(a + m) * (a + b + m) * x / ((a + 2.0 * m) * (a + 2.0 * m + 1.0)), 1.0)
+        }
+    };
+    let ln_x = if x < 0.5 { x.ln() } else { (-y).ln_1p() };
+    let ln_y = if y < 0.5 { y.ln() } else { (-x).ln_1p() };
+    let front = a * ln_x + b * ln_y + ln_gamma(a + b) - ln_gamma(a) - ln_gamma(b);
+    Ok(front.exp() / a / continued_fraction(1.0, terms)?)
+}
+
+/// Probability of a Student t at least this far from zero, on either side.
+pub fn t_two_sided(t: f64, df: f64) -> Result<f64, String> {
+    let r = t / df.sqrt();
+    if r.abs() > 1e150 {
+        return Ok(0.0);
+    }
+    beta_fraction(0.5 * df, 0.5, 1.0 / (1.0 + r * r), r * r / (1.0 + r * r))
+}
+
+/// Probability of an F ratio at least this large.
+pub fn f_upper(f: f64, df1: f64, df2: f64) -> Result<f64, String> {
+    let r = f * df1 / df2;
+    if r > 1e300 {
+        return Ok(0.0);
+    }
+    beta_fraction(0.5 * df2, 0.5 * df1, 1.0 / (1.0 + r), r / (1.0 + r))
+}
+
+/// Probability of a chi-square at least this large.
+pub fn chi2_upper(chi2: f64, df: f64) -> Result<f64, String> {
+    let (a, x) = (0.5 * df, 0.5 * chi2);
+    if x <= 0.0 {
+        return Ok(1.0);
+    }
+    let front = (a * x.ln() - x - ln_gamma(a)).exp();
+    if x < a + 1.0 {
+        let (mut n, mut term) = (a, 1.0 / a);
+        let mut total = term;
+        while term > 1e-17 * total {
+            n += 1.0;
+            term *= x / n;
+            total += term;
+        }
+        return Ok(1.0 - front * total);
+    }
+    if front == 0.0 {
+        return Ok(0.0);
+    }
+    Ok(front / continued_fraction(x + 1.0 - a, |n| (-n * (n - a), x + 2.0 * n + 1.0 - a))?)
+}

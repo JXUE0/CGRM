@@ -153,25 +153,37 @@ BinaryNode.model_rebuild()
 # =====================================================================
 
 
+MAX_LIST = 512  # values in one list of data
+
+FiniteFloat = Annotated[StrictFloat, Field(allow_inf_nan=False)]
+Uncertainty = Annotated[StrictFloat, Field(ge=0.0, allow_inf_nan=False)]
+
+
+def _ints_to_floats(val: Any) -> Any:
+    """JSON writes 3.0 as 3. Booleans stay as they are, to be rejected."""
+    if isinstance(val, list):
+        return [_ints_to_floats(x) for x in val]
+    return float(val) if isinstance(val, int) and not isinstance(val, bool) else val
+
+
 class AssertCmd(BaseModel):
-    """Stores a relational triple (Sherman-Morrison) or a float64 scalar binding (with optional err & SI unit)."""
+    """Stores a relational triple (Sherman-Morrison), a float64 scalar or a list of data (optional err & SI unit)."""
 
     model_config = ConfigDict(extra="forbid")
     op: Literal["assert"] = "assert"
     s: Identifier
     r: Identifier
-    o: Union[Annotated[StrictFloat, Field(allow_inf_nan=False)], Identifier]
+    o: Union[FiniteFloat, Identifier, Annotated[list[FiniteFloat], Field(min_length=1, max_length=MAX_LIST)]]
     w: float = Field(default=1.0, ge=0.0, le=1.0, allow_inf_nan=False)
-    err: Optional[Annotated[StrictFloat, Field(ge=0.0, allow_inf_nan=False)]] = None
+    err: Optional[Union[Uncertainty, Annotated[list[Uncertainty], Field(max_length=MAX_LIST)]]] = None
     unit: Optional[str] = Field(default=None, max_length=64)
 
     @field_validator("o", mode="before")
     @classmethod
     def _validate_object_type(cls, val: Any) -> Any:
         if isinstance(val, bool):
-            raise ValueError("Field 'o' must be an entity identifier or number, not boolean.")
-        if isinstance(val, int):
-            return float(val)
+            raise ValueError("Field 'o' must be an entity identifier, a number or a list of numbers, not boolean.")
+        val = _ints_to_floats(val)
         if isinstance(val, float) and not math.isfinite(val):
             raise ValueError("Field 'o' must be a finite number.")
         return val
@@ -182,10 +194,8 @@ class AssertCmd(BaseModel):
         if val is None:
             return None
         if isinstance(val, bool) or isinstance(val, str):
-            raise ValueError("Field 'err' must be a non-negative finite number.")
-        if isinstance(val, int):
-            return float(val)
-        return val
+            raise ValueError("Field 'err' must be a non-negative finite number, or a list with one per value.")
+        return _ints_to_floats(val)
 
 
 class QueryCmd(BaseModel):
@@ -324,11 +334,17 @@ def validate_command(
         )
 
     if isinstance(cmd, AssertCmd):
-        if (cmd.err is not None or cmd.unit is not None) and not isinstance(cmd.o, float):
+        if (cmd.err is not None or cmd.unit is not None) and isinstance(cmd.o, str):
             return CGRMError(
                 code="ERR_DOMAIN",
                 message="Fields 'err' and 'unit' are only valid for numeric scalar assertions.",
                 hint="Pass a numeric 'o' value when specifying 'err' or 'unit'.",
+            )
+        if isinstance(cmd.err, list) and (not isinstance(cmd.o, list) or len(cmd.err) != len(cmd.o)):
+            return CGRMError(
+                code="ERR_DOMAIN",
+                message=f"'err' has {len(cmd.err)} values and 'o' has {len(cmd.o) if isinstance(cmd.o, list) else 1}.",
+                hint="Give one err for all the values, or a list with one err per value.",
             )
 
     if isinstance(cmd, QueryCmd):

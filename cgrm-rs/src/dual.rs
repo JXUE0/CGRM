@@ -12,6 +12,11 @@ pub struct DualNumber {
     pub partials: BTreeMap<String, f64>,
 }
 
+/// Declared name behind a source of uncertainty: point 3 of list x is the source `x[3]`.
+pub fn source_name(key: &str) -> &str {
+    key.split('[').next().unwrap_or(key)
+}
+
 fn check_finite(val: f64, partials: &BTreeMap<String, f64>, op: &str) -> Result<(), String> {
     if !val.is_finite() {
         return Err(format!("Dual '{op}' produced a non-finite nominal value."));
@@ -355,19 +360,33 @@ impl DualNumber {
         Ok(Self { val, partials })
     }
 
+    /// First-order uncertainty (root sum of squares).
+    pub fn err_rss(&self, sigmas: &HashMap<String, f64>) -> f64 {
+        let contribution = |(k, g): (&String, &f64)| (g * sigmas.get(k).copied().unwrap_or(0.0)).powi(2);
+        self.partials.iter().map(contribution).sum::<f64>().sqrt()
+    }
+
+    /// The points of a list share one entry of the budget and are left out of `partials`.
     pub fn propagate_json(&self, sigmas: &HashMap<String, f64>) -> Value {
-        let mut budget = serde_json::Map::new();
+        let mut budget: BTreeMap<&str, f64> = BTreeMap::new();
         let mut partials_map = serde_json::Map::new();
         let mut rss_sq = 0.0f64;
         let mut err_max = 0.0f64;
         for (var, deriv) in &self.partials {
             let s = sigmas.get(var).copied().unwrap_or(0.0);
             let contrib = (deriv * s).abs();
-            budget.insert(var.clone(), json!(contrib));
-            partials_map.insert(var.clone(), json!(deriv));
+            budget
+                .entry(source_name(var))
+                .and_modify(|total| *total = total.hypot(contrib))
+                .or_insert(contrib);
+            if !var.contains('[') {
+                partials_map.insert(var.clone(), json!(deriv));
+            }
             rss_sq += contrib * contrib;
             err_max += contrib;
         }
+        let budget: serde_json::Map<String, Value> =
+            budget.into_iter().map(|(name, contrib)| (name.to_string(), json!(contrib))).collect();
         let err_rss = rss_sq.sqrt();
         let rel_err = if self.val != 0.0 {
             json!(err_rss / self.val.abs())
