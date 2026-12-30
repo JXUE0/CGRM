@@ -5,7 +5,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv*/
-my_venv/
+*_venv/
 build/
 dist/
 *.egg-info/
@@ -28,5 +28,4 @@ Thumbs.db
 .idea/
 .remember/
 .wrangler/
-docs/superpowers/
 *.log
