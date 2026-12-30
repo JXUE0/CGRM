@@ -154,6 +154,18 @@ class CGRMEngine:
         return rel
 
     def execute_json(self, raw_json: str) -> dict[str, Any]:
+        try:
+            return self._execute_json(raw_json)
+        except RecursionError:  # the caller's own stack was already deep
+            return _err_response(
+                CGRMError(
+                    code="ERR_SYNTAX",
+                    message="Expression nesting limit exceeded.",
+                    hint="Split it into several commands or into assignments separated by ';'.",
+                )
+            )
+
+    def _execute_json(self, raw_json: str) -> dict[str, Any]:
         known_entities = set(self.model.vault.keys()) | set(self.model.axioms_index.keys())
         scalar_vars = set(self.model.scalar_store.keys())
         known_rels = self.model.known_relations()
@@ -330,7 +342,9 @@ class CGRMEngine:
             if cmd.bind is not None:
                 bound_res = self._bind(cmd.bind, val, out_dims)
                 if not bound_res["ok"]:
-                    return _err_response(CGRMError(code=bound_res["code"], message=bound_res["message"]))
+                    return _err_response(
+                        CGRMError(code=bound_res["code"], message=bound_res["message"], hint=bound_res.get("hint"))
+                    )
                 extra["bound"] = bound_res["entity"]
             return {"ok": True, "kind": "dual", **prop, **extra, "latency_ms": round(dt_ms, 4)}
         if isinstance(val, float):
@@ -341,7 +355,9 @@ class CGRMEngine:
             if cmd.bind is not None:
                 bound_res = self._bind(cmd.bind, val, out_dims)
                 if not bound_res["ok"]:
-                    return _err_response(CGRMError(code=bound_res["code"], message=bound_res["message"]))
+                    return _err_response(
+                        CGRMError(code=bound_res["code"], message=bound_res["message"], hint=bound_res.get("hint"))
+                    )
                 extra["bound"] = bound_res["entity"]
             out_scalar: dict[str, Any] = {"ok": True, "kind": "scalar", "value": val, **extra, "latency_ms": round(dt_ms, 4)}
             if (
@@ -426,7 +442,7 @@ class CGRMEngine:
                             prop = raw_v.propagate_uncertainty(self._merged_sigmas())
                             bres = self._bind(stmt.target, raw_v, v_dims)
                             if not bres["ok"]:
-                                raise _DomainError(bres["message"])
+                                raise _DomainError(bres["message"], hint=bres.get("hint"))
                             entry: dict[str, Any] = {"value": prop["value"], "err_rss": prop["err_rss"]}
                             if v_dims != ZERO_DIMS:
                                 entry["unit"] = format_dims(v_dims)
@@ -435,7 +451,7 @@ class CGRMEngine:
                             fval = float(raw_v)
                             bres = self._bind(stmt.target, fval, v_dims)
                             if not bres["ok"]:
-                                raise _DomainError(bres["message"])
+                                raise _DomainError(bres["message"], hint=bres.get("hint"))
                             if self._is_bitwise_expr(stmt.expr):
                                 bound_summary[stmt.target] = f"0x{int(fval) & 0xFFFFFFFF:08x}"
                             elif v_dims != ZERO_DIMS:

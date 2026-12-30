@@ -118,6 +118,18 @@ fn err_resp(err: &CgrmError) -> Value {
     })
 }
 
+/// Turn a failed scalar assertion or binding into an error.
+fn check_stored(res: Value) -> Result<Value, CgrmError> {
+    if res["ok"].as_bool().unwrap_or(false) {
+        return Ok(res);
+    }
+    Err(CgrmError::new(
+        res["code"].as_str().unwrap_or("ERR_DOMAIN"),
+        res["message"].as_str().unwrap_or("Scalar error"),
+        res["hint"].as_str().map(|x| x.to_string()),
+    ))
+}
+
 /// View a number as a dual number with its SI dimensions; `None` for anything that is not a number.
 fn lift_dual(v: &EvalValue) -> Option<(DualNumber, Dims)> {
     match v {
@@ -216,16 +228,7 @@ impl CgrmEngine {
     ) -> Value {
         match o {
             AssertObject::Scalar(v) => {
-                let res = self.model.assert_scalar(s, r, v, err, unit, None);
-                if !res["ok"].as_bool().unwrap_or(false) {
-                    let e = CgrmError::new(
-                        res["code"].as_str().unwrap_or("ERR_DOMAIN"),
-                        res["message"].as_str().unwrap_or("Scalar error"),
-                        res["hint"].as_str().map(|x| x.to_string()),
-                    );
-                    return err_resp(&e);
-                }
-                res
+                check_stored(self.model.assert_scalar(s, r, v, err, unit, None)).unwrap_or_else(|e| err_resp(&e))
             }
             AssertObject::Entity(ent) => {
                 let rel = self.canonical_relation(r);
@@ -413,8 +416,10 @@ impl CgrmEngine {
                 if let Some(bname) = bind {
                     let v = prop["value"].as_f64().unwrap_or(0.0);
                     let e = prop["err_rss"].as_f64().unwrap_or(0.0);
-                    let bres = self.model.bind_scalar(bname, v, Some(e), dims, d.partials);
-                    prop["bound"] = bres["entity"].clone();
+                    match check_stored(self.model.bind_scalar(bname, v, Some(e), dims, d.partials)) {
+                        Ok(bres) => prop["bound"] = bres["entity"].clone(),
+                        Err(e) => return err_resp(&e),
+                    }
                 }
                 prop["ok"] = json!(true);
                 prop["kind"] = json!("dual");
@@ -437,8 +442,10 @@ impl CgrmEngine {
                     obj["unit"] = json!(format_dims(dims));
                 }
                 if let Some(bname) = bind {
-                    let bres = self.model.bind_scalar(bname, x, None, dims, BTreeMap::new());
-                    obj["bound"] = bres["entity"].clone();
+                    match check_stored(self.model.bind_scalar(bname, x, None, dims, BTreeMap::new())) {
+                        Ok(bres) => obj["bound"] = bres["entity"].clone(),
+                        Err(e) => return err_resp(&e),
+                    }
                 }
                 if is_bitwise_ast(expr) {
                     obj["hex"] = json!(format!("0x{:08x}", (x as u64 & 0xFFFF_FFFF) as u32));
@@ -532,7 +539,9 @@ impl CgrmEngine {
                             let prop = d.propagate_json(&sigmas);
                             let v = prop["value"].as_f64().unwrap_or(0.0);
                             let e = prop["err_rss"].as_f64().unwrap_or(0.0);
-                            self.model.bind_scalar(target, v, Some(e), *dims, d.partials.clone());
+                            if let Err(e) = check_stored(self.model.bind_scalar(target, v, Some(e), *dims, d.partials.clone())) {
+                                return err_resp(&e);
+                            }
                             if *dims != ZERO_DIMS {
                                 bound_map.insert(target.clone(), json!({"value": v, "err_rss": e, "unit": format_dims(*dims)}));
                             } else {
@@ -540,7 +549,9 @@ impl CgrmEngine {
                             }
                         }
                         EvalValue::Scalar(x, dims) => {
-                            self.model.bind_scalar(target, *x, None, *dims, BTreeMap::new());
+                            if let Err(e) = check_stored(self.model.bind_scalar(target, *x, None, *dims, BTreeMap::new())) {
+                                return err_resp(&e);
+                            }
                             if last_is_bit {
                                 bound_map.insert(target.clone(), json!(format!("0x{:08x}", (*x as u64 & 0xFFFF_FFFF) as u32)));
                             } else if *dims != ZERO_DIMS {

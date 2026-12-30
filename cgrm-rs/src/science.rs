@@ -185,8 +185,8 @@ fn lookup_base_atom(sym: &str) -> Option<(f64, Dims, bool)> {
         "h" | "hr" => Some((3600.0, [0, 0, 1, 0, 0, 0, 0], false)),
         "day" => Some((86400.0, [0, 0, 1, 0, 0, 0, 0], false)),
         "Angstrom" => Some((1e-10, [1, 0, 0, 0, 0, 0, 0], false)),
-        "Da" => Some((1.66053906660e-27, [0, 1, 0, 0, 0, 0, 0], true)),
-        "amu" => Some((1.66053906660e-27, [0, 1, 0, 0, 0, 0, 0], false)),
+        "Da" => Some((1.66053906892e-27, [0, 1, 0, 0, 0, 0, 0], true)),
+        "amu" => Some((1.66053906892e-27, [0, 1, 0, 0, 0, 0, 0], false)),
         _ => None,
     }
 }
@@ -374,6 +374,7 @@ pub fn parse_unit(unit_str: &str) -> Result<UnitSpec, String> {
 
 // =====================================================================
 // CODATA 2022 FUNDAMENTAL CONSTANTS
+// Source: https://physics.nist.gov/cuu/Constants/Table/allascii.txt
 // =====================================================================
 
 #[derive(Debug, Clone, Copy)]
@@ -402,10 +403,10 @@ pub fn lookup_codata(name: &str) -> Option<PhysicalConstant> {
         "e_charge" => Some(PhysicalConstant { value: 1.602176634e-19, err: 0.0, dims: [0, 0, 1, 1, 0, 0, 0] }),
         "G_grav" => Some(PhysicalConstant { value: 6.67430e-11, err: 1.5e-15, dims: [3, -1, -2, 0, 0, 0, 0] }),
         "g_0" => Some(PhysicalConstant { value: 9.80665, err: 0.0, dims: [1, 0, -2, 0, 0, 0, 0] }),
-        "m_e" => Some(PhysicalConstant { value: 9.1093837015e-31, err: 2.8e-40, dims: [0, 1, 0, 0, 0, 0, 0] }),
-        "m_p" => Some(PhysicalConstant { value: 1.67262192369e-27, err: 5.1e-37, dims: [0, 1, 0, 0, 0, 0, 0] }),
-        "eps_0" => Some(PhysicalConstant { value: 8.8541878128e-12, err: 1.3e-21, dims: [-3, -1, 4, 2, 0, 0, 0] }),
-        "mu_0" => Some(PhysicalConstant { value: 1.25663706212e-6, err: 1.9e-16, dims: [1, 1, -2, -2, 0, 0, 0] }),
+        "m_e" => Some(PhysicalConstant { value: 9.1093837139e-31, err: 2.8e-40, dims: [0, 1, 0, 0, 0, 0, 0] }),
+        "m_p" => Some(PhysicalConstant { value: 1.67262192595e-27, err: 5.2e-37, dims: [0, 1, 0, 0, 0, 0, 0] }),
+        "eps_0" => Some(PhysicalConstant { value: 8.8541878188e-12, err: 1.4e-21, dims: [-3, -1, 4, 2, 0, 0, 0] }),
+        "mu_0" => Some(PhysicalConstant { value: 1.25663706127e-6, err: 2.0e-16, dims: [1, 1, -2, -2, 0, 0, 0] }),
         "sigma_sb" => Some(PhysicalConstant { value: 5.6703744191844294e-8, err: 0.0, dims: [0, 1, -3, 0, -4, 0, 0] }),
         "F_faraday" => Some(PhysicalConstant { value: 96485.33212331001, err: 0.0, dims: [0, 0, 1, 1, 0, -1, 0] }),
         _ => None,
@@ -416,9 +417,9 @@ pub fn codata_sigmas() -> [(&'static str, f64); 5] {
     [
         ("G_grav", 1.5e-15),
         ("m_e", 2.8e-40),
-        ("m_p", 5.1e-37),
-        ("eps_0", 1.3e-21),
-        ("mu_0", 1.9e-16),
+        ("m_p", 5.2e-37),
+        ("eps_0", 1.4e-21),
+        ("mu_0", 2.0e-16),
     ]
 }
 

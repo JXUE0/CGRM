@@ -223,11 +223,7 @@ impl CgrmModel {
         if !in_use && !new_partials.contains_key(name) {
             return;
         }
-        let measured = !self.scalar_partials_store.contains_key(name);
-        let sigma = match self.scalar_err_store.get(name) {
-            Some(err) if measured => *err,
-            _ => crate::science::lookup_codata(name).map_or(0.0, |c| c.err),
-        };
+        let sigma = self.scalar_err_store.get(name).copied().unwrap_or(0.0);
         let mut n = 1;
         while self.retired_err_store.contains_key(&format!("{name}@{n}")) {
             n += 1;
@@ -477,6 +473,14 @@ impl CgrmModel {
 
         let t0 = Instant::now();
         let canon_s = self.scalar_key_to_store(s);
+        if crate::science::lookup_codata(&canon_s).is_some() {
+            return json!({
+                "ok": false,
+                "code": "ERR_DOMAIN",
+                "message": format!("'{canon_s}' is a built-in constant and is read-only."),
+                "hint": "Use it directly, or declare your value under another name."
+            });
+        }
         if !value.is_finite() {
             return json!({
                 "ok": false,

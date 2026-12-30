@@ -20,7 +20,7 @@ fn tools_schema() -> Value {
     json!([
         {
             "name": "cgrm_assert",
-            "description": "Assert a relational triple (s, r, o) into float64 Sherman-Morrison memory, or bind a float64 scalar when o is numeric.",
+            "description": "Assert a relational triple (s, r, o) into float64 Sherman-Morrison memory, or bind a float64 scalar when o is numeric. A scalar takes an optional SI unit ('cm', 'kg', 'm/s^2', 'eV') and measurement uncertainty err, in the same unit. Variable names are case-sensitive: M and m are two variables. 'degC' and 'K' are absolute temperatures; for a change in temperature use 'delta_degC' or 'delta_K'.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -28,7 +28,8 @@ fn tools_schema() -> Value {
                     "r": { "type": "string" },
                     "o": { "oneOf": [{ "type": "string" }, { "type": "number" }] },
                     "w": { "type": "number", "default": 1.0 },
-                    "err": { "type": "number", "minimum": 0.0 }
+                    "err": { "type": "number", "minimum": 0.0 },
+                    "unit": { "type": "string", "maxLength": 64 }
                 },
                 "required": ["s", "r", "o"]
             }
@@ -49,7 +50,7 @@ fn tools_schema() -> Value {
         },
         {
             "name": "cgrm_eval",
-            "description": "Evaluate an exact float64 / Cl(0,0,1) dual / u32 bitwise expression via JSON AST ('expr') OR compact DSL ('code', with optional bounded 'repeat' 1..1024, 'trace', 'bind').",
+            "description": "Evaluate an exact float64 / Cl(0,0,1) dual / u32 bitwise expression via JSON AST ('expr') OR compact DSL ('code', with optional bounded 'repeat' 1..1024, 'trace', 'bind'). Write each variable name exactly as it was declared: names are case-sensitive. With repeat > 1, 'i' is the loop counter.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -109,6 +110,9 @@ pub fn handle_rpc_request(engine: &mut CgrmEngine, req: &Value) -> Option<Value>
                     });
                     if let Some(ev) = args.get("err") {
                         p["err"] = ev.clone();
+                    }
+                    if let Some(u) = args.get("unit") {
+                        p["unit"] = u.clone();
                     }
                     p
                 }
