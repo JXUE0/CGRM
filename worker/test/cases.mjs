@@ -37,6 +37,18 @@ export const cases = {
     { op: "eval" },
     { op: "nothing" },
   ],
+  "data": [
+    value("t", [1, 2, 3, 4], { unit: "s" }),
+    value("d", [2.1, 3.9, 6.2, 8], { err: 0.1, unit: "m" }),
+    calc("f = fit_line(t, d)"),
+    calc("f_slope * 2"),
+    calc("mean(d) / mean(t)"),
+    calc("fit_curve(d, a*t**2 + b*t, a=0.1, b=1)"),
+    calc("t_test(d, 5)"),
+    calc("d - 2 * d"),
+    calc("d + t"),
+    calc("d[9]"),
+  ],
   "accents": [value("ángulo", 2), calc("angulo * 3"), value("señal", 1), calc("senal")],
 };
 

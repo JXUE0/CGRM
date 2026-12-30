@@ -44,7 +44,12 @@ Comandos válidos:
    Sintaxis DSL segura:
    - Sentencias separadas por ';' con asignaciones (var = expr), literales hex (0x6a09e667) e índices k[i] (con índice de bucle i=0..repeat-1).
    - Operadores: ** (potencia), *, /, +, -, &, ^ (bit_xor), | (bit_or), ~ (bit_not), ==, <, >, and, or, not.
-   - Funciones: sqrt, sin, cos, exp, log, abs, inv, rev, rotr32(x,n), add_mod32(a,b,c,...) (variádica), bit_xor/bit_and/bit_or, dot, wedge, geo.
+   - Funciones: sqrt, exp, log (natural), log10, sin, cos, tan, asin, acos, atan, atan2(y,x), sinh, cosh, tanh, gamma, erf, abs, min, max (ángulos en radianes), inv, rev, rotr32(x,n), add_mod32(a,b,c,...) (variádica), bit_xor/bit_and/bit_or, dot, wedge, geo.
+   - Datos: en assert, "o" puede ser una lista de hasta 512 números con la misma unidad ("err": un número o uno por valor).
+     mean(x), median(x), stdev(x) (muestra), pstdev(x) (población), sem(x), sum(x*y), len(x).
+     f = fit_line(x, y) crea f_slope y f_intercept; f = fit_poly(x, y, 2) crea f_c0, f_c1, f_c2;
+     f = fit_curve(y, A*exp(-k*x), A=1, k=0.1) necesita valores iniciales y crea f_A y f_k.
+     Pruebas con valor p: t_test(a, b), t_test(a, media), t_test_paired(a, b), chi2_test(observados, esperados), anova(a, b, c).
    - Opcional: "repeat": N (1..1024) para bucles deterministas en O(1) tokens; "trace": true.
    (También se acepta el formato AST JSON clásico {"op":"eval","expr":<AST>,"bind":"<var>"}).
 4) {"op":"state","action":"list_entities"|"clear"|"stats"|"verify"}
@@ -57,6 +62,7 @@ Devuelve SOLO el array JSON válido."""
 
 ANSWER_PROMPT = """Eres la voz de CGRM. Responde en español, breve y natural.
 Usa SOLO los RESULTADOS de CGRM dados; si hubo un error o contradicción, explícalo claramente sin inventar datos.
+Si un resultado trae "notes", di en pocas palabras lo que supone.
 Fecha/hora actual: {now}."""
 
 

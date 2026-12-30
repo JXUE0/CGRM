@@ -1,12 +1,76 @@
 //! Safe, deterministic compact DSL parser compiling directly into CGRM AST nodes (zero eval/exec).
 
-use crate::schema::AstExpr;
+use crate::schema::{AstExpr, MAX_LIST};
 
 const UNARY_FUNCS: &[&str] = &[
     "neg", "not", "abs", "inv", "rev", "sqrt", "sin", "cos", "tan", "exp", "log", "log10", "bit_not",
+    "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "gamma", "erf", "erfc",
 ];
-const BINARY_FUNCS: &[&str] = &["pow", "rotr32", "dot", "wedge", "geo"];
-const VARIADIC_FUNCS: &[&str] = &["add_mod32", "bit_xor", "bit_and", "bit_or"];
+const BINARY_FUNCS: &[&str] = &["pow", "rotr32", "dot", "wedge", "geo", "atan2"];
+const VARIADIC_FUNCS: &[&str] = &["add_mod32", "bit_xor", "bit_and", "bit_or", "min", "max"];
+
+/// Functions of lists of data, with the number of arguments; anova takes 2 or more. min and max take a list
+/// or several numbers.
+const DATA_FUNCS: &[(&str, usize)] = &[
+    ("len", 1),
+    ("sum", 1),
+    ("mean", 1),
+    ("median", 1),
+    ("stdev", 1),
+    ("variance", 1),
+    ("pstdev", 1),
+    ("pvariance", 1),
+    ("sem", 1),
+    ("fit_line", 2),
+    ("fit_poly", 3),
+    ("t_test", 2),
+    ("t_test_pooled", 2),
+    ("t_test_paired", 2),
+    ("chi2_test", 2),
+    ("anova", 0),
+];
+const FIT_CURVE_USAGE: &str =
+    "fit_curve(y, model, a=1, b=2) expects the y data, a model that uses the x data, and starting values.";
+const MAX_FIT_PARAMS: usize = 10;
+
+const STDEV: &str = "stdev (sample, n - 1) or pstdev (population, n)";
+const FIT_LINE: &str = "fit_line(x, y), which also gives r";
+
+/// Names a model may know from other languages, and what to write here.
+const OTHER_NAMES: &[(&str, &str)] = &[
+    ("arcsin", "asin"),
+    ("arccos", "acos"),
+    ("arctan", "atan"),
+    ("arctan2", "atan2"),
+    ("arcsinh", "asinh"),
+    ("arccosh", "acosh"),
+    ("arctanh", "atanh"),
+    ("ln", "log (natural logarithm)"),
+    ("log2", "log(x) / log(2)"),
+    ("cbrt", "x**(1/3)"),
+    ("factorial", "gamma(n + 1)"),
+    ("tgamma", "gamma"),
+    ("avg", "mean"),
+    ("average", "mean"),
+    ("count", "len"),
+    ("stderr", "sem"),
+    ("std", STDEV),
+    ("sd", STDEV),
+    ("stddev", STDEV),
+    ("var", "variance (sample, n - 1) or pvariance (population, n)"),
+    ("linregress", FIT_LINE),
+    ("linreg", FIT_LINE),
+    ("corr", FIT_LINE),
+    ("corrcoef", FIT_LINE),
+    ("pearsonr", FIT_LINE),
+    ("polyfit", "fit_poly(x, y, degree)"),
+    ("curve_fit", "fit_curve(y, model, a=1, b=2)"),
+    ("ttest", "t_test"),
+    ("ttest_ind", "t_test"),
+    ("ttest_1samp", "t_test"),
+    ("ttest_rel", "t_test_paired"),
+    ("chisquare", "chi2_test(observed, expected)"),
+];
 
 #[derive(Debug, Clone)]
 pub enum DslExpr {
@@ -15,6 +79,12 @@ pub enum DslExpr {
     MolarMass { formula: String },
     Solve { expr: Box<DslExpr>, var: String, x0: Box<DslExpr> },
     Integrate { expr: Box<DslExpr>, var: String, a: Box<DslExpr>, b: Box<DslExpr> },
+    /// List of data written in the code: `[1.2, 1.4, x]`
+    List(Vec<DslExpr>),
+    /// Function of lists of data: `mean(x)`, `fit_line(x, y)`, `t_test(a, b)`
+    DataCall { name: String, args: Vec<DslExpr> },
+    /// `fit_curve(y, model, a=1, b=2)`: least-squares fit of any expression with named parameters
+    FitCurve { y: Box<DslExpr>, model: Box<DslExpr>, start: Vec<(String, DslExpr)> },
     Un { op: String, a: Box<DslExpr> },
     Bin { op: String, a: Box<DslExpr>, b: Box<DslExpr> },
 }
@@ -35,11 +105,6 @@ enum Tok {
     Op(String),
     Sep,
     Eof,
-}
-
-/// Every plain function of the DSL. `molar_mass`, `solve` and `integrate` have their own syntax.
-pub fn function_names() -> Vec<&'static str> {
-    [UNARY_FUNCS, BINARY_FUNCS, VARIADIC_FUNCS].concat()
 }
 
 fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
@@ -162,6 +227,10 @@ fn check_chain(root: &DslExpr) -> Result<(), String> {
             DslExpr::IndexedVar { index, .. } => vec![&**index],
             DslExpr::Solve { expr, x0, .. } => vec![&**expr, &**x0],
             DslExpr::Integrate { expr, a, b, .. } => vec![&**expr, &**a, &**b],
+            DslExpr::List(items) | DslExpr::DataCall { args: items, .. } => items.iter().collect(),
+            DslExpr::FitCurve { y, model, start } => {
+                [&**y, &**model].into_iter().chain(start.iter().map(|(_, x0)| x0)).collect()
+            }
             DslExpr::Ast(_) | DslExpr::MolarMass { .. } => vec![],
         };
         pending.extend(children.into_iter().map(|child| (child, depth + 1)));
@@ -424,6 +493,16 @@ impl Parser {
                 self.expect_op(")")?;
                 Ok(inner)
             }
+            Tok::Op(s) if s == "[" => {
+                let items = self.parse_args("]")?;
+                if items.is_empty() || items.len() > MAX_LIST {
+                    return Err(format!("A list needs 1 to {MAX_LIST} values, got {}.", items.len()));
+                }
+                if items.iter().any(|x| matches!(x, DslExpr::List(_))) {
+                    return Err("Lists inside lists are not supported.".into());
+                }
+                Ok(DslExpr::List(items))
+            }
             Tok::Ident(name) => {
                 if matches!(self.peek(0), Tok::Op(s) if s == "(") {
                     return self.parse_call(&name);
@@ -443,6 +522,49 @@ impl Parser {
         }
     }
 
+    fn parse_args(&mut self, closing: &str) -> Result<Vec<DslExpr>, String> {
+        let mut args = Vec::new();
+        if !matches!(self.peek(0), Tok::Op(s) if s == closing) {
+            args.push(self.parse_or()?);
+            while matches!(self.peek(0), Tok::Op(s) if s == ",") {
+                self.eat();
+                args.push(self.parse_or()?);
+            }
+        }
+        self.expect_op(closing)?;
+        Ok(args)
+    }
+
+    fn parse_fit_curve(&mut self) -> Result<DslExpr, String> {
+        let mut data = Vec::new();
+        let mut start: Vec<(String, DslExpr)> = Vec::new();
+        loop {
+            match (self.peek(0).clone(), self.peek(1).clone()) {
+                (Tok::Ident(name), Tok::Op(eq)) if eq == "=" => {
+                    self.eat();
+                    self.eat();
+                    if start.iter().any(|(other, _)| *other == name) {
+                        return Err(FIT_CURVE_USAGE.into());
+                    }
+                    start.push((name, self.parse_or()?));
+                }
+                _ if !start.is_empty() => return Err(FIT_CURVE_USAGE.into()),
+                _ => data.push(self.parse_or()?),
+            }
+            if !matches!(self.peek(0), Tok::Op(s) if s == ",") {
+                break;
+            }
+            self.eat();
+        }
+        self.expect_op(")")?;
+        if data.len() != 2 || start.is_empty() || start.len() > MAX_FIT_PARAMS {
+            return Err(FIT_CURVE_USAGE.into());
+        }
+        let model = Box::new(data.pop().unwrap());
+        let y = Box::new(data.pop().unwrap());
+        Ok(DslExpr::FitCurve { y, model, start })
+    }
+
     fn parse_call(&mut self, name: &str) -> Result<DslExpr, String> {
         self.expect_op("(")?;
         if name == "molar_mass" {
@@ -459,15 +581,10 @@ impl Parser {
             return Ok(DslExpr::MolarMass { formula });
         }
 
-        let mut args = Vec::new();
-        if !matches!(self.peek(0), Tok::Op(s) if s == ")") {
-            args.push(self.parse_or()?);
-            while matches!(self.peek(0), Tok::Op(s) if s == ",") {
-                self.eat();
-                args.push(self.parse_or()?);
-            }
+        if name == "fit_curve" {
+            return self.parse_fit_curve();
         }
-        self.expect_op(")")?;
+        let mut args = self.parse_args(")")?;
 
         if name == "solve" {
             if args.len() != 3 {
@@ -528,6 +645,17 @@ impl Parser {
                 b: Box::new(b),
             });
         }
+        if let Some((_, expected)) = DATA_FUNCS.iter().find(|(other, _)| *other == name) {
+            let wrong = if *expected == 0 { args.len() < 2 } else { args.len() != *expected };
+            if wrong {
+                let wanted = if *expected == 0 { "2 or more".to_string() } else { expected.to_string() };
+                return Err(format!("Function '{name}' expects {wanted} arguments, got {}.", args.len()));
+            }
+            return Ok(DslExpr::DataCall { name: name.into(), args });
+        }
+        if matches!(name, "min" | "max") && args.len() == 1 {
+            return Ok(DslExpr::DataCall { name: name.into(), args });
+        }
         if VARIADIC_FUNCS.contains(&name) {
             if args.len() < 2 {
                 return Err(format!("Function '{name}' expects >=2 arguments, got {}.", args.len()));
@@ -543,7 +671,10 @@ impl Parser {
             }
             return Ok(acc);
         }
-        Err(format!("Unknown DSL function '{name}'."))
+        match OTHER_NAMES.iter().find(|(other, _)| *other == name) {
+            Some((_, here)) => Err(format!("Unknown DSL function '{name}'. Use {here}.")),
+            None => Err(format!("Unknown DSL function '{name}'.")),
+        }
     }
 }
 

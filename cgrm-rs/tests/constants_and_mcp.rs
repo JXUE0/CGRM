@@ -100,3 +100,26 @@ fn mcp_descriptions_explain_units_and_names() {
     let text = assert_tool["description"].as_str().expect("description");
     assert!(text.contains("delta_degC") && text.contains("case-sensitive"), "{text}");
 }
+
+#[test]
+fn mcp_assert_accepts_a_list_and_eval_fits_it() {
+    let mut eng = engine();
+    call_tool(&mut eng, "cgrm_assert", json!({"s": "t", "r": "time", "o": [1, 2, 3, 4], "unit": "s"}));
+    let data = json!({"s": "d", "r": "distance", "o": [2.0, 4.1, 5.9, 8.0], "err": [0.1, 0.1, 0.2, 0.2], "unit": "m"});
+    let stored: Value = serde_json::from_str(&call_tool(&mut eng, "cgrm_assert", data)).expect("json");
+    assert_eq!((&stored["kind"], &stored["n"]), (&json!("list"), &json!(4)), "{stored}");
+    let text = call_tool(&mut eng, "cgrm_eval", json!({"code": "f = fit_line(t, d)"}));
+    let fit: Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(fit["bound_vars"]["f_slope"]["unit"], "m/s", "{fit}");
+    assert!(fit["notes"].to_string().contains("1/err**2"), "{fit}");
+}
+
+#[test]
+fn mcp_descriptions_explain_the_functions() {
+    let req = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+    let res = handle_rpc_request(&mut engine(), &req).expect("response");
+    let text = res["result"]["tools"].to_string();
+    for word in ["asin", "radians", "fit_line", "stdev", "t_test", "notes", "512"] {
+        assert!(text.contains(word), "{word}");
+    }
+}

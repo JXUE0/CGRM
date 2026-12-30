@@ -9,8 +9,8 @@ use std::cell::RefCell;
 use serde_json::json;
 
 use crate::engine::CgrmEngine;
+use crate::guide;
 use crate::model::CgrmModel;
-use crate::{dsl, mcp, science};
 
 /// Work allowed to one visitor's question. A single smooth integral takes a few thousand steps.
 const MAX_STEPS: u64 = 500_000;
@@ -25,6 +25,10 @@ thread_local! {
     static OUTPUT: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
+fn input() -> String {
+    INPUT.with_borrow(|bytes| String::from_utf8_lossy(bytes).into_owned())
+}
+
 fn reply(text: String) -> usize {
     OUTPUT.with_borrow_mut(|out| {
         *out = text;
@@ -32,7 +36,7 @@ fn reply(text: String) -> usize {
     })
 }
 
-/// Make room for a command of `len` bytes and return where to write it.
+/// Make room for `len` bytes of input and return where to write it.
 #[no_mangle]
 pub extern "C" fn cgrm_input(len: usize) -> *mut u8 {
     INPUT.with_borrow_mut(|input| {
@@ -45,26 +49,20 @@ pub extern "C" fn cgrm_input(len: usize) -> *mut u8 {
 /// Run the command in the input buffer and return the length of its JSON result.
 #[no_mangle]
 pub extern "C" fn cgrm_execute() -> usize {
-    let command = INPUT.with_borrow(|input| String::from_utf8_lossy(input).into_owned());
+    let command = input();
     reply(ENGINE.with_borrow_mut(|engine| engine.execute_json(&command)).to_string())
 }
 
-/// Describe what this engine accepts, for the instructions that the language model gets.
+/// Take a question from the input buffer and describe what the engine accepts for it, for the instructions
+/// of the language model.
 #[no_mangle]
 pub extern "C" fn cgrm_guide() -> usize {
-    let describe = |tool: &str| {
-        mcp::tools_schema()
-            .as_array()
-            .and_then(|tools| tools.iter().find(|t| t["name"] == tool))
-            .map(|t| t["description"].clone())
-    };
-    let guide = json!({
-        "assert": describe("cgrm_assert"),
-        "eval": describe("cgrm_eval"),
-        "functions": dsl::function_names(),
-        "constants": science::CODATA_NAMES,
-    });
-    reply(guide.to_string())
+    let mut out = json!({ "commands": guide::COMMANDS, "example": guide::EXAMPLE });
+    if guide::needs_data_tools(&input()) {
+        out["data_commands"] = json!(guide::DATA_COMMANDS);
+        out["data_example"] = json!(guide::DATA_EXAMPLE);
+    }
+    reply(out.to_string())
 }
 
 /// Where the last result starts.

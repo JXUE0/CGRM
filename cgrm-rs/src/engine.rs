@@ -2,10 +2,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::Mutex;
 
 use serde_json::{json, Value};
 
 use crate::clock::Instant;
+use crate::data::{self, add_note, DataList, Notes, Record, TestArg};
 use crate::dsl::{parse_dsl_program, DslExpr};
 use crate::dual::DualNumber;
 use crate::model::{
@@ -14,7 +16,7 @@ use crate::model::{
 };
 use crate::schema::{
     normalize_identifier, strip_accents, undefined_variable_hint, validate_command, AssertObject,
-    AstExpr, CgrmCommand, CgrmError,
+    AstExpr, CgrmCommand, CgrmError, Uncertainty,
 };
 use crate::science::{
     codata_sigmas, compute_molar_mass_kg_per_mol, dims_add, dims_neg, dims_scale, dims_sqrt,
@@ -65,7 +67,24 @@ enum EvalValue {
     Bool(bool),
     Vector(Vec<f64>),
     Multivector(Multivector),
+    List(DataList),
+    Record(Record),
 }
+
+/// How many numbers a value holds, derivatives included: the steps that computing it costs.
+fn size(value: &EvalValue) -> usize {
+    match value {
+        EvalValue::Dual(d, _) => 1 + d.partials.len(),
+        EvalValue::List(list) => list.items.iter().map(|d| 1 + d.partials.len()).sum(),
+        EvalValue::Record(record) => record.fields.iter().map(|f| 1 + f.value.partials.len()).sum(),
+        EvalValue::Vector(v) => v.len(),
+        _ => 1,
+    }
+}
+
+/// Operators that work on a list value by value, besides DUAL_FUNCS.
+const LISTWISE_UNARY: &[&str] = &["neg", "abs", "inv", "sqrt", "sin", "cos", "tan", "exp", "log", "log10"];
+const LISTWISE_BINARY: &[&str] = &["add", "sub", "mul", "div", "pow", "atan2"];
 
 fn to_u32(val: &EvalValue, op: &str) -> Result<u32, CgrmError> {
     let EvalValue::Scalar(x, dims) = val else {
@@ -92,6 +111,30 @@ fn to_u32(val: &EvalValue, op: &str) -> Result<u32, CgrmError> {
     Ok(*x as u32)
 }
 
+/// A number with its SI dimensions, or an error that says what should have been a number.
+fn number(v: &EvalValue, what: &str) -> Result<(DualNumber, Dims), CgrmError> {
+    lift_dual(v).ok_or_else(|| CgrmError::new("ERR_DOMAIN", format!("{what} must be a number."), None))
+}
+
+fn from_dual(d: DualNumber, dims: Dims) -> EvalValue {
+    if d.partials.is_empty() {
+        EvalValue::Scalar(d.val, dims)
+    } else {
+        EvalValue::Dual(d, dims)
+    }
+}
+
+fn reject_record(operands: &[&EvalValue]) -> Result<(), CgrmError> {
+    if operands.iter().any(|v| matches!(v, EvalValue::Record(_))) {
+        return Err(CgrmError::new(
+            "ERR_DOMAIN",
+            "A fit or a test has several results.",
+            Some("Assign it and use the one you need: f = fit_line(x, y); f_slope.".into()),
+        ));
+    }
+    Ok(())
+}
+
 fn is_bitwise_op(op: &str) -> bool {
     matches!(op, "bit_not" | "bit_xor" | "bit_and" | "bit_or" | "rotr32" | "add_mod32")
 }
@@ -108,6 +151,34 @@ fn is_bitwise_dsl(node: &DslExpr) -> bool {
         DslExpr::Ast(a) => is_bitwise_ast(a),
         DslExpr::Un { op, .. } | DslExpr::Bin { op, .. } => is_bitwise_op(op),
         _ => false,
+    }
+}
+
+/// Functions of one dimensionless number, computed by `DualNumber::function` with or without uncertainty.
+const DUAL_FUNCS: &[&str] = &[
+    "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "gamma", "erf", "erfc",
+];
+
+/// Unit to report for a result; an inverse trigonometric function returns radians.
+fn unit_label(op: Option<&str>, dims: Dims) -> Option<String> {
+    if dims != ZERO_DIMS {
+        return Some(format_dims(dims));
+    }
+    matches!(op, Some("asin" | "acos" | "atan" | "atan2")).then(|| "rad".to_string())
+}
+
+fn ast_op(node: &AstExpr) -> Option<&str> {
+    match node {
+        AstExpr::Un { op, .. } | AstExpr::Bin { op, .. } => Some(op),
+        _ => None,
+    }
+}
+
+fn dsl_op(node: &DslExpr) -> Option<&str> {
+    match node {
+        DslExpr::Ast(a) => ast_op(a),
+        DslExpr::Un { op, .. } | DslExpr::Bin { op, .. } => Some(op),
+        _ => None,
     }
 }
 
@@ -142,13 +213,15 @@ fn lift_dual(v: &EvalValue) -> Option<(DualNumber, Dims)> {
 
 pub struct CgrmEngine {
     pub model: CgrmModel,
-    /// Evaluation steps left before `ERR_LIMIT`; unlimited unless `limit_steps` is called.
+    /// What the results of the current eval assume.
+    notes: Mutex<Notes>,
+    /// Steps left before `ERR_LIMIT`; unlimited unless `limit_steps` is called.
     steps_left: AtomicU64,
 }
 
 impl CgrmEngine {
     pub fn new(model: CgrmModel) -> Self {
-        Self { model, steps_left: AtomicU64::new(u64::MAX) }
+        Self { model, notes: Mutex::new(Notes::new()), steps_left: AtomicU64::new(u64::MAX) }
     }
 
     /// Bound the work of all later commands together, for input from strangers.
@@ -159,20 +232,22 @@ impl CgrmEngine {
     }
 
     fn spend_steps(&self, steps: usize) -> Result<(), CgrmError> {
-        match self.steps_left.load(Relaxed).checked_sub(steps as u64) {
-            Some(left) => {
-                self.steps_left.store(left, Relaxed);
-                Ok(())
-            }
-            None => {
-                self.steps_left.store(0, Relaxed);
-                Err(CgrmError::new(
-                    "ERR_LIMIT",
-                    "The calculation needs more steps than this server allows.",
-                    Some("Use fewer nested integrals or a smaller 'repeat', or run it in the CGRM program.".into()),
-                ))
-            }
+        let left = self.steps_left.load(Relaxed).checked_sub(steps as u64);
+        self.steps_left.store(left.unwrap_or(0), Relaxed);
+        if left.is_some() {
+            return Ok(());
         }
+        Err(CgrmError::new(
+            "ERR_LIMIT",
+            "The calculation needs more steps than this server allows.",
+            Some("Use fewer nested integrals, a smaller 'repeat' or less data, or run it in the CGRM program.".into()),
+        ))
+    }
+
+    /// Names and uncertainties in memory, which binding a result or starting a fit goes through.
+    fn names_in_memory(&self) -> usize {
+        let m = &self.model;
+        m.scalar_store.len() + m.list_store.len() + m.retired_err_store.len() + m.source_err_store.len()
     }
 
     /// Resolve a concept (case-insensitive) or, failing that, a numeric variable (case-sensitive).
@@ -190,7 +265,7 @@ impl CgrmEngine {
                 return Some(k.clone());
             }
         }
-        self.model.resolve_scalar_key(name)
+        self.model.resolve_scalar_key(name).or_else(|| self.model.resolve_list_key(name))
     }
 
     fn canonical_relation(&mut self, rel: &str) -> String {
@@ -211,7 +286,8 @@ impl CgrmEngine {
         for k in self.model.axioms_index.keys() {
             known_entities.insert(k.clone());
         }
-        let scalar_vars: HashSet<String> = self.model.scalar_store.keys().cloned().collect();
+        let scalar_vars: HashSet<String> =
+            self.model.scalar_store.keys().chain(self.model.list_store.keys()).cloned().collect();
         let known_rels = self.model.known_relations();
 
         let cmd = match validate_command(
@@ -250,11 +326,23 @@ impl CgrmEngine {
         r: &str,
         o: AssertObject,
         w: f64,
-        err: Option<f64>,
+        err: Option<Uncertainty>,
         unit: Option<&str>,
     ) -> Value {
         match o {
+            AssertObject::List(values) => {
+                let errs = match err {
+                    None => Vec::new(),
+                    Some(Uncertainty::One(e)) => vec![e; values.len()],
+                    Some(Uncertainty::Each(list)) => list,
+                };
+                check_stored(self.model.assert_list(s, r, &values, &errs, unit)).unwrap_or_else(|e| err_resp(&e))
+            }
             AssertObject::Scalar(v) => {
+                let err = match err {
+                    Some(Uncertainty::One(e)) => Some(e),
+                    _ => None, // a list of errs was rejected by the validator
+                };
                 check_stored(self.model.assert_scalar(s, r, v, err, unit, None)).unwrap_or_else(|e| err_resp(&e))
             }
             AssertObject::Entity(ent) => {
@@ -320,6 +408,14 @@ impl CgrmEngine {
                 && o == "?"
             {
                 add(sc_ent.clone(), sc_rel.clone(), json!(sc_val), 1.0, "scalar");
+            }
+        }
+
+        let list_key = self.model.resolve_list_key(s_raw);
+        for (name, (rel, list)) in &self.model.list_store {
+            if (s == "?" || list_key.as_ref() == Some(name)) && (r == "?" || r.eq_ignore_ascii_case(rel)) && o == "?" {
+                let summary = format!("list of {} values", list.items.len());
+                add(name.clone(), rel.clone(), json!(summary), 1.0, "list");
             }
         }
 
@@ -400,13 +496,79 @@ impl CgrmEngine {
             .into_iter()
             .map(|(k, v)| (k.to_string(), v))
             .collect();
-        for (k, v) in self.model.scalar_err_store.iter().chain(&self.model.retired_err_store) {
+        for (k, v) in self
+            .model
+            .scalar_err_store
+            .iter()
+            .chain(&self.model.retired_err_store)
+            .chain(&self.model.source_err_store)
+        {
             sigmas.insert(k.clone(), *v);
         }
         sigmas
     }
 
+    /// The fields of a fit or test under the names given: a bare number, or its value with unit and uncertainty.
+    fn fields_json(&self, record: &Record, names: &[String]) -> serde_json::Map<String, Value> {
+        let mut sigmas = self.merged_sigmas();
+        sigmas.extend(record.sources.iter().map(|(k, e)| (k.clone(), *e)));
+        let mut out = serde_json::Map::new();
+        for (field, name) in record.fields.iter().zip(names) {
+            let mut entry = json!({ "value": field.value.val });
+            if field.measured {
+                entry["err_rss"] = json!(field.value.err_rss(&sigmas));
+            }
+            if field.dims != ZERO_DIMS {
+                entry["unit"] = json!(format_dims(field.dims));
+            }
+            let bare = !field.measured && field.dims == ZERO_DIMS;
+            out.insert(name.clone(), if bare { json!(field.value.val) } else { entry });
+        }
+        out
+    }
+
+    fn record_json(&self, record: &Record) -> Value {
+        let names: Vec<String> = record.fields.iter().map(|f| f.name.clone()).collect();
+        let mut out = Value::Object(self.fields_json(record, &names));
+        out["ok"] = json!(true);
+        out["kind"] = json!(record.kind);
+        out
+    }
+
+    fn list_json(&self, list: &DataList, op: Option<&str>) -> Value {
+        let mut out = json!({ "ok": true, "kind": "list", "n": list.items.len(), "value": list.values() });
+        if list.items.iter().any(|p| !p.partials.is_empty()) {
+            let sigmas = self.merged_sigmas();
+            out["err_rss"] = json!(list.items.iter().map(|p| p.err_rss(&sigmas)).collect::<Vec<f64>>());
+        }
+        if let Some(unit) = unit_label(op, list.dims) {
+            out["unit"] = json!(unit);
+        }
+        out
+    }
+
+    fn with_notes<T>(&self, action: impl FnOnce(&mut Notes) -> T) -> T {
+        action(&mut self.notes.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+    }
+
     fn exec_eval(
+        &mut self,
+        expr: Option<&AstExpr>,
+        code: Option<&str>,
+        trace: bool,
+        bind: Option<&str>,
+        repeat: usize,
+    ) -> Value {
+        self.with_notes(|notes| notes.clear());
+        let mut out = self.run_eval(expr, code, trace, bind, repeat);
+        let notes = self.with_notes(std::mem::take);
+        if out["ok"] == true && !notes.is_empty() {
+            out["notes"] = json!(notes);
+        }
+        out
+    }
+
+    fn run_eval(
         &mut self,
         expr: Option<&AstExpr>,
         code: Option<&str>,
@@ -427,6 +589,19 @@ impl CgrmEngine {
         let dt_ms = round4(t0.elapsed().as_secs_f64() * 1000.0);
 
         let mut out = match val {
+            EvalValue::List(list) => {
+                let mut obj = self.list_json(&list, ast_op(expr));
+                if let Some(bname) = bind {
+                    match check_stored(self.model.bind_list(bname, list)) {
+                        Ok(bres) => obj["bound"] = bres["entity"].clone(),
+                        Err(e) => return err_resp(&e),
+                    }
+                }
+                obj["latency_ms"] = json!(dt_ms);
+                obj
+            }
+            // Fits and tests exist only in the compact DSL.
+            EvalValue::Record(record) => self.record_json(&record),
             EvalValue::Bool(b) => {
                 if bind.is_some() {
                     return err_resp(&CgrmError::new(
@@ -450,8 +625,8 @@ impl CgrmEngine {
                 }
                 prop["ok"] = json!(true);
                 prop["kind"] = json!("dual");
-                if dims != ZERO_DIMS {
-                    prop["unit"] = json!(format_dims(dims));
+                if let Some(unit) = unit_label(ast_op(expr), dims) {
+                    prop["unit"] = json!(unit);
                 }
                 prop["latency_ms"] = json!(dt_ms);
                 prop
@@ -465,8 +640,8 @@ impl CgrmEngine {
                     ));
                 }
                 let mut obj = json!({ "ok": true, "kind": "scalar", "value": x, "latency_ms": dt_ms });
-                if dims != ZERO_DIMS {
-                    obj["unit"] = json!(format_dims(dims));
+                if let Some(unit) = unit_label(ast_op(expr), dims) {
+                    obj["unit"] = json!(unit);
                 }
                 if let Some(bname) = bind {
                     match check_stored(self.model.bind_scalar(bname, x, None, dims, BTreeMap::new())) {
@@ -546,6 +721,7 @@ impl CgrmEngine {
         };
         let mut last_val = EvalValue::Scalar(0.0, ZERO_DIMS);
         let mut last_is_bit = false;
+        let mut last_op: Option<&str> = None;
         let mut bound_map = serde_json::Map::new();
 
         for iter_idx in 0..repeat {
@@ -559,12 +735,32 @@ impl CgrmEngine {
                     Err(e) => return err_resp(&e),
                 };
                 last_is_bit = is_bitwise_dsl(&stmt.expr);
+                last_op = dsl_op(&stmt.expr);
                 if let Some(target) = &stmt.target {
-                    // Binding looks through the declared names, so it costs more the more there are.
-                    if let Err(e) = self.spend_steps(self.model.scalar_store.len()) {
+                    let results = if let EvalValue::Record(r) = &val { r.fields.len() } else { 1 };
+                    if let Err(e) = self.spend_steps(results * self.names_in_memory()) {
                         return err_resp(&e);
                     }
                     match &val {
+                        EvalValue::List(list) => {
+                            if let Err(e) = check_stored(self.model.bind_list(target, list.clone())) {
+                                return err_resp(&e);
+                            }
+                            let mut entry = json!({ "n": list.items.len() });
+                            if let Some(unit) = unit_label(last_op, list.dims) {
+                                entry["unit"] = json!(unit);
+                            }
+                            bound_map.insert(target.clone(), entry);
+                        }
+                        EvalValue::Record(record) => {
+                            let parts = match check_stored(self.model.bind_record(target, record)) {
+                                Ok(res) => res["parts"].as_array().cloned().unwrap_or_default(),
+                                Err(e) => return err_resp(&e),
+                            };
+                            let names: Vec<String> =
+                                parts.iter().map(|p| p.as_str().unwrap_or_default().to_string()).collect();
+                            bound_map.extend(self.fields_json(record, &names));
+                        }
                         EvalValue::Dual(d, dims) => {
                             let sigmas = self.merged_sigmas();
                             let prop = d.propagate_json(&sigmas);
@@ -573,8 +769,8 @@ impl CgrmEngine {
                             if let Err(e) = check_stored(self.model.bind_scalar(target, v, Some(e), *dims, d.partials.clone())) {
                                 return err_resp(&e);
                             }
-                            if *dims != ZERO_DIMS {
-                                bound_map.insert(target.clone(), json!({"value": v, "err_rss": e, "unit": format_dims(*dims)}));
+                            if let Some(unit) = unit_label(last_op, *dims) {
+                                bound_map.insert(target.clone(), json!({"value": v, "err_rss": e, "unit": unit}));
                             } else {
                                 bound_map.insert(target.clone(), json!({"value": v, "err_rss": e}));
                             }
@@ -585,8 +781,8 @@ impl CgrmEngine {
                             }
                             if last_is_bit {
                                 bound_map.insert(target.clone(), json!(format!("0x{:08x}", (*x as u64 & 0xFFFF_FFFF) as u32)));
-                            } else if *dims != ZERO_DIMS {
-                                bound_map.insert(target.clone(), json!({"value": x, "unit": format_dims(*dims)}));
+                            } else if let Some(unit) = unit_label(last_op, *dims) {
+                                bound_map.insert(target.clone(), json!({"value": x, "unit": unit}));
                             } else {
                                 bound_map.insert(target.clone(), json!(x));
                             }
@@ -604,14 +800,36 @@ impl CgrmEngine {
             }
         }
         let dt_ms = round4(t0.elapsed().as_secs_f64() * 1000.0);
+        let last_is_bound = stmts.last().is_some_and(|s| s.target.is_some());
         let mut out = match last_val {
+            // The fields are in bound_vars, under the names that later expressions use.
+            EvalValue::Record(record) if last_is_bound => json!({ "ok": true, "kind": record.kind, "latency_ms": dt_ms }),
+            EvalValue::Record(record) => {
+                let mut obj = self.record_json(&record);
+                obj["latency_ms"] = json!(dt_ms);
+                obj
+            }
+            EvalValue::List(list) => {
+                let mut obj = if last_is_bound {
+                    let values = list.values();
+                    let (low, high) = (crate::stats::smallest(&values), crate::stats::largest(&values));
+                    json!({ "ok": true, "kind": "list", "n": values.len(), "min": low, "max": high })
+                } else {
+                    self.list_json(&list, last_op)
+                };
+                if let Some(unit) = unit_label(last_op, list.dims) {
+                    obj["unit"] = json!(unit);
+                }
+                obj["latency_ms"] = json!(dt_ms);
+                obj
+            }
             EvalValue::Dual(d, dims) => {
                 let sigmas = self.merged_sigmas();
                 let mut prop = d.propagate_json(&sigmas);
                 prop["ok"] = json!(true);
                 prop["kind"] = json!("dual");
-                if dims != ZERO_DIMS {
-                    prop["unit"] = json!(format_dims(dims));
+                if let Some(unit) = unit_label(last_op, dims) {
+                    prop["unit"] = json!(unit);
                 }
                 prop["latency_ms"] = json!(dt_ms);
                 prop
@@ -619,8 +837,8 @@ impl CgrmEngine {
             EvalValue::Bool(b) => json!({ "ok": true, "kind": "bool", "value": b, "latency_ms": dt_ms }),
             EvalValue::Scalar(x, dims) => {
                 let mut obj = json!({ "ok": true, "kind": "scalar", "value": x, "latency_ms": dt_ms });
-                if dims != ZERO_DIMS {
-                    obj["unit"] = json!(format_dims(dims));
+                if let Some(unit) = unit_label(last_op, dims) {
+                    obj["unit"] = json!(unit);
                 }
                 if last_is_bit {
                     obj["hex"] = json!(format!("0x{:08x}", (x as u64 & 0xFFFF_FFFF) as u32));
@@ -648,8 +866,7 @@ impl CgrmEngine {
         mut trace_log: Option<&mut Vec<Value>>,
         local_vars: Option<&HashMap<String, EvalValue>>,
     ) -> Result<EvalValue, CgrmError> {
-        self.spend_steps(1)?;
-        match node {
+        let value = match node {
             DslExpr::Ast(a) => self.eval_node(a, prefer_vector, trace_log, local_vars),
             DslExpr::MolarMass { formula } => {
                 let mass_si = compute_molar_mass_kg_per_mol(formula)
@@ -658,6 +875,9 @@ impl CgrmEngine {
             }
             DslExpr::Solve { expr, var, x0 } => self.eval_solve(expr, var, x0, local_vars),
             DslExpr::Integrate { expr, var, a, b } => self.eval_integrate(expr, var, a, b, local_vars),
+            DslExpr::List(items) => self.eval_list(items, trace_log, local_vars),
+            DslExpr::DataCall { name, args } => self.eval_data_call(name, args, trace_log, local_vars),
+            DslExpr::FitCurve { y, model, start } => self.eval_fit_curve(y, model, start, local_vars),
             DslExpr::IndexedVar { base, index } => {
                 let iv = self.eval_dsl(index, false, None, local_vars)?;
                 let EvalValue::Scalar(idx_f, idx_dims) = iv else {
@@ -665,6 +885,17 @@ impl CgrmEngine {
                 };
                 if idx_dims != ZERO_DIMS || !idx_f.is_finite() || idx_f.trunc() != idx_f || idx_f < 0.0 {
                     return Err(CgrmError::new("ERR_DOMAIN", format!("Index for '{base}[...]' must be a dimensionless >= 0 integer."), None));
+                }
+                if let Some(key) = self.model.resolve_list_key(base) {
+                    let list = &self.model.list_store[&key].1;
+                    let (at, n) = (idx_f as usize, list.items.len());
+                    let point = list.items.get(at).ok_or_else(|| {
+                        let message = format!("'{base}' has {n} values, numbered from 0; got index {at}.");
+                        CgrmError::new("ERR_DOMAIN", message, None)
+                    })?;
+                    let point = from_dual(point.clone(), list.dims);
+                    self.spend_steps(size(&point))?;
+                    return Ok(point);
                 }
                 let target = format!("{base}{}", idx_f as usize);
                 self.lookup_var(&target, prefer_vector, None)
@@ -684,7 +915,168 @@ impl CgrmEngine {
                 let bv = self.eval_dsl(b, false, trace_log.as_deref_mut(), local_vars)?;
                 self.apply_binary(op, av, bv, trace_log)
             }
+        }?;
+        self.spend_steps(size(&value))?;
+        Ok(value)
+    }
+
+    // --- Lists of data ---
+
+    fn eval_list(
+        &self,
+        items: &[DslExpr],
+        mut trace_log: Option<&mut Vec<Value>>,
+        local_vars: Option<&HashMap<String, EvalValue>>,
+    ) -> Result<EvalValue, CgrmError> {
+        let mut list = DataList { items: Vec::with_capacity(items.len()), dims: ZERO_DIMS };
+        for (i, item) in items.iter().enumerate() {
+            let val = self.eval_dsl(item, false, trace_log.as_deref_mut(), local_vars)?;
+            let (point, dims) = number(&val, &format!("Value {i} of the list"))?;
+            if i > 0 && dims != list.dims {
+                let (first, other) = (format_dims(list.dims), format_dims(dims));
+                return Err(CgrmError::new(
+                    "ERR_DIMENSION_MISMATCH",
+                    format!("The values of a list must have the same unit: value 0 is [{first}] and value {i} is [{other}]."),
+                    None,
+                ));
+            }
+            list.dims = dims;
+            list.items.push(point);
         }
+        Ok(EvalValue::List(list))
+    }
+
+    /// Apply an operator value by value. A single number goes with every value of a list.
+    fn listwise(
+        &self,
+        op: &str,
+        operands: &[&EvalValue],
+        apply: impl Fn(&[EvalValue]) -> Result<EvalValue, CgrmError>,
+    ) -> Result<EvalValue, CgrmError> {
+        let lengths: Vec<usize> = operands
+            .iter()
+            .filter_map(|v| if let EvalValue::List(x) = v { Some(x.items.len()) } else { None })
+            .collect();
+        let n = lengths[0];
+        if let Some(other) = lengths.iter().find(|m| **m != n) {
+            let message = format!("Operator '{op}' needs lists of the same length, got {n} and {other}.");
+            return Err(CgrmError::new("ERR_DOMAIN", message, None));
+        }
+        let mut list = DataList { items: Vec::with_capacity(n), dims: ZERO_DIMS };
+        for i in 0..n {
+            let args: Vec<EvalValue> = operands
+                .iter()
+                .map(|v| match v {
+                    EvalValue::List(x) => EvalValue::Dual(x.items[i].clone(), x.dims),
+                    single => (*single).clone(),
+                })
+                .collect();
+            let val = apply(&args).map_err(|mut e| {
+                if e.code == "ERR_DOMAIN" {
+                    e.message.push_str(&format!(" (value {i} of the list)"));
+                }
+                e
+            })?;
+            let (point, dims) = number(&val, &format!("Operator '{op}'"))?;
+            if i > 0 && dims != list.dims {
+                let message = format!("Operator '{op}' gives values with different units, so they cannot form a list.");
+                return Err(CgrmError::new("ERR_DIMENSION_MISMATCH", message, None));
+            }
+            list.dims = dims;
+            list.items.push(point);
+        }
+        Ok(EvalValue::List(list))
+    }
+
+    fn eval_data_call(
+        &self,
+        name: &str,
+        args: &[DslExpr],
+        mut trace_log: Option<&mut Vec<Value>>,
+        local_vars: Option<&HashMap<String, EvalValue>>,
+    ) -> Result<EvalValue, CgrmError> {
+        let mut values = Vec::with_capacity(args.len());
+        for arg in args {
+            values.push(self.eval_dsl(arg, false, trace_log.as_deref_mut(), local_vars)?);
+        }
+        let EvalValue::List(first) = &values[0] else {
+            return Err(CgrmError::new(
+                "ERR_DOMAIN",
+                format!("{name}() needs a list of data."),
+                Some(
+                    "Declare it with assert and \"o\": [1.2, 1.4, 1.3], or write [1.2, 1.4, 1.3] in the code.".into(),
+                ),
+            ));
+        };
+        if values.len() == 1 {
+            let (val, dims) = self.with_notes(|notes| data::summarize(name, first, notes))?;
+            return Ok(from_dual(val, dims));
+        }
+        self.spend_steps(self.names_in_memory())?;
+        let sigmas = self.merged_sigmas();
+        if matches!(name, "fit_line" | "fit_poly") {
+            let EvalValue::List(y) = &values[1] else {
+                return Err(CgrmError::new("ERR_DOMAIN", format!("{name}() needs two lists: x and y."), None));
+            };
+            let mut degree = 1.0;
+            if name == "fit_poly" {
+                let (power, dims) = number(&values[2], "The degree")?;
+                degree = power.val;
+                if dims != ZERO_DIMS || degree.fract() != 0.0 || !(1.0..=5.0).contains(&degree) {
+                    return Err(CgrmError::new("ERR_DOMAIN", "fit_poly() needs a degree from 1 to 5.", None));
+                }
+            }
+            let fit = self.with_notes(|notes| data::fit_polynomial(name, first, y, degree as usize, &sigmas, notes));
+            return fit.map(EvalValue::Record);
+        }
+        let mut tested = Vec::with_capacity(values.len());
+        for value in values {
+            tested.push(match value {
+                EvalValue::List(list) => TestArg::List(list),
+                other => {
+                    let (val, dims) = number(&other, &format!("An argument of {name}()"))?;
+                    TestArg::Number(val, dims)
+                }
+            });
+        }
+        self.with_notes(|notes| data::hypothesis_test(name, &tested, &sigmas, notes)).map(EvalValue::Record)
+    }
+
+    fn eval_fit_curve(
+        &self,
+        y: &DslExpr,
+        model: &DslExpr,
+        start: &[(String, DslExpr)],
+        local_vars: Option<&HashMap<String, EvalValue>>,
+    ) -> Result<EvalValue, CgrmError> {
+        let EvalValue::List(y) = self.eval_dsl(y, false, None, local_vars)? else {
+            return Err(CgrmError::new("ERR_DOMAIN", "fit_curve() needs the list of y data first.", None));
+        };
+        let mut first = Vec::with_capacity(start.len());
+        for (name, expr) in start {
+            let val = self.eval_dsl(expr, false, None, local_vars)?;
+            let (val, dims) = number(&val, &format!("The starting value of '{name}'"))?;
+            first.push((name.clone(), val.val, dims));
+        }
+        let mut vars = local_vars.cloned().unwrap_or_default();
+        let evaluate = |params: Vec<DualNumber>| {
+            for ((name, _, dims), p) in first.iter().zip(params) {
+                vars.insert(name.clone(), EvalValue::Dual(p, *dims));
+            }
+            match self.eval_dsl(model, false, None, Some(&vars))? {
+                EvalValue::List(list) => Ok(list),
+                other => {
+                    let (val, dims) = number(&other, "The model of fit_curve()")?;
+                    Ok(DataList { items: vec![val], dims })
+                }
+            }
+        };
+        // The model may add its own notes, so the fit must not hold the lock while it runs.
+        let mut notes = Notes::new();
+        self.spend_steps(self.names_in_memory())?;
+        let record = data::fit_curve(&y, evaluate, &first, &self.merged_sigmas(), &mut notes)?;
+        self.with_notes(|all| notes.into_iter().for_each(|note| add_note(all, note)));
+        Ok(EvalValue::Record(record))
     }
 
     /// Newton-Raphson root. Converges on the step relative to x, so equations in tiny units work.
@@ -924,6 +1316,13 @@ impl CgrmEngine {
             if let Some(sl) = self.model.vec_slice(name) {
                 return Ok(EvalValue::Vector(sl.to_vec()));
             }
+            if self.model.resolve_list_key(name).is_some() {
+                return Err(CgrmError::new(
+                    "ERR_DOMAIN",
+                    format!("'{name}' is a list of data, not a concept."),
+                    Some("For lists write sum(x*y).".into()),
+                ));
+            }
             return Err(CgrmError::new(
                 "ERR_DOMAIN",
                 format!("Variable '{name}' is a scalar, not a Clifford vector in vault."),
@@ -941,6 +1340,16 @@ impl CgrmEngine {
                 return Ok(EvalValue::Dual(DualNumber::variable(&key, val), dims));
             }
             return Ok(EvalValue::Scalar(val, dims));
+        }
+        if let Some(key) = self.model.resolve_list_key(name) {
+            return Ok(EvalValue::List(self.model.list_store[&key].1.clone()));
+        }
+        if let Some(parts) = self.model.record_store.get(name) {
+            return Err(CgrmError::new(
+                "ERR_DOMAIN",
+                format!("'{name}' has several results."),
+                Some(format!("Use one of: {}.", parts.join(", "))),
+            ));
         }
         if let Some(c) = lookup_codata(name) {
             if c.err > 0.0 {
@@ -970,8 +1379,7 @@ impl CgrmEngine {
         mut trace_log: Option<&mut Vec<Value>>,
         local_vars: Option<&HashMap<String, EvalValue>>,
     ) -> Result<EvalValue, CgrmError> {
-        self.spend_steps(1)?;
-        match node {
+        let value = match node {
             AstExpr::Num { v } => Ok(EvalValue::Scalar(*v, ZERO_DIMS)),
             AstExpr::Var { name } => self.lookup_var(name, prefer_vector, local_vars),
             AstExpr::Un { op, a } => {
@@ -1004,17 +1412,28 @@ impl CgrmEngine {
                 };
                 self.apply_binary(op, av, bv, trace_log)
             }
-        }
+        }?;
+        self.spend_steps(size(&value))?;
+        Ok(value)
     }
 
     fn apply_unary(&self, op: &str, a: EvalValue, trace_log: Option<&mut Vec<Value>>) -> Result<EvalValue, CgrmError> {
+        reject_record(&[&a])?;
+        if matches!(a, EvalValue::List(_)) && !LISTWISE_UNARY.contains(&op) && !DUAL_FUNCS.contains(&op) {
+            let message = format!("Operator '{op}' works on one number, not on a list.");
+            return Err(CgrmError::new("ERR_DOMAIN", message, None));
+        }
         let path = match &a {
+            EvalValue::List(_) => "dual_cl001",
             EvalValue::Dual(_, _) => "dual_cl001",
             EvalValue::Vector(_) | EvalValue::Multivector(_) => "clifford_cl128",
             _ if op == "bit_not" => "bitwise_u32",
             _ => "scalar_f64",
         };
         let res = match op {
+            _ if matches!(a, EvalValue::List(_)) => {
+                self.listwise(op, &[&a], |args| self.apply_unary(op, args[0].clone(), None))
+            }
             "neg" => match a {
                 EvalValue::Dual(d, da) => Ok(EvalValue::Dual(d.neg(), da)),
                 EvalValue::Scalar(x, da) => Ok(EvalValue::Scalar(-x, da)),
@@ -1135,6 +1554,26 @@ impl CgrmEngine {
                 }
                 _ => Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires a scalar operand."), None)),
             },
+            _ if DUAL_FUNCS.contains(&op) => {
+                let Some((d, da)) = lift_dual(&a) else {
+                    return Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires a scalar operand."), None));
+                };
+                if da != ZERO_DIMS {
+                    return Err(CgrmError::new(
+                        "ERR_DIMENSION_MISMATCH",
+                        format!("Transcendental '{op}()' requires a dimensionless operand, got [{}].", format_dims(da)),
+                        None,
+                    ));
+                }
+                let r = d
+                    .function(op)
+                    .unwrap_or_else(|| Err(format!("Unknown function '{op}'.")))
+                    .map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))?;
+                Ok(match a {
+                    EvalValue::Dual(..) => EvalValue::Dual(r, ZERO_DIMS),
+                    _ => EvalValue::Scalar(r.val, ZERO_DIMS),
+                })
+            }
             _ => Err(CgrmError::new("ERR_INVALID_OP", format!("Unknown unary operator '{op}'."), None)),
         }?;
         if let Some(log) = trace_log {
@@ -1181,8 +1620,22 @@ impl CgrmEngine {
             ));
         }
 
+        reject_record(&[&a, &b])?;
+        let has_list = matches!(a, EvalValue::List(_)) || matches!(b, EvalValue::List(_));
+        if has_list && !LISTWISE_BINARY.contains(&op) {
+            return Err(CgrmError::new(
+                "ERR_DOMAIN",
+                format!("Operator '{op}' works on single numbers, not on lists."),
+                Some("min(x) and max(x) take one list; x[0] is the first value of x.".into()),
+            ));
+        }
+
         let mut path = "scalar_f64";
         let res = match op {
+            _ if has_list => {
+                path = "dual_cl001";
+                self.listwise(op, &[&a, &b], |args| self.apply_binary(op, args[0].clone(), args[1].clone(), None))
+            }
             "bit_xor" | "bit_and" | "bit_or" | "rotr32" | "add_mod32" => {
                 path = "bitwise_u32";
                 let ua = to_u32(&a, op)?;
@@ -1195,6 +1648,31 @@ impl CgrmEngine {
                     _ => ua.wrapping_add(ub),
                 };
                 Ok(EvalValue::Scalar(out as f64, ZERO_DIMS))
+            }
+            "atan2" | "min" | "max" => {
+                let (Some((da, dma)), Some((db, dmb))) = (lift_dual(&a), lift_dual(&b)) else {
+                    return Err(CgrmError::new("ERR_DOMAIN", format!("Function '{op}' requires numbers."), None));
+                };
+                if dma != dmb {
+                    return Err(CgrmError::new(
+                        "ERR_DIMENSION_MISMATCH",
+                        format!(
+                            "Function '{op}' requires operands with the same unit, got [{}] and [{}].",
+                            format_dims(dma),
+                            format_dims(dmb)
+                        ),
+                        None,
+                    ));
+                }
+                let r = if op == "atan2" { da.atan2(&db) } else { da.pick(&db, op) }
+                    .map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))?;
+                let out_dims = if op == "atan2" { ZERO_DIMS } else { dma };
+                if matches!(a, EvalValue::Dual(..)) || matches!(b, EvalValue::Dual(..)) {
+                    path = "dual_cl001";
+                    Ok(EvalValue::Dual(r, out_dims))
+                } else {
+                    Ok(EvalValue::Scalar(r.val, out_dims))
+                }
             }
             "add" | "sub" => {
                 if matches!(a, EvalValue::Dual(_, _)) || matches!(b, EvalValue::Dual(_, _)) {
@@ -1403,6 +1881,12 @@ impl CgrmEngine {
                     .iter()
                     .map(|(k, (r, v))| (k.clone(), json!({"r": r, "value": v})))
                     .collect();
+                let lists: serde_json::Map<String, Value> = self
+                    .model
+                    .list_store
+                    .iter()
+                    .map(|(k, (r, list))| (k.clone(), json!({"r": r, "n": list.items.len()})))
+                    .collect();
                 let mut rels: Vec<String> = self.model.known_relations().into_iter().collect();
                 rels.sort();
                 let sample: Vec<String> = self.model.vocab.iter().take(50).cloned().collect();
@@ -1410,6 +1894,7 @@ impl CgrmEngine {
                     "ok": true,
                     "action": "list_entities",
                     "scalars": scalars,
+                    "lists": lists,
                     "session_entities": self.model.session_entities(),
                     "vault_total": self.model.vocab.len(),
                     "vault_sample": sample,

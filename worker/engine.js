@@ -18,15 +18,18 @@ export function createEngine() {
   const read = (length) =>
     new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, wasm.cgrm_output(), length));
 
+  const encode = (text) => new TextEncoder().encode(text);
+  const write = (bytes) =>
+    new Uint8Array(wasm.memory.buffer, wasm.cgrm_input(bytes.length), bytes.length).set(bytes);
+
   return {
     /** Run one assert or eval command and return the engine's own result. */
     execute(command) {
-      const input = new TextEncoder().encode(JSON.stringify(command));
+      const input = encode(JSON.stringify(command));
       if (input.length > MAX_COMMAND_BYTES) return failure("ERR_LIMIT", "The command is too long.");
       if (stopped) return failure("ERR_LIMIT", "The engine stopped at an earlier command.");
       try {
-        const start = wasm.cgrm_input(input.length);
-        new Uint8Array(wasm.memory.buffer, start, input.length).set(input);
+        write(input);
         const length = wasm.cgrm_execute();
         if (length > MAX_RESULT_BYTES) return failure("ERR_LIMIT", "The result is too long.");
         const { latency_ms: _noClockInWasm, ...result } = JSON.parse(read(length));
@@ -38,8 +41,9 @@ export function createEngine() {
       }
     },
 
-    /** What this engine accepts: descriptions of assert and eval, functions and constants. */
-    guide() {
+    /** The engine's own instructions for a language model that has to answer this question. */
+    guide(question) {
+      write(encode(question));
       return JSON.parse(read(wasm.cgrm_guide()));
     },
   };

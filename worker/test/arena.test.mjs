@@ -95,7 +95,11 @@ test("heavy or malformed commands end quickly with an error, and the next visito
   const nested = (depth) => Array.from({ length: depth }).reduce((inner, _, k) => `integrate(${inner}, x${k}, 0, 1)`, "x0*x0");
   const names = Array.from({ length: 400 }, (_, k) => `v${k}=1`).join(";");
   const deep = (open, close, n) => open.repeat(n) + "1" + close.repeat(n);
-  const heavy = {
+  const points = () => {
+    const data = Array.from({ length: 512 }, (_, k) => k + 1);
+    return [data, value("x", data, { err: 0.5 })];
+  };
+  const heavy = (data, measured) => ({
     "nested integrals": [calc(nested(5))],
     "integral in a loop": [calc("integrate(sin(1/x), x, 0.001, 1)", { repeat: 1024 })],
     "many names in a loop": [calc(names, { repeat: 1024 })],
@@ -107,8 +111,19 @@ test("heavy or malformed commands end quickly with an error, and the next visito
     "long command": [calc("1" + "+1".repeat(20000))],
     "odd values": [null, 7, "x", [], { op: "eval", code: 5 }, { op: "assert", s: "__proto__", o: 1 }, value("constructor", 3), calc("constructor + 1")],
     "24 heavy ones": Array(30).fill(calc(nested(3))),
-  };
-  for (const [name, commands] of Object.entries(heavy)) {
+    "list times its own sum": [measured, calc("y = x*sum(x); y = y*y; y = y*y", { repeat: 1024 })],
+    "long list formula": [measured, calc("x" + "*x".repeat(250), { repeat: 1024 })],
+    "polynomials in a loop": [measured, calc(Array(100).fill("f = fit_poly([1,2,3,4,5,6,7,8], [1,2,3,4,5,6,7,9], 5)").slice(0, 60).join(";"), { repeat: 1024 })],
+    "fits that keep their uncertainty": [measured, value("w", data), calc("f = fit_poly(w, x, 5); x = x*f_c0", { repeat: 1024 })],
+    "curve with ten parameters": [
+      value("w", data),
+      calc(`fit_curve(w, ${[..."abcdefghjk"].map((p, k) => `${p}*sin(${p}*w+${k})`).join("+")}, ${[..."abcdefghjk"].map((p, k) => `${p}=${k + 1}`).join(", ")})`, { repeat: 1024 }),
+    ],
+    "tests in a loop": [measured, value("w", data), calc(Array(150).fill("t_test(x, w)").join(";"), { repeat: 1024 })],
+    "tests with extreme numbers": [value("o", data.map((v) => v * 1e6)), value("e", data), calc("chi2_test(o, e); t_test(o, e); anova(o, e, o)", { repeat: 1024 })],
+    "special functions in a loop": [calc(Array(200).fill("gamma(100.5)+erfc(3.3)+gamma(-99.5)").join(";"), { repeat: 1024 })],
+  });
+  for (const [name, commands] of Object.entries(heavy(...points()))) {
     const started = performance.now();
     const { status, results } = await ask({ commands });
     const ms = performance.now() - started;
@@ -119,24 +134,42 @@ test("heavy or malformed commands end quickly with an error, and the next visito
   }
 });
 
+/** The instructions that the model with CGRM gets for a question. */
+async function instructions(prompt) {
+  const { calls } = await ask({ prompt });
+  return calls.map((c) => c.messages[0].content).find((c) => c.includes("semantic compiler"));
+}
+
 test("the model's instructions name only what the engine accepts, and their example runs", async () => {
-  const { calls } = await ask();
-  const text = calls.map((c) => c.messages[0].content).find((c) => c.includes("semantic compiler"));
-  const list = (label) => text.match(new RegExp(`${label}: (.*)`))[1];
-  for (const constant of list("Constants, read-only and with their SI units").replace(/\.$/, "").split(", ")) {
-    assert.equal((await ask({ commands: [calc(constant)] })).last.ok, true, constant);
-  }
-  const two = new Set(["pow", "rotr32", "add_mod32", "bit_xor", "bit_and", "bit_or"]);
-  const plain = list("Functions").split(", molar_mass")[0].split(", ");
-  assert.ok(plain.includes("sqrt") && plain.includes("log10"));
-  for (const name of plain) {
-    const { last } = await ask({ commands: [calc(two.has(name) ? `${name}(1, 1)` : `${name}(1)`)] });
-    assert.equal(last.ok, true, `${name}: ${last.error}`);
+  const text = await instructions("a question");
+  const names = (label) => text.match(new RegExp(`${label}: (.*?)\\.( |\\n)`))[1].replace(/ \(natural\)/, "").split(/, (?![^(]*\))/);
+  const constants = names("constants \\(read-only\\)");
+  assert.ok(constants.includes("g_0"));
+  for (const constant of constants) assert.equal((await ask({ commands: [calc(constant)] })).last.ok, true, constant);
+
+  const functions = names("functions");
+  assert.ok(functions.includes("sqrt") && functions.includes("log10"));
+  for (const name of functions) {
+    const call = { "solve(expr,var,x0)": "solve(q-1,q,2)", "integrate(expr,var,a,b)": "integrate(q,q,0,1)", "atan2(y,x)": "atan2(1,1)", min: "min(1,2)", max: "max(1,2)" }[name]
+      ?? (name.includes("(") ? name : `${name}(1)`);
+    const { last } = await ask({ commands: [calc(call)] });
+    assert.equal(last.ok, true, `${call}: ${last.error}`);
   }
   const example = JSON.parse(text.split("Example 1 (math):\n")[1].split("\n")[0]);
   assert.equal((await ask({ commands: example })).last.unit, "s");
   assert.match(text, /case-sensitive/);
   assert.match(text, /delta_degC/);
+  assert.doesNotMatch(text, /fit_line/);
+});
+
+test("questions with data get the instructions for data, and their example runs", async () => {
+  const text = await instructions("Times 1, 2, 3, 4 s and distances 2.1, 3.9, 6.2, 8.0 m. What is the speed?");
+  assert.match(text, /fit_curve/);
+  const example = JSON.parse(text.split("Example with data:\n")[1].split("\n")[0]);
+  const { last } = await ask({ commands: example });
+  assert.equal(last.kind, "fit");
+  assert.equal(last.bound_vars.f_slope.unit, "m/s");
+  assert.match(last.notes[0], /scatter/);
 });
 
 test("the protections still stand", async () => {

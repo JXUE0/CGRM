@@ -6,9 +6,10 @@ assert-cmd ::= "{" ws
   "\"op\"" ws ":" ws "\"assert\"" ws "," ws
   "\"s\""  ws ":" ws ident-str ws "," ws
   "\"r\""  ws ":" ws ident-str ws "," ws
-  "\"o\""  ws ":" ws (ident-str | number)
+  "\"o\""  ws ":" ws (ident-str | number | number-list)
   (ws "," ws "\"w\"" ws ":" ws number)?
-  (ws "," ws "\"err\"" ws ":" ws number)?
+  (ws "," ws "\"err\"" ws ":" ws (number | number-list))?
+  (ws "," ws "\"unit\"" ws ":" ws unit-str)?
 ws "}"
 
 query-cmd ::= "{" ws
@@ -21,9 +22,10 @@ ws "}"
 
 eval-cmd ::= "{" ws
   "\"op\""   ws ":" ws "\"eval\"" ws "," ws
-  "\"expr\"" ws ":" ws expr
+  (("\"expr\"" ws ":" ws expr) | ("\"code\"" ws ":" ws code-str))
   (ws "," ws "\"trace\"" ws ":" ws ("true" | "false"))?
   (ws "," ws "\"bind\""  ws ":" ws ident-str)?
+  (ws "," ws "\"repeat\"" ws ":" ws [1-9] [0-9]{0,3})?
 ws "}"
 
 state-cmd ::= "{" ws
@@ -58,16 +60,22 @@ binary-node ::= "{" ws
 ws "}"
 
 unary-op  ::= "\"neg\"" | "\"not\"" | "\"abs\"" | "\"inv\"" | "\"rev\""
-            | "\"sqrt\"" | "\"sin\"" | "\"cos\"" | "\"exp\"" | "\"log\"" | "\"bit_not\""
+            | "\"sqrt\"" | "\"sin\"" | "\"cos\"" | "\"tan\"" | "\"exp\"" | "\"log\"" | "\"log10\"" | "\"bit_not\""
+            | "\"asin\"" | "\"acos\"" | "\"atan\"" | "\"sinh\"" | "\"cosh\"" | "\"tanh\""
+            | "\"asinh\"" | "\"acosh\"" | "\"atanh\"" | "\"gamma\"" | "\"erf\"" | "\"erfc\""
 binary-op ::= "\"add\"" | "\"sub\"" | "\"mul\"" | "\"div\"" | "\"pow\""
             | "\"geo\"" | "\"wedge\"" | "\"dot\""
             | "\"and\"" | "\"or\"" | "\"eq\"" | "\"lt\"" | "\"gt\""
             | "\"bit_xor\"" | "\"bit_and\"" | "\"bit_or\"" | "\"rotr32\"" | "\"add_mod32\""
+            | "\"atan2\"" | "\"min\"" | "\"max\""
 
 # --- Lexical primitives (Unicode/Spanish friendly) ---
 ident-lead ::= [a-zA-Z\xC0-\xD6\xD8-\xF6\xF8-\xFF\u0100-\u024F]
 ident-char ::= [a-zA-Z0-9_\- \xC0-\xD6\xD8-\xF6\xF8-\xFF\u0100-\u024F]
 ident-str  ::= "\"" ident-lead ident-char{0,63} "\""
+unit-str   ::= "\"" [a-zA-Z0-9_*/^()\-\xB5\xB0 ]{1,64} "\""
+code-str   ::= "\"" ([^"\\\x00-\x1F] | "\\n" | "\\\""){1,4096} "\""
+number-list ::= "[" ws number (ws "," ws number){0,511} ws "]"
 query-term ::= "\"?\"" | ident-str
 int-1-10   ::= "10" | [1-9]
 number     ::= "-"? ("0" | [1-9] [0-9]*) ("." [0-9]+)? ([eE] [+-]? [0-9]+)?

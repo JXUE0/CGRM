@@ -2,6 +2,7 @@
 // CGRM_BIN points to the program (default: the release build in cgrm-rs/target).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -37,6 +38,12 @@ function agree(web, native, path) {
   } else {
     assert.equal(web, native, path);
   }
+}
+
+// The cases that the Python and Rust tests already share: published datasets, fits, tests and functions.
+const shared = JSON.parse(readFileSync(new URL("../../tests/data_cases.json", import.meta.url), "utf8"));
+for (const { name, setup = [], code, repeat } of shared) {
+  cases[`shared: ${name}`] = [...setup, { op: "eval", code, ...(repeat ? { repeat } : {}) }];
 }
 
 for (const [name, commands] of Object.entries(cases)) {

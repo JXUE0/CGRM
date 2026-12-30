@@ -1,7 +1,7 @@
 //! Core Cl(128,0) vault, SO(128) rotors, float64 Sherman-Morrison RLS memory,
 //! crystallized antonym guardrails, and Boros-style byte-exact replay verification.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
@@ -11,7 +11,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+use crate::data::{DataList, Record};
+use crate::dual::{source_name, DualNumber};
 use crate::schema::{normalize_identifier, strip_accents};
+use crate::science::ZERO_DIMS;
 
 pub const OPERATORS: &[&str] = &[
     "IsA",
@@ -66,6 +69,12 @@ pub struct CgrmModel {
     pub scalar_partials_store: HashMap<String, BTreeMap<String, f64>>,
     /// Uncertainty of measurements that were replaced while a bound result still depends on them.
     pub retired_err_store: HashMap<String, f64>,
+    /// Lists of data: name -> (relation, points). Point i with an err is the source `name[i]`.
+    pub list_store: HashMap<String, (String, DataList)>,
+    /// err of the sources that belong to a list or to a fit
+    pub source_err_store: HashMap<String, f64>,
+    /// Variables created by binding a fit or a test: f -> [f_slope, f_intercept, ...]
+    pub record_store: HashMap<String, Vec<String>>,
     pub dynamic_triples: Vec<(String, String, String, f64)>,
     pub replay_log: Vec<(String, String, String, f64)>,
 
@@ -73,6 +82,24 @@ pub struct CgrmModel {
     session_added_edges: HashSet<(String, String, String)>,
     active_functional: HashMap<(String, String), String>,
     known_relations_cache: Option<HashSet<String>>,
+}
+
+fn read_only_error(name: &str) -> Value {
+    json!({
+        "ok": false,
+        "code": "ERR_DOMAIN",
+        "message": format!("'{name}' is a built-in constant and is read-only."),
+        "hint": "Use it directly, or declare your value under another name."
+    })
+}
+
+fn unit_error(message: &str) -> Value {
+    json!({
+        "ok": false,
+        "code": "ERR_DIMENSION_MISMATCH",
+        "message": message,
+        "hint": "Use valid SI units such as 'm', 'kg', 's', 'm/s^2', 'J', 'K', 'degC', 'mol', 'eV'."
+    })
 }
 
 impl CgrmModel {
@@ -96,6 +123,9 @@ impl CgrmModel {
             scalar_dims_store: HashMap::new(),
             scalar_partials_store: HashMap::new(),
             retired_err_store: HashMap::new(),
+            list_store: HashMap::new(),
+            source_err_store: HashMap::new(),
+            record_store: HashMap::new(),
             dynamic_triples: Vec::new(),
             replay_log: Vec::new(),
             base_vocab_len: 0,
@@ -188,24 +218,32 @@ impl CgrmModel {
         self.unaccented_map.get(&strip_accents(&w)).cloned()
     }
 
-    /// Find a declared numeric variable. Case matters (`M` is not `m`); accents do not.
-    pub fn resolve_scalar_key(&self, word: &str) -> Option<String> {
+    /// Find a declared name. Case matters (`M` is not `m`); accents do not.
+    fn find_name<V>(word: &str, store: &HashMap<String, V>) -> Option<String> {
+        if store.is_empty() {
+            return None;
+        }
         let w = normalize_identifier(word);
-        if self.scalar_store.contains_key(&w) {
+        if store.contains_key(&w) {
             return Some(w);
         }
         let w_no = strip_accents(&w);
-        for k in self.scalar_store.keys() {
-            if strip_accents(k) == w_no {
-                return Some(k.clone());
-            }
-        }
-        None
+        store.keys().find(|k| strip_accents(k) == w_no).cloned()
     }
 
-    /// Key for a scalar being declared; reuses the accented spelling of a known variable or concept.
+    /// Find a declared numeric variable.
+    pub fn resolve_scalar_key(&self, word: &str) -> Option<String> {
+        Self::find_name(word, &self.scalar_store)
+    }
+
+    /// Find a declared list of data.
+    pub fn resolve_list_key(&self, word: &str) -> Option<String> {
+        Self::find_name(word, &self.list_store)
+    }
+
+    /// Key for a value being declared; reuses the accented spelling of a known variable, list or concept.
     fn scalar_key_to_store(&self, word: &str) -> String {
-        if let Some(existing) = self.resolve_scalar_key(word) {
+        if let Some(existing) = self.resolve_scalar_key(word).or_else(|| self.resolve_list_key(word)) {
             return existing;
         }
         let w = normalize_identifier(word);
@@ -217,29 +255,219 @@ impl CgrmModel {
 
     /// Detach results that depend on `name` before `name` takes a new value.
     ///
-    /// They keep the old measurement under the id `name@N`, so it stays correlated among them and
-    /// independent of the new one. `new_partials` gets the same renaming.
-    fn retire_measurement(&mut self, name: &str, new_partials: &mut BTreeMap<String, f64>) {
-        let in_use = self.scalar_partials_store.values().any(|p| p.contains_key(name));
-        if !in_use && !new_partials.contains_key(name) {
+    /// They keep the old measurement under the id `name@N` (`name@N[i]` for a point of a list), so it stays
+    /// correlated among them and independent of the new one. `new_partials` gets the same renaming.
+    fn retire_sources(&mut self, name: &str, new_partials: &mut [&mut BTreeMap<String, f64>]) {
+        let mut errs: BTreeMap<String, f64> =
+            self.source_err_store.iter().filter(|(k, _)| source_name(k) == name).map(|(k, e)| (k.clone(), *e)).collect();
+        self.source_err_store.retain(|k, _| source_name(k) != name);
+        errs.insert(name.to_string(), self.scalar_err_store.get(name).copied().unwrap_or(0.0));
+
+        let points = self.list_store.iter_mut().filter(|(k, _)| *k != name).flat_map(|(_, list)| &mut list.1.items);
+        let mut holders: Vec<&mut BTreeMap<String, f64>> =
+            self.scalar_partials_store.iter_mut().filter(|(k, _)| *k != name).map(|(_, p)| p).collect();
+        holders.extend(points.map(|x| &mut x.partials));
+        holders.extend(new_partials.iter_mut().map(|p| &mut **p));
+        let used: BTreeSet<String> =
+            holders.iter().flat_map(|p| p.keys()).filter(|k| errs.contains_key(*k)).cloned().collect();
+        if used.is_empty() {
             return;
         }
-        let sigma = self.scalar_err_store.get(name).copied().unwrap_or(0.0);
-        let mut n = 1;
-        while self.retired_err_store.contains_key(&format!("{name}@{n}")) {
-            n += 1;
+        let taken: HashSet<&str> = self.retired_err_store.keys().map(|k| source_name(k)).collect();
+        let n = (1..).find(|n| !taken.contains(format!("{name}@{n}").as_str())).unwrap_or(1);
+        let renamed: Vec<(String, String)> =
+            used.into_iter().map(|old| (old.clone(), format!("{name}@{n}{}", &old[name.len()..]))).collect();
+        for (old, new) in &renamed {
+            self.retired_err_store.insert(new.clone(), errs[old]);
         }
-        let old_id = format!("{name}@{n}");
-        self.retired_err_store.insert(old_id.clone(), sigma);
-        for partials in self
-            .scalar_partials_store
-            .values_mut()
-            .chain(std::iter::once(new_partials))
-        {
-            if let Some(g) = partials.remove(name) {
-                partials.insert(old_id.clone(), g);
+        for partials in holders {
+            if partials.keys().any(|k| errs.contains_key(k)) {
+                for (old, new) in &renamed {
+                    if let Some(g) = partials.remove(old) {
+                        partials.insert(new.clone(), g);
+                    }
+                }
             }
         }
+    }
+
+    fn drop_unused_sources(&mut self) {
+        if self.retired_err_store.is_empty() {
+            return;
+        }
+        let points = self.list_store.values().flat_map(|(_, list)| &list.items);
+        let in_use: HashSet<&String> = self
+            .scalar_partials_store
+            .values()
+            .chain(points.map(|x| &x.partials))
+            .flat_map(|p| p.keys())
+            .collect();
+        self.retired_err_store.retain(|id, _| in_use.contains(id));
+    }
+
+    fn forget_scalar(&mut self, name: &str) {
+        self.scalar_store.remove(name);
+        self.scalar_err_store.remove(name);
+        self.scalar_dims_store.remove(name);
+        self.scalar_partials_store.remove(name);
+    }
+
+    /// Drop the list, or the results of the fit or test, that `name` stood for.
+    fn release_name(&mut self, name: &str) {
+        self.list_store.remove(name);
+        for part in self.record_store.remove(name).unwrap_or_default() {
+            if self.scalar_store.contains_key(&part) {
+                self.retire_sources(&part, &mut []);
+                self.forget_scalar(&part);
+            }
+        }
+    }
+
+    fn store_list(&mut self, name: &str, r: &str, list: DataList, sources: BTreeMap<String, f64>) {
+        self.retire_sources(name, &mut []);
+        self.release_name(name);
+        self.forget_scalar(name);
+        self.source_err_store.extend(sources);
+        self.list_store.insert(name.to_string(), (r.to_string(), list));
+        self.drop_unused_sources();
+        self.known_relations_cache = None;
+    }
+
+    /// Store measured data. Every value has the same unit; `errs` is empty or has one err per value.
+    pub fn assert_list(&mut self, s: &str, r: &str, values: &[f64], errs: &[f64], unit: Option<&str>) -> Value {
+        use crate::science::{format_dims, parse_unit, UnitSpec};
+
+        let t0 = Instant::now();
+        let name = self.scalar_key_to_store(s);
+        if crate::science::lookup_codata(&name).is_some() {
+            return read_only_error(&name);
+        }
+        let spec = match unit.map(parse_unit) {
+            None => UnitSpec { scale: 1.0, dims: ZERO_DIMS, offset: 0.0, is_temperature_abs: false },
+            Some(Ok(spec)) => spec,
+            Some(Err(msg)) => return unit_error(&msg),
+        };
+        let points: Vec<f64> = values.iter().map(|v| v * spec.scale + spec.offset).collect();
+        let errs: Vec<f64> = errs.iter().map(|e| e * spec.scale.abs()).collect();
+        let (low, high) = (crate::stats::smallest(&points), crate::stats::largest(&points));
+        if spec.is_temperature_abs && low < 0.0 {
+            return json!({
+                "ok": false,
+                "code": "ERR_PHYSICAL_BOUND",
+                "message": format!("Physical bound violation: '{name}' has an absolute temperature of {low:.4} K < 0 K."),
+                "hint": "For temperature differences use unit 'delta_degC' or 'delta_K'."
+            });
+        }
+        if !points.iter().chain(&errs).all(|v| v.is_finite()) {
+            return json!({
+                "ok": false,
+                "code": "ERR_DOMAIN",
+                "message": format!("Non-finite value in '{name}'."),
+                "hint": Value::Null
+            });
+        }
+
+        let mut sources = BTreeMap::new();
+        let mut items = Vec::with_capacity(points.len());
+        for (i, val) in points.iter().enumerate() {
+            let err = errs.get(i).copied().unwrap_or(0.0);
+            if err > 0.0 {
+                let id = format!("{name}[{i}]");
+                items.push(DualNumber::variable(&id, *val));
+                sources.insert(id, err);
+            } else {
+                items.push(DualNumber::constant(*val));
+            }
+        }
+        let has_err = !sources.is_empty();
+        let same_data = self.list_store.get(&name).is_some_and(|(_, old)| {
+            let own = self.source_err_store.iter().filter(|(k, _)| source_name(k) == name);
+            old.dims == spec.dims
+                && old.items.len() == items.len()
+                && old.items.iter().zip(&items).all(|(a, b)| a.val == b.val && a.partials == b.partials)
+                && own.clone().count() == sources.len()
+                && own.clone().all(|(k, e)| sources.get(k) == Some(e))
+        });
+        if !same_data {
+            self.store_list(&name, r, DataList { items, dims: spec.dims }, sources);
+        }
+        let mut out = json!({
+            "ok": true,
+            "kind": "list",
+            "entity": name,
+            "relation": r,
+            "n": points.len(),
+            "min": low,
+            "max": high,
+            "latency_ms": round4(t0.elapsed().as_secs_f64() * 1000.0)
+        });
+        if has_err {
+            let uniform = errs.iter().all(|e| *e == errs[0]);
+            out["err"] = if uniform { json!(errs[0]) } else { json!("one per value") };
+        }
+        if unit.is_some() {
+            out["unit"] = json!(format_dims(spec.dims));
+        }
+        out
+    }
+
+    /// Store a computed list. Its points stay correlated with the data they came from.
+    pub fn bind_list(&mut self, s: &str, mut list: DataList) -> Value {
+        let name = self.scalar_key_to_store(s);
+        if crate::science::lookup_codata(&name).is_some() {
+            return read_only_error(&name);
+        }
+        let mut partials: Vec<&mut BTreeMap<String, f64>> = list.items.iter_mut().map(|x| &mut x.partials).collect();
+        self.retire_sources(&name, &mut partials);
+        self.store_list(&name, "bound", list, BTreeMap::new());
+        json!({ "ok": true, "kind": "list", "entity": name })
+    }
+
+    /// Store each field of a fit or test as the variable `name_field`, and return those names in order.
+    pub fn bind_record(&mut self, s: &str, record: &Record) -> Value {
+        let name = self.scalar_key_to_store(s);
+        let parts: Vec<String> = record.fields.iter().map(|f| format!("{name}_{}", f.name)).collect();
+        for target in std::iter::once(&name).chain(&parts) {
+            if crate::science::lookup_codata(target).is_some() {
+                return read_only_error(target);
+            }
+            if target.chars().count() > 64 {
+                return json!({
+                    "ok": false,
+                    "code": "ERR_DOMAIN",
+                    "message": format!("The name '{target}' is too long."),
+                    "hint": Value::Null
+                });
+            }
+        }
+        let mut values: Vec<BTreeMap<String, f64>> = record.fields.iter().map(|f| f.value.partials.clone()).collect();
+        self.retire_sources(&name, &mut values.iter_mut().collect::<Vec<_>>());
+        self.release_name(&name);
+        self.forget_scalar(&name);
+        for (key, err) in &record.sources {
+            self.source_err_store.insert(format!("{name}{key}"), *err);
+        }
+        let retired = self.retired_err_store.clone();
+        for ((field, target), partials) in record.fields.iter().zip(&parts).zip(values) {
+            // Still needed by the fields that are not stored yet.
+            self.retired_err_store.extend(retired.clone());
+            let own: BTreeMap<String, f64> = partials
+                .into_iter()
+                .map(|(k, g)| if k.starts_with('[') { (format!("{name}{k}"), g) } else { (k, g) })
+                .collect();
+            let err = field.measured.then(|| {
+                let mut sigmas = self.scalar_err_store.clone();
+                sigmas.extend(self.retired_err_store.clone());
+                sigmas.extend(self.source_err_store.clone());
+                DualNumber { val: field.value.val, partials: own.clone() }.err_rss(&sigmas)
+            });
+            let res = self.bind_scalar(target, field.value.val, err, field.dims, own);
+            if res["ok"] != true {
+                return res;
+            }
+        }
+        self.record_store.insert(name.clone(), parts.clone());
+        json!({ "ok": true, "kind": "record", "entity": name, "parts": parts })
     }
 
     pub fn vec_slice(&self, word: &str) -> Option<&[f64]> {
@@ -309,6 +537,9 @@ impl CgrmModel {
             }
         }
         for (r, _) in self.scalar_store.values() {
+            rels.insert(r.clone());
+        }
+        for (r, _) in self.list_store.values() {
             rels.insert(r.clone());
         }
         for (_, r, _, _) in &self.dynamic_triples {
@@ -470,17 +701,12 @@ impl CgrmModel {
         dims_override: Option<crate::science::Dims>,
         mut new_partials: BTreeMap<String, f64>,
     ) -> Value {
-        use crate::science::{format_dims, parse_unit, ZERO_DIMS};
+        use crate::science::{format_dims, parse_unit};
 
         let t0 = Instant::now();
         let canon_s = self.scalar_key_to_store(s);
         if crate::science::lookup_codata(&canon_s).is_some() {
-            return json!({
-                "ok": false,
-                "code": "ERR_DOMAIN",
-                "message": format!("'{canon_s}' is a built-in constant and is read-only."),
-                "hint": "Use it directly, or declare your value under another name."
-            });
+            return read_only_error(&canon_s);
         }
         if !value.is_finite() {
             return json!({
@@ -508,14 +734,7 @@ impl CgrmModel {
         if let Some(u_str) = unit {
             let spec = match parse_unit(u_str) {
                 Ok(sp) => sp,
-                Err(msg) => {
-                    return json!({
-                        "ok": false,
-                        "code": "ERR_DIMENSION_MISMATCH",
-                        "message": msg,
-                        "hint": "Use valid SI units such as 'm', 'kg', 's', 'm/s^2', 'J', 'K', 'degC', 'mol', 'eV'."
-                    });
-                }
+                Err(msg) => return unit_error(&msg),
             };
             val_f = val_f * spec.scale + spec.offset;
             if let Some(ev) = err_f {
@@ -538,18 +757,15 @@ impl CgrmModel {
             && self.scalar_err_store.get(&canon_s).copied().unwrap_or(0.0) == err_f.unwrap_or(0.0)
             && self.scalar_dims_store.get(&canon_s).copied().unwrap_or(ZERO_DIMS) == dims;
         if !same_measurement {
-            self.retire_measurement(&canon_s, &mut new_partials);
+            self.retire_sources(&canon_s, &mut [&mut new_partials]);
+            self.release_name(&canon_s);
         }
         if new_partials.is_empty() {
             self.scalar_partials_store.remove(&canon_s);
         } else {
             self.scalar_partials_store.insert(canon_s.clone(), new_partials);
         }
-        if !self.retired_err_store.is_empty() {
-            let bound = &self.scalar_partials_store;
-            self.retired_err_store
-                .retain(|id, _| bound.values().any(|p| p.contains_key(id)));
-        }
+        self.drop_unused_sources();
 
         if let Some(ev) = err_f.filter(|v| *v > 0.0) {
             self.scalar_err_store.insert(canon_s.clone(), ev);
@@ -769,6 +985,9 @@ impl CgrmModel {
         self.scalar_dims_store.clear();
         self.scalar_partials_store.clear();
         self.retired_err_store.clear();
+        self.list_store.clear();
+        self.source_err_store.clear();
+        self.record_store.clear();
         self.active_functional.clear();
         self.replay_log.clear();
         self.dynamic_triples.clear();

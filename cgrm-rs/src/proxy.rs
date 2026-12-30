@@ -15,30 +15,37 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::engine::CgrmEngine;
+pub use crate::guide::needs_data_tools;
+use crate::guide::{COMMANDS, DATA_COMMANDS, DATA_EXAMPLE, EXAMPLE};
 use crate::model::CgrmModel;
 
 const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 const MAX_BACKPACK_ROUNDS: usize = 4;
 
-const BACKPACK_SYSTEM_PROMPT: &str = "\
+const PROMPT_START: &str = "\
 You have the CGRM exact scientific verifier attached. NEVER compute physics, chemistry, or math in your head and NEVER write Python code or <res> tags. \
 Your ONLY job on turn 1 is to output a valid JSON array inside <cgrm>...</cgrm> and STOP immediately. \
-Commands:\n\
-- Bind value with SI unit & optional error: {\"op\":\"assert\",\"s\":\"L\",\"r\":\"v\",\"o\":145,\"err\":0.4,\"unit\":\"cm\"}\n\
-- Evaluate in exact float64/SI: {\"op\":\"eval\",\"code\":\"2*pi*sqrt(L/g_0)\"}\n\
-- Names are case-sensitive: M and m are two variables. Write each name exactly as you declared it.\n\
-- degC and K are absolute temperatures. For a change in temperature use delta_degC or delta_K.\n\
-Built-in SI constants (read-only): pi, c_0, h_planck, hbar, k_B, N_A, R_gas, e_charge, G_grav, g_0. \
-Built-in functions: molar_mass(N2), solve(expr,var,x0), integrate(expr,var,a,b), sqrt, sin, cos, tan, exp, log, log10.\n\
-Example output:\n\
-<cgrm>[{\"op\":\"assert\",\"s\":\"L\",\"r\":\"v\",\"o\":145,\"err\":0.4,\"unit\":\"cm\"},{\"op\":\"eval\",\"code\":\"2*pi*sqrt(L/g_0)\"}]</cgrm>\n\
-After you receive <res>...</res>, write your concise final answer using ONLY the verified numbers and SI units.";
+Commands:";
+const PROMPT_END: &str =
+    "After you receive <res>...</res>, write your concise final answer using ONLY the verified numbers and SI units.";
 
 #[derive(Debug, Clone)]
 pub struct ProxyConfig {
     pub upstream: String,
     pub port: u16,
     pub always_active: bool,
+}
+
+fn system_prompt(question: &str) -> String {
+    let prompt =
+        format!("{PROMPT_START}\n{COMMANDS}\nExample output:\n<cgrm>{EXAMPLE}</cgrm>\n{PROMPT_END}");
+    if !needs_data_tools(question) {
+        return prompt;
+    }
+    format!(
+        "{prompt}\n{DATA_COMMANDS}\nExample: <cgrm>{DATA_EXAMPLE}</cgrm>\n\
+         In the final answer say what \"notes\" says the result assumes."
+    )
 }
 
 /// Deterministic zero-LLM router: decides whether a user prompt benefits from the CGRM backpack.
@@ -61,7 +68,7 @@ pub fn needs_cgrm_backpack(text: &str) -> bool {
         "calcula", "resuelve", "integra", "incertidumbre", "masa molar", "longitud de onda",
         "péndulo", "pendulo", "velocidad rms", "propagación de error", "propagacion de error",
     ];
-    if KEYWORDS.iter().any(|kw| low.contains(kw)) {
+    if KEYWORDS.iter().any(|kw| low.contains(kw)) || needs_data_tools(trimmed) {
         return true;
     }
 
@@ -477,7 +484,7 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
     payload["stream"] = json!(false);
 
     let mut conv_messages = Vec::with_capacity(messages.len() + 4);
-    conv_messages.push(json!({"role": "system", "content": BACKPACK_SYSTEM_PROMPT}));
+    conv_messages.push(json!({"role": "system", "content": system_prompt(&user_prompt)}));
     conv_messages.extend(messages);
 
     let mut eng = CgrmEngine::new(CgrmModel::new(16));
@@ -593,13 +600,40 @@ mod tests {
     #[test]
     fn system_prompt_example_runs_and_explains_names_and_temperature_changes() {
         let mut eng = CgrmEngine::new(CgrmModel::new(16));
-        let example = BACKPACK_SYSTEM_PROMPT.split("Example output:").nth(1).expect("example");
+        let prompt = system_prompt("");
+        let example = prompt.split("Example output:").nth(1).expect("example");
         let (results, _) = execute_cgrm_blocks(&mut eng, &extract_cgrm_blocks(example));
         assert_eq!(results.len(), 2);
         assert!(results.iter().all(|r| r["ok"] == true), "{results:?}");
         assert_eq!(results[1]["unit"], "s");
         for rule in ["case-sensitive", "delta_degC", "delta_K"] {
-            assert!(BACKPACK_SYSTEM_PROMPT.contains(rule), "{rule}");
+            assert!(prompt.contains(rule), "{rule}");
         }
+    }
+
+    #[test]
+    fn data_prompt_example_runs() {
+        let mut eng = CgrmEngine::new(CgrmModel::new(16));
+        let (results, _) = execute_cgrm_blocks(&mut eng, &extract_cgrm_blocks(&format!("<cgrm>{DATA_EXAMPLE}</cgrm>")));
+        assert_eq!(results.len(), 3);
+        assert!(results.iter().all(|r| r["ok"] == true), "{results:?}");
+        assert_eq!(results[2]["bound_vars"]["f_slope"]["unit"], "m/s");
+        assert!(results[2]["notes"].to_string().contains("scatter"));
+    }
+
+    #[test]
+    fn data_instructions_go_only_with_questions_about_data() {
+        for question in [
+            "Times 1, 2, 3, 4 s and distances 2.1, 3.9, 6.2, 8.0 m. What is the speed?",
+            "Is the difference significant? Use a t-test.",
+            "Calcula la desviación estándar de 3 y 5",
+            "Fit a line to [1.5, 2.5, 3.5, 4.75]",
+        ] {
+            assert!(needs_cgrm_backpack(question) && system_prompt(question).contains("fit_line"), "{question}");
+        }
+        for question in ["Pendulum L = 145 +/- 0.4 cm, find period T.", "What do you mean by social media?", "Add 1, 2, 3"] {
+            assert!(!system_prompt(question).contains("fit_line"), "{question}");
+        }
+        assert!(!needs_cgrm_backpack("What do you mean by social media?"));
     }
 }

@@ -194,6 +194,24 @@ async function renderSafeMathCanvas(code, canvasEl) {
 }
 
 const withUnit = (text, unit) => (unit ? `${text} ${unit}` : text);
+const shortNumber = (x) => (typeof x === "number" ? String(Number(x.toPrecision(6))) : String(x));
+
+// A fit, a test or a list as one line per value; null for a single number or a yes or no.
+function resultLines(answer) {
+  if (["dual", "scalar", "bool"].includes(answer.kind)) return null;
+  if (Array.isArray(answer.value)) {
+    const all = answer.value.map((v, i) => shortNumber(v) + (answer.err_rss ? ` ± ${shortNumber(answer.err_rss[i])}` : ""));
+    return [withUnit(all.join(", "), answer.unit)];
+  }
+  // A result with a name, such as f = fit_line(x, y), has its values in bound_vars.
+  const about = new Set(["ok", "kind", "unit", "notes", "bound_vars", "iterations", "entity", "relation"]);
+  const own = Object.entries(answer).filter(([name]) => !about.has(name));
+  return (own.length ? own : Object.entries(answer.bound_vars || {})).map(([name, field]) => {
+    if (typeof field !== "object" || field === null) return withUnit(`${name} = ${shortNumber(field)}`, name === "n" ? "" : answer.unit);
+    const err = field.err_rss === undefined ? "" : ` ± ${shortNumber(field.err_rss)}`;
+    return withUnit(`${name} = ${shortNumber(field.value)}${err}`, field.unit);
+  });
+}
 
 function renderCgrmCard(cgrm) {
   const container = document.getElementById("arenaCgrmCard");
@@ -236,9 +254,14 @@ function renderCgrmCard(cgrm) {
     const metaEl = document.createElement("div");
     metaEl.className = "arena-answer-meta";
 
+    const lines = last.ok ? resultLines(last) : null;
     if (!last.ok) {
       lbl.textContent = "No answer";
       valEl.textContent = last.error || "No executable commands";
+    } else if (lines) {
+      lbl.textContent = last.kind === "fit" ? "The fit" : last.kind === "test" ? "The test" : "Answer";
+      valEl.style.cssText = "font-size:18px;line-height:1.4;letter-spacing:0;white-space:pre-line;";
+      valEl.textContent = lines.join("\n");
     } else if (last.kind === "dual") {
       lbl.textContent = "Answer, with its uncertainty";
       valEl.textContent = withUnit(`${Number(last.value).toPrecision(10)} ± ${Number(last.err_rss).toPrecision(6)}`, last.unit);
@@ -258,9 +281,10 @@ function renderCgrmCard(cgrm) {
       metaEl.appendChild(s);
     } else {
       lbl.textContent = "Answer";
-      const text = typeof last.value === "number" ? Number(last.value).toPrecision(12).replace(/\.?0+$/, "") : JSON.stringify(last.value ?? null);
+      const text = typeof last.value === "number" ? Number(last.value).toPrecision(12).replace(/\.?0+$/, "") : String(last.value);
       valEl.textContent = withUnit(text, last.unit);
     }
+    (last.notes || []).forEach((txt) => { const s = document.createElement("span"); s.textContent = txt; metaEl.appendChild(s); });
     hero.appendChild(lbl); hero.appendChild(valEl);
     if (metaEl.childNodes.length) hero.appendChild(metaEl);
     container.appendChild(hero);
@@ -320,7 +344,7 @@ function renderCgrmCard(cgrm) {
   }
 
   const dslCmds = (cgrm.commands || []).filter((c) => (c.op === "eval" || c.op === "canvas") && c.code).map((c) => `[${c.op}] ${c.code}`);
-  const asserts = (cgrm.commands || []).filter((c) => c.op === "assert").map((c) => withUnit(`${c.s} = ${c.o}${c.err ? " ± " + c.err : ""}`, c.unit));
+  const asserts = (cgrm.commands || []).filter((c) => c.op === "assert").map((c) => withUnit(`${c.s} = ${Array.isArray(c.o) ? c.o.join(", ") : c.o}${c.err ? " ± " + c.err : ""}`, c.unit));
   const d1 = document.createElement("details");
   d1.className = "arena-details";
   d1.open = !canvasRes;
@@ -477,7 +501,8 @@ async function runArena() {
     const shortAns = answer
       ? (!answer.ok ? "refused" : answer.hex || withUnit(
         answer.kind === "dual" ? `${Number(answer.value).toPrecision(5)}±${Number(answer.err_rss).toPrecision(3)}`
-          : typeof answer.value === "number" ? answer.value.toPrecision(6) : JSON.stringify(answer.value ?? null),
+          : typeof answer.value === "number" ? answer.value.toPrecision(6)
+            : typeof answer.value === "boolean" ? String(answer.value) : answer.kind,
         answer.unit,
       ))
       : (hasCanvasOk ? "drawing" : (data.cgrm.parse_error ? "cut off" : "not used"));

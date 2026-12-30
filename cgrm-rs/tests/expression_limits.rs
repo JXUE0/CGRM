@@ -86,3 +86,22 @@ fn ordinary_calculations_fit_the_step_limit_and_there_is_none_by_default() {
         assert_eq!(a["value"], b["value"], "{code}");
     }
 }
+
+#[test]
+fn step_limit_counts_every_value_of_a_list_and_its_uncertainties() {
+    let points: Vec<f64> = (1..=512).map(f64::from).collect();
+    for code in ["x*x*x*x", "y = x*sum(x)", "fit_poly(w, x, 5)", "t_test(x, w)", "fit_curve(w, a*sin(b*w), a=1, b=2)"] {
+        let mut eng = engine();
+        eng.limit_steps(100_000);
+        for cmd in [
+            json!({"op": "assert", "s": "x", "r": "data", "o": points, "err": 0.5}),
+            json!({"op": "assert", "s": "w", "r": "data", "o": points}),
+        ] {
+            assert_eq!(eng.execute_json(&cmd.to_string())["ok"], true);
+        }
+        let started = std::time::Instant::now();
+        let res = eng.execute_json(&json!({"op": "eval", "code": code, "repeat": 1024}).to_string());
+        assert_eq!(res["code"], "ERR_LIMIT", "{code}: {res}");
+        assert!(started.elapsed().as_secs() < 5, "{code}");
+    }
+}

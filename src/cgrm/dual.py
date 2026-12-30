@@ -12,6 +12,13 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from cgrm.special import digamma, gamma
+
+
+def source_name(key: str) -> str:
+    """Declared name behind a source of uncertainty: point 3 of list x is the source ``x[3]``."""
+    return key.partition("[")[0]
+
 
 def _check_finite(val: float, partials: dict[str, float], op_name: str) -> None:
     if not math.isfinite(val):
@@ -131,7 +138,98 @@ class DualNumber:
         _check_finite(val, partials, "log10")
         return DualNumber(val, partials)
 
+    def _chain(self, val: float, slope: float, op_name: str) -> DualNumber:
+        """Result of a function with value ``val`` and derivative ``slope`` at this point."""
+        partials = _clean_partials({k: slope * g for k, g in self.partials.items()})
+        _check_finite(val, partials, op_name)
+        return DualNumber(val, partials)
+
+    def _require_unit_interval(self, op_name: str) -> None:
+        if abs(self.val) > 1.0:
+            raise ValueError(f"{op_name}() requires an operand between -1 and 1, got {self.val}.")
+        if abs(self.val) == 1.0 and self.partials:
+            raise ValueError(f"{op_name}() derivative is infinite at -1 and 1 for uncertain values.")
+
+    def _inverse_sine_slope(self) -> float:
+        return 1.0 / math.sqrt((1.0 - self.val) * (1.0 + self.val)) if self.partials else 0.0
+
+    def asin(self) -> DualNumber:
+        self._require_unit_interval("asin")
+        return self._chain(math.asin(self.val), self._inverse_sine_slope(), "asin")
+
+    def acos(self) -> DualNumber:
+        self._require_unit_interval("acos")
+        return self._chain(math.acos(self.val), -self._inverse_sine_slope(), "acos")
+
+    def atan(self) -> DualNumber:
+        h = math.hypot(1.0, self.val)
+        return self._chain(math.atan(self.val), 1.0 / h / h, "atan")
+
+    def sinh(self) -> DualNumber:
+        return self._chain(math.sinh(self.val), math.cosh(self.val), "sinh")
+
+    def cosh(self) -> DualNumber:
+        return self._chain(math.cosh(self.val), math.sinh(self.val), "cosh")
+
+    def tanh(self) -> DualNumber:
+        sech = 1.0 / math.cosh(self.val) if abs(self.val) < 700.0 else 0.0
+        return self._chain(math.tanh(self.val), sech * sech, "tanh")
+
+    def asinh(self) -> DualNumber:
+        return self._chain(math.asinh(self.val), 1.0 / math.hypot(1.0, self.val), "asinh")
+
+    def acosh(self) -> DualNumber:
+        if self.val < 1.0:
+            raise ValueError(f"acosh() requires an operand of at least 1, got {self.val}.")
+        if self.val == 1.0 and self.partials:
+            raise ValueError("acosh() derivative is infinite at 1 for uncertain values.")
+        slope = 1.0 / (math.sqrt(self.val - 1.0) * math.sqrt(self.val + 1.0)) if self.partials else 0.0
+        return self._chain(math.acosh(self.val), slope, "acosh")
+
+    def atanh(self) -> DualNumber:
+        if abs(self.val) >= 1.0:
+            raise ValueError(f"atanh() requires an operand strictly between -1 and 1, got {self.val}.")
+        return self._chain(math.atanh(self.val), 1.0 / ((1.0 - self.val) * (1.0 + self.val)), "atanh")
+
+    def gamma(self) -> DualNumber:
+        val = gamma(self.val)
+        return self._chain(val, val * digamma(self.val) if self.partials else 0.0, "gamma")
+
+    def _gaussian_slope(self) -> float:
+        return 2.0 / math.sqrt(math.pi) * math.exp(-self.val * self.val)
+
+    def erf(self) -> DualNumber:
+        return self._chain(math.erf(self.val), self._gaussian_slope(), "erf")
+
+    def erfc(self) -> DualNumber:
+        return self._chain(math.erfc(self.val), -self._gaussian_slope(), "erfc")
+
     # --- Binary operations ---
+
+    def atan2(self, other: float | DualNumber) -> DualNumber:
+        """Angle of the point (x=other, y=self), in radians from -pi to pi."""
+        b = DualNumber.lift(other)
+        if self.val == 0.0 and b.val == 0.0:
+            raise ValueError("atan2(0, 0) has no defined angle.")
+        h = math.hypot(self.val, b.val)
+        dy, dx = b.val / h / h, -(self.val / h / h)
+        keys = set(self.partials) | set(b.partials)
+        partials = _clean_partials({k: dy * self.partials.get(k, 0.0) + dx * b.partials.get(k, 0.0) for k in keys})
+        val = math.atan2(self.val, b.val)
+        _check_finite(val, partials, "atan2")
+        return DualNumber(val, partials)
+
+    def _pick(self, other: float | DualNumber, op_name: str, take_self: bool) -> DualNumber:
+        b = DualNumber.lift(other)
+        if self.val == b.val and self.partials != b.partials:
+            raise ValueError(f"{op_name}() is not differentiable where two uncertain values are equal.")
+        return self if take_self else b
+
+    def min(self, other: float | DualNumber) -> DualNumber:
+        return self._pick(other, "min", self.val <= DualNumber.lift(other).val)
+
+    def max(self, other: float | DualNumber) -> DualNumber:
+        return self._pick(other, "max", self.val >= DualNumber.lift(other).val)
 
     def add(self, other: float | DualNumber) -> DualNumber:
         b = DualNumber.lift(other)
@@ -209,14 +307,18 @@ class DualNumber:
     # --- Error Theory propagation summary ---
 
     def propagate_uncertainty(self, sigmas: dict[str, float]) -> dict[str, object]:
-        """Compute exact first-order RSS error, worst-case linear bound, and per-variable error budget."""
+        """Compute exact first-order RSS error, worst-case linear bound, and per-variable error budget.
+
+        The points of a list share one entry of the budget and are left out of ``partials``.
+        """
         budget: dict[str, float] = {}
         rss_sq = 0.0
         err_max = 0.0
         for var, deriv in sorted(self.partials.items()):
             s = float(sigmas.get(var, 0.0))
             contrib = abs(deriv * s)
-            budget[var] = contrib
+            name = source_name(var)
+            budget[name] = math.hypot(budget[name], contrib) if name in budget else contrib
             rss_sq += contrib * contrib
             err_max += contrib
 
@@ -227,6 +329,6 @@ class DualNumber:
             "err_rss": err_rss,
             "err_max": err_max,
             "rel_err": rel_err,
-            "partials": dict(sorted(self.partials.items())),
+            "partials": {k: g for k, g in sorted(self.partials.items()) if "[" not in k},
             "error_budget": budget,
         }
