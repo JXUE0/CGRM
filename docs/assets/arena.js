@@ -4,8 +4,8 @@ const ARENA_PRESETS = {
   cancel: "Compute exactly ((9999991 * 9999989) - (9999990 ** 2)) + (sqrt(137) / log(7.5)) to 6 decimal places.",
   decay: "Radioactive decay N0 = 2500 +/- 15, lam = 0.087 +/- 0.0025, t = 14.3 +/- 0.08. Compute N = N0 * exp(-(lam * t)) and its RSS error.",
   bitwise: "For e = 0x510e527f, compute SHA-256 Sigma1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25) in 32-bit hex.",
-  dipole: "Compute the electric dipole potential at (0.2, 0.3) from +1 at (-0.55, 0) and -1 at (+0.55, 0), explain equipotential contours briefly, and draw the dipole field on CGRM canvas.",
-  wave: "Compute the two-source wave amplitude 0.5 + 0.25*(cos(28*0.35) + cos(28*0.35)), briefly explain constructive interference, and draw the 2-source interference pattern on CGRM canvas."
+  dipole: "Electric dipole with charges +1 and -1 at x = -0.55 and x = +0.55. Compute V = 1/sqrt((0.2 + 0.55)**2 + 0.3**2) - 1/sqrt((0.2 - 0.55)**2 + 0.3**2) at (0.2, 0.3), explain the equipotential contours briefly, and draw the potential on CGRM canvas.",
+  wave: "Compute 0.5 + 0.25*(cos(28*0.35) + cos(28*0.35)), the brightness where two waves meet. Explain constructive interference briefly, and draw the interference pattern of two sources on CGRM canvas."
 };
 let turnstileToken = "";
 function onTurnstileOk(token) {
@@ -305,6 +305,16 @@ function renderCgrmCard(cgrm) {
     hero.appendChild(msg);
     container.appendChild(hero);
   }
+
+  [
+    cgrm.first_mistake && `This is the model's second try. CGRM could not run the first one: ${cgrm.first_mistake}`,
+    cgrm.cut_drawing && "The model ran out of room before finishing its drawing or explanation, so that part is missing.",
+  ].filter(Boolean).forEach((text) => {
+    const note = document.createElement("div");
+    note.style.cssText = "font-size:0.86rem;color:var(--ink-2);margin-bottom:10px;";
+    note.textContent = text;
+    container.appendChild(note);
+  });
 
   if (explainRes) {
     const ex = document.createElement("div");

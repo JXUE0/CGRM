@@ -6,8 +6,10 @@ import "./wasm-imports.mjs";
 const { default: worker } = await import("../index.js");
 const ORIGIN = "https://cgrm.xuestudios.com";
 
-/** Send a question. `commands` is what the model with CGRM writes. */
-async function ask({ commands = [], prompt = "a question", origin = ORIGIN, allowed = true, env = {} } = {}) {
+const WITH_CGRM = "commands for CGRM";
+
+/** Send a question. `commands` is what the model with CGRM writes, and `second` what it writes if it is asked again. */
+async function ask({ commands = [], second, prompt = "a question", origin = ORIGIN, allowed = true, env = {} } = {}) {
   const calls = [];
   const response = await worker.fetch(
     new Request("https://cgrm.xuestudios.com/api/arena", {
@@ -20,15 +22,18 @@ async function ask({ commands = [], prompt = "a question", origin = ORIGIN, allo
       AI: {
         async run(model, options) {
           calls.push({ model, ...options });
-          const compiles = options.messages[0].content.includes("semantic compiler");
-          return { response: compiles ? (typeof commands === "string" ? commands : JSON.stringify(commands)) : "alone" };
+          if (!options.messages[0].content.includes(WITH_CGRM)) return { response: "alone" };
+          const reply = options.messages.length > 2 ? second : commands;
+          if (reply === undefined) throw new Error("The model was asked again.");
+          return { response: typeof reply === "string" ? reply : JSON.stringify(reply) };
         },
       },
       ...env,
     },
   );
   const body = await response.json();
-  return { status: response.status, body, calls, results: body.cgrm?.results, last: body.cgrm?.answer ?? undefined };
+  const tries = calls.filter((c) => c.messages[0].content.includes(WITH_CGRM));
+  return { status: response.status, body, calls, tries, results: body.cgrm?.results, last: body.cgrm?.answer ?? undefined };
 }
 const value = (s, o, extra = {}) => ({ op: "assert", s, r: "value", o, ...extra });
 const calc = (code, extra = {}) => ({ op: "eval", code, ...extra });
@@ -135,10 +140,83 @@ test("heavy or malformed commands end quickly with an error, and the next visito
   }
 });
 
+// What Llama 3.1 8B wrote on 30 December 2026 for the site's own example of radioactive decay.
+const DECAY = [
+  value("N0", 2500, { err: 15, unit: "count" }), value("lam", 0.087, { err: 0.0025, unit: "1/s" }), value("t", 14.3, { err: 0.08, unit: "s" }),
+  calc("N = N0 * exp(-(lam * t))"),
+];
+
+test("the decay example gives its answer, with counts as plain numbers", async () => {
+  const { last, tries } = await ask({ commands: DECAY });
+  assert.ok(Math.abs(last.value - 720.5004) < 1e-3);
+  assert.ok(Math.abs(last.err_rss - 26.6) < 0.01);
+  assert.equal(tries.length, 1);
+});
+
+test("a mistake in the commands goes back to the model once, and the page is told", async () => {
+  const wrong = [...DECAY, calc("err_N = sqrt((dN0/N0)**2 + (N0*dNlam/lam)**2)")];
+  const { last, tries, body } = await ask({ commands: wrong, second: DECAY });
+  assert.ok(Math.abs(last.value - 720.5004) < 1e-3);
+  assert.equal(tries.length, 2);
+  assert.match(tries[1].messages.at(-1).content, /'dN0' is not defined/);
+  assert.match(body.cgrm.first_mistake, /'dN0' is not defined/);
+  assert.equal(body.cgrm.tokens.out, Math.ceil(JSON.stringify(wrong).length / 4) + Math.ceil(JSON.stringify(DECAY).length / 4));
+
+  for (const commands of ["[{\"op\":\"eval\",}]", [calc("ln(2)")], [value("x", 1, { unit: "hex" })], [calc("pi = 3")]]) {
+    assert.equal((await ask({ commands, second: [calc("1 + 1")] })).last.value, 2, JSON.stringify(commands));
+  }
+  const still = await ask({ commands: [calc("a + 1")], second: [calc("b + 1")] });
+  assert.match(still.last.error, /'b' is not defined/);
+  assert.equal(still.tries.length, 2);
+});
+
+test("a drawing that is cut off does not take the calculation with it", async () => {
+  const cut = (last) => `${JSON.stringify([value("a", 2), calc("a * 3")]).slice(0, -1)},${last}`;
+  const { last, body, tries } = await ask({ commands: cut('{"op":"canvas","code":"r=x; g=y; b=') });
+  assert.equal(last.value, 6);
+  assert.equal(body.cgrm.cut_drawing, true);
+  assert.deepEqual(body.cgrm.used_ops, ["math"]);
+  assert.equal(tries.length, 1);
+  const one = await ask({ commands: '[{"op":"eval","code":"1/2"},{"op":"canvas","code":"r=x; g=' });
+  assert.deepEqual([one.last.value, one.body.cgrm.cut_drawing], [0.5, true]);
+  const step = await ask({ commands: '[{"op":"eval","code":"1/2"},{"op":"eval","code":"3*', second: [calc("8")] });
+  assert.equal(step.last.value, 8);
+  assert.equal((await ask({ commands: '{"op":"eval","code":"2+2"}' })).last.value, 4);
+  const inCalculation = await ask({ commands: cut('{"op":"eval","code":"a * 5 +'), second: [calc("7")] });
+  assert.equal(inCalculation.last.value, 7);
+  assert.equal(inCalculation.body.cgrm.cut_drawing, false);
+});
+
+test("a question that CGRM refuses gets no second try", async () => {
+  const refused = {
+    "What is 5 m + 3 s?": [value("a", 5, { unit: "m" }), value("b", 3, { unit: "s" }), calc("a + b")],
+    "A gas at -300 degC": [value("T", -300, { unit: "degC" }), calc("T * R_gas")],
+    "What is 1/0?": [calc("1/0")],
+    "What is 5 parsecs + 3 lightyears?": [value("a", 5, { unit: "parsec" }), value("b", 3, { unit: "lightyear" }), calc("a + b")],
+    "Add 5 m, 3 s and q": [value("a", 5, { unit: "m" }), value("b", 3, { unit: "s" }), calc("a + b"), calc("q + 1")],
+  };
+  for (const [prompt, commands] of Object.entries(refused)) {
+    const { last, tries } = await ask({ prompt, commands });
+    assert.equal(last.ok, false, prompt);
+    assert.equal(tries.length, 1, prompt);
+  }
+});
+
+test("a second try cannot drop or change a unit to get an answer", async () => {
+  const commands = [value("a", 5, { unit: "m" }), calc("a + b")];
+  for (const second of [[calc("5 + 3")], [value("a", 5, { unit: "s" }), value("b", 3, { unit: "s" }), calc("a + b")]]) {
+    const { last, body } = await ask({ prompt: "What is 5 m + 3 s?", commands, second });
+    assert.match(last.error, /'b' is not defined/);
+    assert.equal(body.cgrm.first_mistake, null);
+  }
+  const honest = [value("a", 5, { unit: "m" }), value("b", 3, { unit: "s" }), calc("a + b")];
+  assert.equal((await ask({ commands, second: honest })).last.code, "ERR_DIMENSION_MISMATCH");
+});
+
 /** The instructions that the model with CGRM gets for a question. */
 async function instructions(prompt) {
   const { calls } = await ask({ prompt });
-  return calls.map((c) => c.messages[0].content).find((c) => c.includes("semantic compiler"));
+  return calls.map((c) => c.messages[0].content).find((c) => c.includes(WITH_CGRM));
 }
 
 test("the model's instructions name only what the engine accepts, and their example runs", async () => {
@@ -156,8 +234,13 @@ test("the model's instructions name only what the engine accepts, and their exam
     const { last } = await ask({ commands: [calc(call)] });
     assert.equal(last.ok, true, `${call}: ${last.error}`);
   }
-  const example = JSON.parse(text.split("Example 1 (math):\n")[1].split("\n")[0]);
-  assert.equal((await ask({ commands: example })).last.unit, "s");
+  const examples = [...text.matchAll(/^Question: (.*)\n(\[.*\])$/gm)];
+  assert.equal(examples.length, 8);
+  for (const [, question, commands] of examples) {
+    const { last, results } = await ask({ commands });
+    if (question.includes("2 kg + 7 A")) assert.equal(last.code, "ERR_DIMENSION_MISMATCH");
+    else assert.ok(results.every((r) => r.ok) && last.ok, question);
+  }
   assert.match(text, /case-sensitive/);
   assert.match(text, /delta_degC/);
   assert.doesNotMatch(text, /fit_line/);

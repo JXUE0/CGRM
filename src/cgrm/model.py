@@ -597,7 +597,7 @@ class CGRMCompleteModel(nn.Module):
                     "ok": False,
                     "code": "ERR_DIMENSION_MISMATCH",
                     "message": str(exc),
-                    "hint": "Use valid SI units such as 'm', 'kg', 's', 'm/s^2', 'J', 'K', 'degC', 'mol', 'eV'.",
+                    "hint": "Use valid SI units such as 'm', 'kg', 's', 'm/s^2', 'J', 'K', 'degC', 'mol', 'eV'. A plain number takes no unit.",
                 }
             points = [v * spec.scale + spec.offset for v in points]
             errs = [e * abs(spec.scale) for e in errs]
@@ -744,7 +744,7 @@ class CGRMCompleteModel(nn.Module):
                     "ok": False,
                     "code": "ERR_DIMENSION_MISMATCH",
                     "message": str(exc),
-                    "hint": "Use valid SI units such as 'm', 'kg', 's', 'm/s^2', 'J', 'K', 'degC', 'mol', 'eV'.",
+                    "hint": "Use valid SI units such as 'm', 'kg', 's', 'm/s^2', 'J', 'K', 'degC', 'mol', 'eV'. A plain number takes no unit.",
                 }
             val_f = val_f * spec.scale + spec.offset
             if err_f is not None:

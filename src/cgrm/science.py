@@ -166,6 +166,16 @@ _UNIT_ATOMS: dict[str, tuple[float, Dims, bool]] = {
     "Da": (1.66053906892e-27, (0, 1, 0, 0, 0, 0, 0), True),
     "amu": (1.66053906892e-27, (0, 1, 0, 0, 0, 0, 0), False),
 }
+# Counting words. The SI gives a number of entities the unit one.
+for _word in (
+    "count counts particle particles atom atoms nucleus nuclei molecule molecules ion ions "
+    "electron electrons photon photons event events decay decays"
+).split():
+    _UNIT_ATOMS[_word] = (1.0, ZERO_DIMS, False)
+for _word, _name in {
+    "minute": "min", "minutes": "min", "hour": "h", "hours": "h", "d": "day", "days": "day"
+}.items():
+    _UNIT_ATOMS[_word] = _UNIT_ATOMS[_name]
 
 _SI_PREFIXES: dict[str, float] = {
     "p": 1e-12,
