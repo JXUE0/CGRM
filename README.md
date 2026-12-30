@@ -13,7 +13,7 @@ Your model reads the question. CGRM does the calculation, checks the units, and 
 
 *Someone said 73 × 89 + 14 is 6,510, and the model agreed. CGRM counted one more.*
 
-**[Website](https://cgrm.xuestudios.com/)** | **[Try it in the browser](https://cgrm.xuestudios.com/#verifier)** | **[Download v1.3.0 for Windows](https://github.com/JXUE0/CGRM/releases/tag/v1.3.0)** (one 4.2 MB program) | [MIT License](LICENSE)
+**[Website](https://cgrm.xuestudios.com/)** | **[Try it in the browser](https://cgrm.xuestudios.com/#verifier)** | **[Download v1.3.0 for Windows](https://github.com/JXUE0/CGRM/releases/tag/v1.3.0)** (one 4.2 MB program) | [Apache License 2.0](LICENSE)
 
 Language models are good at language and weak at exact arithmetic. They mix up units, guess at uncertainty, and spend thousands of tokens on sums. CGRM splits the work:
 
@@ -81,7 +81,7 @@ Same model, same question, with and without CGRM. Three cases from the first tes
 
 **SHA-256.** Alone, DeepSeek v4.1 Flash and MiMo v2.6 Flash ran out of time at 90 s on the 64 rounds of `SHA-256("abc")`. With `repeat: 64`, both got the right hash (`ba7816bf...f20015ad`), in 3,874 and 1,151 tokens.
 
-**A small model trained to use CGRM.** [CGRM-Sci-LoRA](https://huggingface.co/XueStudios/CGRM-Sci-LoRA) teaches `Qwen2.5-3B-Instruct` the command format. It went from 0% to 80% on 22 unseen cases. The base model was asked for commands without being shown their format, so this measures how well the format was learned.
+**A small model trained to use CGRM.** [CGRM-Sci-LoRA](https://huggingface.co/XueStudios/CGRM-Sci-LoRA) teaches `Qwen2.5-3B-Instruct` the command format. With it, 16 of 20 results were right. Without it, none were. The base model was asked for commands without being shown their format, and the questions had the wording of the training ones with other numbers, so this measures how well the format was learned.
 
 ---
 
@@ -137,8 +137,20 @@ CGRM also includes a `float64` **Sherman-Morrison RLS** associative memory (`20/
 
 ---
 
+## The CGRM family
+
+| | Project | What it does |
+| :---: | :--- | :--- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/canvas-logo-dark.svg" /><img src="docs/assets/canvas-logo.svg" alt="" width="40" height="40" /></picture> | [CGRM-Canvas](https://github.com/JXUE0/CGRM-Canvas) | Plots of data, and pictures from formulas, like the plate above. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/lab-logo-dark.svg" /><img src="docs/assets/lab-logo.svg" alt="" width="40" height="40" /></picture> | [CGRM-Lab](https://github.com/JXUE0/CGRM-Lab) | A desktop app to try models with CGRM. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sci-lora-logo-dark.svg" /><img src="docs/assets/sci-lora-logo.svg" alt="" width="40" height="40" /></picture> | [CGRM-Sci-LoRA](https://github.com/JXUE0/CGRM-Sci-LoRA) | A small model trained to write CGRM commands. |
+
+---
+
 ## License & Governance
 
-[MIT License](LICENSE) · [Security Policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md)
+[Apache License 2.0](LICENSE) · [Notice](NOTICE) · [Security Policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md)
 
-CGRM stands for Clifford Geometric Relational Model. By [Xue Studios](https://xuestudios.com/). Related projects: [CGRM-Lab](https://github.com/JXUE0/CGRM-Lab) (desktop app), [CGRM-Canvas](https://github.com/JXUE0/CGRM-Canvas) (images from formulas, including the plate above) and [CGRM-Sci-LoRA](https://github.com/JXUE0/CGRM-Sci-LoRA).
+Versions 1.2.0 and older were published under the MIT License, and stay under it.
+
+CGRM stands for Clifford Geometric Relational Model. By [Xue Studios](https://xuestudios.com/).
