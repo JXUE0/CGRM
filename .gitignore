@@ -28,4 +28,5 @@ Thumbs.db
 .idea/
 .remember/
 .wrangler/
+docs/superpowers/
 *.log
