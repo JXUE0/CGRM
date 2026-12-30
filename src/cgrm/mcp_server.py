@@ -50,11 +50,25 @@ def create_server(weights_path: str | Path | None = None) -> tuple[MCPServer, CG
     mcp = MCPServer("cgrm")
 
     @mcp.tool()
-    def cgrm_assert(s: str, r: str, o: Union[bool, str, float], w: float = 1.0, err: float | None = None) -> str:
-        """Assert a relational triple (s, r, o) into float64 Sherman-Morrison memory, or bind a float64 scalar (optionally with measurement uncertainty err for Cl(0,0,1) error propagation)."""
+    def cgrm_assert(
+        s: str,
+        r: str,
+        o: Union[bool, str, float],
+        w: float = 1.0,
+        err: float | None = None,
+        unit: str | None = None,
+    ) -> str:
+        """Assert a relational triple (s, r, o) into float64 Sherman-Morrison memory, or bind a float64 scalar when o is numeric.
+
+        A scalar takes an optional SI unit ('cm', 'kg', 'm/s^2', 'eV') and measurement uncertainty err, in the same unit.
+        Variable names are case-sensitive: M and m are two variables.
+        'degC' and 'K' are absolute temperatures; for a change in temperature use 'delta_degC' or 'delta_K'.
+        """
         payload: dict[str, Any] = {"op": "assert", "s": s, "r": r, "o": o, "w": w}
         if err is not None:
             payload["err"] = err
+        if unit is not None:
+            payload["unit"] = unit
         return _format_result(engine.execute_json(json.dumps(payload, ensure_ascii=False)))
 
     @mcp.tool()
@@ -72,6 +86,9 @@ def create_server(weights_path: str | Path | None = None) -> tuple[MCPServer, CG
         repeat: int = 1,
     ) -> str:
         """Evaluate an exact float64 / Cl(0,0,1) dual / u32 bitwise expression via JSON AST ('expr') OR compact DSL ('code', with optional bounded 'repeat' 1..1024).
+
+        Write each variable name exactly as it was declared: names are case-sensitive.
+        With repeat > 1, 'i' is the loop counter.
 
         Compact DSL example:
           code="s1 = rotr32(e,6) ^ rotr32(e,11) ^ rotr32(e,25); t1 = add_mod32(h, s1, ch, k[i], w[i])", repeat=64

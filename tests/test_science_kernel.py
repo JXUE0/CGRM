@@ -120,3 +120,53 @@ def test_dual_newton_solver_and_gauss_legendre_integrator(eng: CGRMEngine) -> No
     assert r_ph["ok"] and math.isclose(r_ph["value"], 4.0, rel_tol=1e-12)
     r_tan = _exec(eng, {"op": "eval", "code": "tan(pi / 4)"})
     assert r_tan["ok"] and math.isclose(r_tan["value"], 1.0, rel_tol=1e-12)
+
+
+# NIST, "Fundamental Physical Constants, Complete Listing, 2022 CODATA adjustment"
+# https://physics.nist.gov/cuu/Constants/Table/allascii.txt
+@pytest.mark.parametrize(
+    "name, value, err",
+    [
+        ("m_e", 9.1093837139e-31, 2.8e-40),
+        ("m_p", 1.67262192595e-27, 5.2e-37),
+        ("eps_0", 8.8541878188e-12, 1.4e-21),
+        ("mu_0", 1.25663706127e-6, 2.0e-16),
+        ("G_grav", 6.67430e-11, 1.5e-15),
+    ],
+)
+def test_measured_constants_match_the_2022_adjustment(eng: CGRMEngine, name: str, value: float, err: float) -> None:
+    res = _exec(eng, {"op": "eval", "code": name})
+    assert res["value"] == value
+    assert math.isclose(res["err_rss"], err, rel_tol=1e-12)
+
+
+@pytest.mark.parametrize("unit", ["Da", "amu"])
+def test_atomic_mass_unit_matches_the_2022_adjustment(eng: CGRMEngine, unit: str) -> None:
+    assert _exec(eng, {"op": "assert", "s": "m", "r": "mass", "o": 1.0, "unit": unit})["value"] == 1.66053906892e-27
+
+
+def test_vacuum_constants_are_consistent_with_the_speed_of_light(eng: CGRMEngine) -> None:
+    res = _exec(eng, {"op": "eval", "code": "mu_0 * eps_0 * c_0**2"})
+    assert math.isclose(res["value"], 1.0, rel_tol=1e-10)
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        {"op": "assert", "s": "c_0", "r": "value", "o": 1.0, "unit": "m/s"},
+        {"op": "eval", "code": "c_0 = 1"},
+        {"op": "eval", "expr": {"t": "num", "v": 1}, "bind": "c_0"},
+    ],
+)
+def test_built_in_constants_cannot_be_overwritten(eng: CGRMEngine, cmd: dict) -> None:
+    res = _exec(eng, cmd)
+    assert res["ok"] is False
+    assert res["code"] == "ERR_DOMAIN"
+    assert "'c_0'" in res["error"]
+    assert _exec(eng, {"op": "eval", "code": "c_0"})["value"] == 299792458.0
+
+
+def test_unit_on_a_relational_triple_is_an_error(eng: CGRMEngine) -> None:
+    res = _exec(eng, {"op": "assert", "s": "agua", "r": "IsA", "o": "liquido", "unit": "kg"})
+    assert res["ok"] is False
+    assert res["code"] == "ERR_DOMAIN"

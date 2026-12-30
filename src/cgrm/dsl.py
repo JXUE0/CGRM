@@ -34,6 +34,11 @@ _TOKEN_RX = re.compile(
 )
 
 
+# Parsing and evaluation are recursive, so both dimensions of an expression are bounded.
+MAX_NESTING = 64  # parentheses, calls, indexes, signs and powers inside one another
+MAX_CHAIN = 256  # depth of the parsed tree, which a chain such as a + b + c + ... also adds to
+
+
 class DSLSyntaxError(ValueError):
     """Raised when compact DSL syntax is invalid."""
 
@@ -100,10 +105,36 @@ def _tokenize(src: str) -> list[tuple[str, str]]:
     return tokens
 
 
+def _check_chain(root: Any) -> None:
+    """Reject a tree too deep to evaluate recursively. Walks it with an explicit stack."""
+    pending = [(root, 1)]
+    while pending:
+        node, depth = pending.pop()
+        if depth > MAX_CHAIN:
+            raise DSLSyntaxError(
+                f"Expression length limit exceeded ({MAX_CHAIN} chained operations). "
+                "Split it into assignments separated by ';'."
+            )
+        if isinstance(node, UnaryNode):
+            children = (node.a,)
+        elif isinstance(node, BinaryNode):
+            children = (node.a, node.b)
+        elif isinstance(node, IndexedVarNode):
+            children = (node.index,)
+        elif isinstance(node, SolveNode):
+            children = (node.expr, node.x0)
+        elif isinstance(node, IntegrateNode):
+            children = (node.expr, node.a, node.b)
+        else:
+            children = ()
+        pending.extend((child, depth + 1) for child in children)
+
+
 class _Parser:
     def __init__(self, tokens: list[tuple[str, str]]) -> None:
         self.tokens = tokens
         self.pos = 0
+        self.nesting = 0
 
     def _peek(self, offset: int = 0) -> tuple[str, str]:
         idx = self.pos + offset
@@ -124,6 +155,7 @@ class _Parser:
             self._eat("SEP")
         while self._peek()[0] != "EOF":
             stmts.append(self._parse_statement())
+            _check_chain(stmts[-1].expr)
             if self._peek()[0] == "SEP":
                 while self._peek()[0] == "SEP":
                     self._eat("SEP")
@@ -198,20 +230,30 @@ class _Parser:
         return node
 
     def _parse_unary(self) -> Any:
+        # Every recursive path of the grammar goes through here, so this is where nesting is counted.
+        self.nesting += 1
+        if self.nesting > MAX_NESTING:
+            raise DSLSyntaxError(
+                f"Expression nesting limit exceeded ({MAX_NESTING} levels). Split it into assignments separated by ';'."
+            )
         tok = self._peek()
+        node: Any
         if tok == ("OP", "-"):
             self._eat("OP", "-")
-            return UnaryNode.model_construct(t="un", op="neg", a=self._parse_unary())
-        if tok == ("OP", "+"):
+            node = UnaryNode.model_construct(t="un", op="neg", a=self._parse_unary())
+        elif tok == ("OP", "+"):
             self._eat("OP", "+")
-            return self._parse_unary()
-        if tok == ("OP", "~"):
+            node = self._parse_unary()
+        elif tok == ("OP", "~"):
             self._eat("OP", "~")
-            return UnaryNode.model_construct(t="un", op="bit_not", a=self._parse_unary())
-        if tok == ("KW", "not"):
+            node = UnaryNode.model_construct(t="un", op="bit_not", a=self._parse_unary())
+        elif tok == ("KW", "not"):
             self._eat("KW", "not")
-            return UnaryNode.model_construct(t="un", op="not", a=self._parse_unary())
-        return self._parse_pow()
+            node = UnaryNode.model_construct(t="un", op="not", a=self._parse_unary())
+        else:
+            node = self._parse_pow()
+        self.nesting -= 1
+        return node
 
     def _parse_pow(self) -> Any:
         base = self._parse_primary()

@@ -26,7 +26,9 @@ Your ONLY job on turn 1 is to output a valid JSON array inside <cgrm>...</cgrm> 
 Commands:\n\
 - Bind value with SI unit & optional error: {\"op\":\"assert\",\"s\":\"L\",\"r\":\"v\",\"o\":145,\"err\":0.4,\"unit\":\"cm\"}\n\
 - Evaluate in exact float64/SI: {\"op\":\"eval\",\"code\":\"2*pi*sqrt(L/g_0)\"}\n\
-Built-in SI constants: pi, c_0, h_planck, hbar, k_B, N_A, R_gas, e_charge, G_grav, g_0. \
+- Names are case-sensitive: M and m are two variables. Write each name exactly as you declared it.\n\
+- degC and K are absolute temperatures. For a change in temperature use delta_degC or delta_K.\n\
+Built-in SI constants (read-only): pi, c_0, h_planck, hbar, k_B, N_A, R_gas, e_charge, G_grav, g_0. \
 Built-in functions: molar_mass(N2), solve(expr,var,x0), integrate(expr,var,a,b), sqrt, sin, cos, tan, exp, log, log10.\n\
 Example output:\n\
 <cgrm>[{\"op\":\"assert\",\"s\":\"L\",\"r\":\"v\",\"o\":145,\"err\":0.4,\"unit\":\"cm\"},{\"op\":\"eval\",\"code\":\"2*pi*sqrt(L/g_0)\"}]</cgrm>\n\
@@ -582,4 +584,22 @@ pub fn run_proxy_server(cfg: ProxyConfig) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn system_prompt_example_runs_and_explains_names_and_temperature_changes() {
+        let mut eng = CgrmEngine::new(CgrmModel::new(16));
+        let example = BACKPACK_SYSTEM_PROMPT.split("Example output:").nth(1).expect("example");
+        let (results, _) = execute_cgrm_blocks(&mut eng, &extract_cgrm_blocks(example));
+        assert_eq!(results.len(), 2);
+        assert!(results.iter().all(|r| r["ok"] == true), "{results:?}");
+        assert_eq!(results[1]["unit"], "s");
+        for rule in ["case-sensitive", "delta_degC", "delta_K"] {
+            assert!(BACKPACK_SYSTEM_PROMPT.contains(rule), "{rule}");
+        }
+    }
 }

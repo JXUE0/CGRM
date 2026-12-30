@@ -136,9 +136,38 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
     Ok(out)
 }
 
+/// Parsing and evaluation are recursive, so both dimensions of an expression are bounded.
+/// Nesting counts parentheses, calls, indexes, signs and powers inside one another.
+const MAX_NESTING: usize = 64;
+/// Depth of the parsed tree, which a chain such as `a + b + c + ...` also adds to.
+const MAX_CHAIN: usize = 256;
+
+/// Reject a tree too deep to evaluate recursively. Walks it with an explicit stack.
+fn check_chain(root: &DslExpr) -> Result<(), String> {
+    let mut pending = vec![(root, 1usize)];
+    while let Some((node, depth)) = pending.pop() {
+        if depth > MAX_CHAIN {
+            return Err(format!(
+                "Expression length limit exceeded ({MAX_CHAIN} chained operations). Split it into assignments separated by ';'."
+            ));
+        }
+        let children: Vec<&DslExpr> = match node {
+            DslExpr::Un { a, .. } => vec![&**a],
+            DslExpr::Bin { a, b, .. } => vec![&**a, &**b],
+            DslExpr::IndexedVar { index, .. } => vec![&**index],
+            DslExpr::Solve { expr, x0, .. } => vec![&**expr, &**x0],
+            DslExpr::Integrate { expr, a, b, .. } => vec![&**expr, &**a, &**b],
+            DslExpr::Ast(_) | DslExpr::MolarMass { .. } => vec![],
+        };
+        pending.extend(children.into_iter().map(|child| (child, depth + 1)));
+    }
+    Ok(())
+}
+
 struct Parser {
     toks: Vec<Tok>,
     pos: usize,
+    nesting: usize,
 }
 
 impl Parser {
@@ -170,7 +199,9 @@ impl Parser {
             self.eat();
         }
         while *self.peek(0) != Tok::Eof {
-            stmts.push(self.parse_stmt()?);
+            let stmt = self.parse_stmt()?;
+            check_chain(&stmt.expr)?;
+            stmts.push(stmt);
             if *self.peek(0) == Tok::Sep {
                 while *self.peek(0) == Tok::Sep {
                     self.eat();
@@ -322,7 +353,20 @@ impl Parser {
         Ok(node)
     }
 
+    /// Every recursive path of the grammar goes through here, so this is where nesting is counted.
     fn parse_unary(&mut self) -> Result<DslExpr, String> {
+        self.nesting += 1;
+        if self.nesting > MAX_NESTING {
+            return Err(format!(
+                "Expression nesting limit exceeded ({MAX_NESTING} levels). Split it into assignments separated by ';'."
+            ));
+        }
+        let node = self.parse_prefix()?;
+        self.nesting -= 1;
+        Ok(node)
+    }
+
+    fn parse_prefix(&mut self) -> Result<DslExpr, String> {
         match self.peek(0).clone() {
             Tok::Op(s) if s == "-" => {
                 self.eat();
@@ -506,6 +550,6 @@ pub fn parse_dsl_program(code: &str) -> Result<Vec<DslStatement>, String> {
         return Err("DSL 'code' exceeds 4096 character limit.".into());
     }
     let toks = tokenize(code)?;
-    let mut p = Parser { toks, pos: 0 };
+    let mut p = Parser { toks, pos: 0, nesting: 0 };
     p.parse_program()
 }

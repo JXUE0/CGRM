@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Fixed
-Each of these returned `ok: true` with a wrong value, in both the Python and the Rust engine.
+The first eight returned `ok: true` with a wrong value, in both the Python and the Rust engine.
 
 - **Variable names are case-sensitive.** `M` and `m` no longer overwrite each other. A name with the wrong case is an error that suggests the declared one. Concept names in the vault stay case-insensitive.
 - **`i` is the loop counter only when `repeat > 1`.** Otherwise it is an ordinary variable.
@@ -17,8 +17,14 @@ Each of these returned `ok: true` with a wrong value, in both the Python and the
 - **`integrate` keeps the unit and uncertainty** of the integrand and the bounds, and `solve` keeps the uncertainty of the equation.
 - **`integrate` refines until it converges,** and returns `ERR_DOMAIN` when it does not, as with `1/x**2` from -1 to 1.
 - **`+` and `-` use IEEE-754 arithmetic.** `1 + 2` is `3`. Their `trace` path is now `scalar_f64` instead of `rotor_cl20` or `ieee754_f64_fallback`.
+- **Constants match the 2022 CODATA adjustment.** `m_e`, `m_p`, `eps_0`, `mu_0` and the units `Da` and `amu` still had the 2018 values.
+- **Built-in constants are read-only,** as documented. `c_0 = 1` is now an error instead of changing later results.
+- **Very nested or long expressions return `ERR_SYNTAX`** instead of ending the process. The limits are 64 nested levels and 256 chained operations per statement.
+- **`unit` on a relational triple is an error in Python,** as it already was in Rust.
 
 ### Added
+- **`unit` in the MCP tool `cgrm_assert`,** in both servers.
+- **Instructions for the model:** the MCP tools, the proxy and the compiler prompt explain case-sensitive names and temperature differences.
 - **Temperature differences:** the units `delta_degC` and `delta_K` have no 273.15 offset and accept negative values.
 - **`numpy` is a declared dependency** of the Python package, which already used it.
 

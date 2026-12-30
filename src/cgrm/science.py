@@ -163,8 +163,8 @@ _UNIT_ATOMS: dict[str, tuple[float, Dims, bool]] = {
     "hr": (3600.0, (0, 0, 1, 0, 0, 0, 0), False),
     "day": (86400.0, (0, 0, 1, 0, 0, 0, 0), False),
     "Angstrom": (1e-10, (1, 0, 0, 0, 0, 0, 0), False),
-    "Da": (1.66053906660e-27, (0, 1, 0, 0, 0, 0, 0), True),
-    "amu": (1.66053906660e-27, (0, 1, 0, 0, 0, 0, 0), False),
+    "Da": (1.66053906892e-27, (0, 1, 0, 0, 0, 0, 0), True),
+    "amu": (1.66053906892e-27, (0, 1, 0, 0, 0, 0, 0), False),
 }
 
 _SI_PREFIXES: dict[str, float] = {
@@ -277,6 +277,7 @@ def parse_unit(unit_str: str) -> UnitSpec:
 
 # =====================================================================
 # CODATA 2022 FUNDAMENTAL CONSTANTS (SI, immutable, exact uncertainties)
+# Source: https://physics.nist.gov/cuu/Constants/Table/allascii.txt
 # =====================================================================
 
 
@@ -300,10 +301,10 @@ CODATA_CONSTANTS: dict[str, PhysicalConstant] = {
     "e_charge": PhysicalConstant(1.602176634e-19, 0.0, (0, 0, 1, 1, 0, 0, 0), "Elementary charge (exact)"),
     "G_grav": PhysicalConstant(6.67430e-11, 1.5e-15, (3, -1, -2, 0, 0, 0, 0), "Newtonian constant of gravitation"),
     "g_0": PhysicalConstant(9.80665, 0.0, (1, 0, -2, 0, 0, 0, 0), "Standard gravity (exact)"),
-    "m_e": PhysicalConstant(9.1093837015e-31, 2.8e-40, (0, 1, 0, 0, 0, 0, 0), "Electron mass"),
-    "m_p": PhysicalConstant(1.67262192369e-27, 5.1e-37, (0, 1, 0, 0, 0, 0, 0), "Proton mass"),
-    "eps_0": PhysicalConstant(8.8541878128e-12, 1.3e-21, (-3, -1, 4, 2, 0, 0, 0), "Vacuum electric permittivity"),
-    "mu_0": PhysicalConstant(1.25663706212e-6, 1.9e-16, (1, 1, -2, -2, 0, 0, 0), "Vacuum magnetic permeability"),
+    "m_e": PhysicalConstant(9.1093837139e-31, 2.8e-40, (0, 1, 0, 0, 0, 0, 0), "Electron mass"),
+    "m_p": PhysicalConstant(1.67262192595e-27, 5.2e-37, (0, 1, 0, 0, 0, 0, 0), "Proton mass"),
+    "eps_0": PhysicalConstant(8.8541878188e-12, 1.4e-21, (-3, -1, 4, 2, 0, 0, 0), "Vacuum electric permittivity"),
+    "mu_0": PhysicalConstant(1.25663706127e-6, 2.0e-16, (1, 1, -2, -2, 0, 0, 0), "Vacuum magnetic permeability"),
     "sigma_sb": PhysicalConstant(5.6703744191844294e-8, 0.0, (0, 1, -3, 0, -4, 0, 0), "Stefan-Boltzmann constant"),
     "F_faraday": PhysicalConstant(96485.33212331001, 0.0, (0, 0, 1, 1, 0, -1, 0), "Faraday constant (exact)"),
 }

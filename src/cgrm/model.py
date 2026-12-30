@@ -500,20 +500,14 @@ class CGRMCompleteModel(nn.Module):
         They keep the old measurement under the id ``name@N``, so it stays correlated among them and
         independent of the new one. Returns ``new_partials`` with the same renaming.
         """
-        from cgrm.science import CODATA_CONSTANTS
-
         users = [p for p in self.scalar_partials_store.values() if name in p]
         if not users and name not in new_partials:
             return new_partials
-        if name in self.scalar_err_store and name not in self.scalar_partials_store:
-            sigma = self.scalar_err_store[name]
-        else:
-            sigma = CODATA_CONSTANTS[name].err if name in CODATA_CONSTANTS else 0.0
         n = 1
         while f"{name}@{n}" in self.retired_err_store:
             n += 1
         old_id = f"{name}@{n}"
-        self.retired_err_store[old_id] = sigma
+        self.retired_err_store[old_id] = self.scalar_err_store.get(name, 0.0)
         for partials in users:
             partials[old_id] = partials.pop(name)
         return {(old_id if k == name else k): g for k, g in new_partials.items()}
@@ -529,10 +523,17 @@ class CGRMCompleteModel(nn.Module):
         dims_override: tuple[int, int, int, int, int, int, int] | None = None,
         partials: dict[str, float] | None = None,
     ) -> dict:
-        from cgrm.science import ZERO_DIMS, DimensionError, format_dims, parse_unit
+        from cgrm.science import CODATA_CONSTANTS, ZERO_DIMS, DimensionError, format_dims, parse_unit
 
         t0 = time.perf_counter()
         canon_s = self._scalar_key_to_store(s)
+        if canon_s in CODATA_CONSTANTS:
+            return {
+                "ok": False,
+                "code": "ERR_DOMAIN",
+                "message": f"'{canon_s}' is a built-in constant and is read-only.",
+                "hint": "Use it directly, or declare your value under another name.",
+            }
         val_f = float(value)
         if not math.isfinite(val_f):
             return {

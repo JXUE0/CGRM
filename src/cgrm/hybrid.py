@@ -37,6 +37,8 @@ Reglas clave:
 Comandos válidos:
 1) {"op":"assert","s":"<entidad>","r":"<relacion>","o":<entidad_o_numero>}
    (Si es una variable numérica con incertidumbre/error ±δ, añade "err":<numero_no_negativo> y CGRM propagará derivadas y error RSS exacto en Cl(0,0,1))
+   (Si tiene unidad, añade "unit":"cm", "kg", "m/s^2", etc. "degC" y "K" son temperaturas absolutas; para un cambio de temperatura usa "delta_degC" o "delta_K")
+   (Los nombres distinguen mayúsculas: M y m son dos variables. Escribe cada nombre exactamente como lo declaraste)
 2) {"op":"query","s":"<entidad_o_?>","r":"<rel_o_?>","o":"<entidad_o_?>","top_k":3}
 3) {"op":"eval","code":"<DSL compacto>","repeat":1}  <-- PREFERIDO para fórmulas largas o iterativas (10x menos tokens!)
    Sintaxis DSL segura:

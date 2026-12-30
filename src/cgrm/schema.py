@@ -322,11 +322,11 @@ def validate_command(
         )
 
     if isinstance(cmd, AssertCmd):
-        if cmd.err is not None and not isinstance(cmd.o, float):
+        if (cmd.err is not None or cmd.unit is not None) and not isinstance(cmd.o, float):
             return CGRMError(
                 code="ERR_DOMAIN",
-                message="Uncertainty field 'err' is only valid for numeric scalar assertions.",
-                hint="Pass a numeric 'o' value when specifying 'err', or omit 'err' for relational triples.",
+                message="Fields 'err' and 'unit' are only valid for numeric scalar assertions.",
+                hint="Pass a numeric 'o' value when specifying 'err' or 'unit'.",
             )
 
     if isinstance(cmd, QueryCmd):

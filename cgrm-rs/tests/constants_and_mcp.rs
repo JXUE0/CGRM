@@ -1,0 +1,102 @@
+//! Built-in constants and units through MCP.
+//!
+//! The Python package has the same cases in `tests/test_science_kernel.py` and `tests/test_cgrm_mcp.py`.
+
+use cgrm::engine::CgrmEngine;
+use cgrm::mcp::handle_rpc_request;
+use cgrm::model::CgrmModel;
+use serde_json::{json, Value};
+
+fn engine() -> CgrmEngine {
+    CgrmEngine::new(CgrmModel::new(16))
+}
+
+fn run(eng: &mut CgrmEngine, cmd: Value) -> Value {
+    eng.execute_json(&cmd.to_string())
+}
+
+fn calc(eng: &mut CgrmEngine, code: &str) -> Value {
+    run(eng, json!({"op": "eval", "code": code}))
+}
+
+fn call_tool(eng: &mut CgrmEngine, name: &str, arguments: Value) -> String {
+    let req = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": name, "arguments": arguments}
+    });
+    let res = handle_rpc_request(eng, &req).expect("response");
+    res["result"]["content"][0]["text"].as_str().expect("text").to_string()
+}
+
+/// NIST, "Fundamental Physical Constants, Complete Listing, 2022 CODATA adjustment",
+/// https://physics.nist.gov/cuu/Constants/Table/allascii.txt
+#[test]
+fn measured_constants_match_the_2022_adjustment() {
+    let mut eng = engine();
+    for (name, value, err) in [
+        ("m_e", 9.1093837139e-31, 2.8e-40),
+        ("m_p", 1.67262192595e-27, 5.2e-37),
+        ("eps_0", 8.8541878188e-12, 1.4e-21),
+        ("mu_0", 1.25663706127e-6, 2.0e-16),
+        ("G_grav", 6.67430e-11, 1.5e-15),
+    ] {
+        let res = calc(&mut eng, name);
+        assert_eq!(res["value"].as_f64(), Some(value), "{name}: {res}");
+        let sigma: f64 = res["err_rss"].as_f64().expect("err_rss");
+        assert!((sigma - err).abs() <= 1e-12 * err, "{name}: {res}");
+    }
+    for unit in ["Da", "amu"] {
+        let res = run(&mut eng, json!({"op": "assert", "s": "m", "r": "mass", "o": 1.0, "unit": unit}));
+        assert_eq!(res["value"].as_f64(), Some(1.66053906892e-27), "{res}");
+    }
+}
+
+#[test]
+fn vacuum_constants_are_consistent_with_the_speed_of_light() {
+    let res = calc(&mut engine(), "mu_0 * eps_0 * c_0**2");
+    assert!((res["value"].as_f64().expect("value") - 1.0).abs() < 1e-10, "{res}");
+}
+
+#[test]
+fn built_in_constants_cannot_be_overwritten() {
+    for cmd in [
+        json!({"op": "assert", "s": "c_0", "r": "value", "o": 1.0, "unit": "m/s"}),
+        json!({"op": "eval", "code": "c_0 = 1"}),
+        json!({"op": "eval", "expr": {"t": "num", "v": 1}, "bind": "c_0"}),
+    ] {
+        let mut eng = engine();
+        let res = run(&mut eng, cmd);
+        assert_eq!(res["ok"], false, "{res}");
+        assert_eq!(res["code"], "ERR_DOMAIN", "{res}");
+        assert!(res["error"].as_str().unwrap().contains("'c_0'"), "{res}");
+        assert_eq!(calc(&mut eng, "c_0")["value"], 299792458.0);
+    }
+}
+
+#[test]
+fn mcp_assert_accepts_a_unit() {
+    let mut eng = engine();
+    let text = call_tool(&mut eng, "cgrm_assert", json!({"s": "L", "r": "len", "o": 145, "err": 0.4, "unit": "cm"}));
+    let length: Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(length["value"], 1.45);
+    assert_eq!(length["unit"], "m");
+    let period: Value =
+        serde_json::from_str(&call_tool(&mut eng, "cgrm_eval", json!({"code": "2*pi*sqrt(L/g_0)"}))).expect("json");
+    assert_eq!(period["unit"], "s");
+    let bad = call_tool(&mut eng, "cgrm_eval", json!({"code": "L + 1"}));
+    assert!(bad.starts_with("ERR_DIMENSION_MISMATCH"), "{bad}");
+}
+
+#[test]
+fn mcp_descriptions_explain_units_and_names() {
+    let req = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+    let res = handle_rpc_request(&mut engine(), &req).expect("response");
+    let assert_tool = res["result"]["tools"]
+        .as_array()
+        .and_then(|tools| tools.iter().find(|t| t["name"] == "cgrm_assert"))
+        .expect("cgrm_assert")
+        .clone();
+    assert_eq!(assert_tool["inputSchema"]["properties"]["unit"]["type"], "string");
+    let text = assert_tool["description"].as_str().expect("description");
+    assert!(text.contains("delta_degC") && text.contains("case-sensitive"), "{text}");
+}

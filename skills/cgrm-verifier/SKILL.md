@@ -37,6 +37,7 @@ cgrm exec '[{"op":"assert","s":"L","r":"len","o":145,"err":0.4,"unit":"cm"},{"op
 - **IUPAC Periodic Table (118 elements):** `molar_mass(H2O)` or `molar_mass("Ca(OH)2")` returns SI `kg/mol`.
 - **Dual Solvers & Functions:** `solve(expr, var, x0)` (Newton-Raphson), `integrate(expr, var, a, b)` (adaptive Gauss-Legendre; divergent integrals return `ERR_DOMAIN`), `sqrt`, `sin`, `cos`, `tan`, `exp`, `log`, `log10`.
 - **32-Bit Bitwise + Bounded Loops:** `rotr32`, `add_mod32`, `^`, `&`, `|`, `~`, hex `0x...`, and `"repeat": 1..1024`. With `repeat` above 1, `i` is the loop counter; otherwise it is an ordinary variable.
+- **Limits per statement:** 64 nested levels and 256 chained operations. Split a longer expression into assignments separated by `;`.
 
 ## 3. Self-Correction Rule
 
