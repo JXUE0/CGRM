@@ -1,6 +1,6 @@
 //! Transport-agnostic execution engine for CGRM's 4-primitive contract in pure f64.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::Instant;
 
 use serde_json::{json, Value};
@@ -8,17 +8,28 @@ use serde_json::{json, Value};
 use crate::dsl::{parse_dsl_program, DslExpr};
 use crate::dual::DualNumber;
 use crate::model::{
-    dot_slice, mat_t_vec_mul, mat_vec_mul, normalize_vec, rotor_add_sub, round4, round6, vec_norm,
-    wedge_norm, CgrmModel,
+    dot_slice, mat_t_vec_mul, mat_vec_mul, normalize_vec, round4, round6, vec_norm, wedge_norm,
+    CgrmModel,
 };
 use crate::schema::{
-    normalize_identifier, strip_accents, validate_command, AssertObject, AstExpr, CgrmCommand,
-    CgrmError,
+    normalize_identifier, strip_accents, undefined_variable_hint, validate_command, AssertObject,
+    AstExpr, CgrmCommand, CgrmError,
 };
 use crate::science::{
     codata_sigmas, compute_molar_mass_kg_per_mol, dims_add, dims_neg, dims_scale, dims_sqrt,
     dims_sub, format_dims, lookup_codata, Dims, GAUSS_LEGENDRE_16, ZERO_DIMS,
 };
+
+/// `solve`: stop when the Newton step is this small relative to x.
+const SOLVE_REL_TOL: f64 = 1e-13;
+const SOLVE_STALL_TOL: f64 = 6e-8;
+const SOLVE_MAX_ITERATIONS: usize = 256;
+
+/// `integrate`: starting panels, how closely a panel must match its halves, and the refinement limit.
+const INTEGRATE_PANELS: usize = 8;
+const INTEGRATE_PANEL_TOL: f64 = 1e-11;
+const INTEGRATE_TOTAL_TOL: f64 = 1e-9;
+const INTEGRATE_MAX_SPLITS: usize = 512;
 
 #[derive(Debug, Clone)]
 struct Multivector {
@@ -107,6 +118,15 @@ fn err_resp(err: &CgrmError) -> Value {
     })
 }
 
+/// View a number as a dual number with its SI dimensions; `None` for anything that is not a number.
+fn lift_dual(v: &EvalValue) -> Option<(DualNumber, Dims)> {
+    match v {
+        EvalValue::Dual(d, dm) => Some((d.clone(), *dm)),
+        EvalValue::Scalar(x, dm) => Some((DualNumber::constant(*x), *dm)),
+        _ => None,
+    }
+}
+
 pub struct CgrmEngine {
     pub model: CgrmModel,
 }
@@ -116,12 +136,10 @@ impl CgrmEngine {
         Self { model }
     }
 
+    /// Resolve a concept (case-insensitive) or, failing that, a numeric variable (case-sensitive).
     fn resolve_entity(&self, name: &str) -> Option<String> {
         if let Some(w) = self.model.resolve_word(name) {
             return Some(w);
-        }
-        if let Some(sc) = self.model.resolve_scalar_key(name) {
-            return Some(sc);
         }
         let low = normalize_identifier(name).to_lowercase();
         if self.model.axioms_index.contains_key(&low) {
@@ -133,7 +151,7 @@ impl CgrmEngine {
                 return Some(k.clone());
             }
         }
-        None
+        self.model.resolve_scalar_key(name)
     }
 
     fn canonical_relation(&mut self, rel: &str) -> String {
@@ -265,8 +283,9 @@ impl CgrmEngine {
         };
 
         // A) Scalar store matches
+        let scalar_key = self.model.resolve_scalar_key(s_raw);
         for (sc_ent, (sc_rel, sc_val)) in &self.model.scalar_store {
-            if (s == "?" || s == *sc_ent)
+            if (s == "?" || scalar_key.as_ref() == Some(sc_ent))
                 && (r == "?" || r.eq_ignore_ascii_case(sc_rel))
                 && o == "?"
             {
@@ -351,7 +370,7 @@ impl CgrmEngine {
             .into_iter()
             .map(|(k, v)| (k.to_string(), v))
             .collect();
-        for (k, v) in &self.model.scalar_err_store {
+        for (k, v) in self.model.scalar_err_store.iter().chain(&self.model.retired_err_store) {
             sigmas.insert(k.clone(), *v);
         }
         sigmas
@@ -394,7 +413,7 @@ impl CgrmEngine {
                 if let Some(bname) = bind {
                     let v = prop["value"].as_f64().unwrap_or(0.0);
                     let e = prop["err_rss"].as_f64().unwrap_or(0.0);
-                    let bres = self.model.assert_scalar(bname, "bound", v, Some(e), None, Some(dims));
+                    let bres = self.model.bind_scalar(bname, v, Some(e), dims, d.partials);
                     prop["bound"] = bres["entity"].clone();
                 }
                 prop["ok"] = json!(true);
@@ -418,7 +437,7 @@ impl CgrmEngine {
                     obj["unit"] = json!(format_dims(dims));
                 }
                 if let Some(bname) = bind {
-                    let bres = self.model.assert_scalar(bname, "bound", x, None, None, Some(dims));
+                    let bres = self.model.bind_scalar(bname, x, None, dims, BTreeMap::new());
                     obj["bound"] = bres["entity"].clone();
                 }
                 if is_bitwise_ast(expr) {
@@ -497,7 +516,9 @@ impl CgrmEngine {
 
         for iter_idx in 0..repeat {
             let mut loop_vars: HashMap<String, EvalValue> = HashMap::new();
-            loop_vars.insert("i".into(), EvalValue::Scalar(iter_idx as f64, ZERO_DIMS));
+            if repeat > 1 {
+                loop_vars.insert("i".into(), EvalValue::Scalar(iter_idx as f64, ZERO_DIMS));
+            }
             for stmt in &stmts {
                 let val = match self.eval_dsl(&stmt.expr, false, trace_log.as_deref_mut(), Some(&loop_vars)) {
                     Ok(v) => v,
@@ -511,7 +532,7 @@ impl CgrmEngine {
                             let prop = d.propagate_json(&sigmas);
                             let v = prop["value"].as_f64().unwrap_or(0.0);
                             let e = prop["err_rss"].as_f64().unwrap_or(0.0);
-                            self.model.assert_scalar(target, "bound", v, Some(e), None, Some(*dims));
+                            self.model.bind_scalar(target, v, Some(e), *dims, d.partials.clone());
                             if *dims != ZERO_DIMS {
                                 bound_map.insert(target.clone(), json!({"value": v, "err_rss": e, "unit": format_dims(*dims)}));
                             } else {
@@ -519,7 +540,7 @@ impl CgrmEngine {
                             }
                         }
                         EvalValue::Scalar(x, dims) => {
-                            self.model.assert_scalar(target, "bound", *x, None, None, Some(*dims));
+                            self.model.bind_scalar(target, *x, None, *dims, BTreeMap::new());
                             if last_is_bit {
                                 bound_map.insert(target.clone(), json!(format!("0x{:08x}", (*x as u64 & 0xFFFF_FFFF) as u32)));
                             } else if *dims != ZERO_DIMS {
@@ -623,6 +644,9 @@ impl CgrmEngine {
         }
     }
 
+    /// Newton-Raphson root. Converges on the step relative to x, so equations in tiny units work.
+    ///
+    /// The root carries the uncertainty of the variables in the equation: dx/dp = -(df/dp) / (df/dx).
     fn eval_solve(
         &self,
         expr: &DslExpr,
@@ -636,33 +660,73 @@ impl CgrmEngine {
             _ => return Err(CgrmError::new("ERR_DOMAIN", "solve() initial guess x0 must be a dimensionless scalar.", None)),
         };
         let solve_key = format!("__solve_{var}");
-        for _ in 0..64 {
+
+        let residual = |at: f64| -> Result<DualNumber, CgrmError> {
             let mut vars = local_vars.cloned().unwrap_or_default();
-            vars.insert(var.to_string(), EvalValue::Dual(DualNumber::variable(&solve_key, x), ZERO_DIMS));
-            let (fx, dfx) = match self.eval_dsl(expr, false, None, Some(&vars))? {
-                EvalValue::Dual(dn, _) => (dn.val, *dn.partials.get(&solve_key).unwrap_or(&0.0)),
-                EvalValue::Scalar(v, _) => (v, 0.0),
-                _ => return Err(CgrmError::new("ERR_DOMAIN", "solve() expression must evaluate to a scalar.", None)),
-            };
-            if fx.abs() < 1e-13 {
-                return Ok(EvalValue::Scalar(x, ZERO_DIMS));
+            vars.insert(var.to_string(), EvalValue::Dual(DualNumber::variable(&solve_key, at), ZERO_DIMS));
+            let out = self.eval_dsl(expr, false, None, Some(&vars))?;
+            lift_dual(&out)
+                .map(|(f, _)| f)
+                .ok_or_else(|| CgrmError::new("ERR_DOMAIN", "solve() expression must evaluate to a scalar.", None))
+        };
+        let root = |at: f64| -> Result<EvalValue, CgrmError> {
+            let mut partials = residual(at)?.partials;
+            let slope = partials.remove(&solve_key).unwrap_or(0.0);
+            if partials.is_empty() {
+                return Ok(EvalValue::Scalar(at, ZERO_DIMS));
             }
-            if dfx.abs() < 1e-15 || !dfx.is_finite() {
+            if slope == 0.0 {
+                return Err(CgrmError::new(
+                    "ERR_DOMAIN",
+                    format!("solve() cannot propagate uncertainty: zero derivative at the root {var}={at}."),
+                    None,
+                ));
+            }
+            for g in partials.values_mut() {
+                *g = -*g / slope;
+            }
+            Ok(EvalValue::Dual(DualNumber { val: at, partials }, ZERO_DIMS))
+        };
+
+        let (mut best_x, mut best_f) = (x, f64::INFINITY);
+        for _ in 0..SOLVE_MAX_ITERATIONS {
+            let f = residual(x)?;
+            if f.val == 0.0 {
+                return root(x);
+            }
+            let dfx = f.partials.get(&solve_key).copied().unwrap_or(0.0);
+            if dfx == 0.0 || !dfx.is_finite() {
                 return Err(CgrmError::new("ERR_DOMAIN", format!("solve() zero or non-finite derivative at {var}={x}."), None));
             }
-            let step = fx / dfx;
+            let step = f.val / dfx;
             let x_next = x - step;
             if !x_next.is_finite() {
                 return Err(CgrmError::new("ERR_DOMAIN", "solve() diverged to a non-finite value.", None));
             }
+            // Rounding noise can stop the residual from shrinking before the step is tiny (double roots).
+            if f.val.abs() >= best_f && step.abs() <= SOLVE_STALL_TOL * x.abs() {
+                return root(best_x);
+            }
+            if f.val.abs() < best_f {
+                best_x = x;
+                best_f = f.val.abs();
+            }
             x = x_next;
-            if step.abs() <= 1e-13 * x.abs().max(1.0) {
-                return Ok(EvalValue::Scalar(x, ZERO_DIMS));
+            if step.abs() <= SOLVE_REL_TOL * x.abs() {
+                return root(x);
             }
         }
-        Err(CgrmError::new("ERR_DOMAIN", format!("solve() did not converge within 64 iterations (last {var}={x})."), None))
+        Err(CgrmError::new(
+            "ERR_DOMAIN",
+            format!("solve() did not converge within {SOLVE_MAX_ITERATIONS} Newton-Raphson iterations (last {var}={x})."),
+            None,
+        ))
     }
 
+    /// Adaptive 16-point Gauss-Legendre quadrature that keeps the unit and uncertainty of the integrand.
+    ///
+    /// Each panel is compared with its two halves and split until both agree. A divergent integral never
+    /// agrees and returns ERR_DOMAIN. A feature much narrower than (b - a) / 256 can still go unseen.
     fn eval_integrate(
         &self,
         expr: &DslExpr,
@@ -671,43 +735,135 @@ impl CgrmEngine {
         b_expr: &DslExpr,
         local_vars: Option<&HashMap<String, EvalValue>>,
     ) -> Result<EvalValue, CgrmError> {
-        let fa = match self.eval_dsl(a_expr, false, None, local_vars)? {
-            EvalValue::Scalar(v, d) if d == ZERO_DIMS => v,
-            EvalValue::Dual(dn, d) if d == ZERO_DIMS => dn.val,
-            _ => return Err(CgrmError::new("ERR_DOMAIN", "integrate() lower bound must be a dimensionless scalar.", None)),
-        };
-        let fb = match self.eval_dsl(b_expr, false, None, local_vars)? {
-            EvalValue::Scalar(v, d) if d == ZERO_DIMS => v,
-            EvalValue::Dual(dn, d) if d == ZERO_DIMS => dn.val,
-            _ => return Err(CgrmError::new("ERR_DOMAIN", "integrate() upper bound must be a dimensionless scalar.", None)),
-        };
-        if fa == fb {
-            return Ok(EvalValue::Scalar(0.0, ZERO_DIMS));
-        }
-        let panels = 8usize;
-        let h = (fb - fa) / (panels as f64);
-        let mut total = 0.0;
-        let mut vars = local_vars.cloned().unwrap_or_default();
-        for p in 0..panels {
-            let x_lo = fa + (p as f64) * h;
-            let mid = x_lo + 0.5 * h;
-            let half = 0.5 * h;
-            let mut panel_sum = 0.0;
-            for (xi, wi) in GAUSS_LEGENDRE_16 {
-                vars.insert(var.to_string(), EvalValue::Scalar(mid + half * xi, ZERO_DIMS));
-                let yv = match self.eval_dsl(expr, false, None, Some(&vars))? {
-                    EvalValue::Scalar(v, _) => v,
-                    EvalValue::Dual(dn, _) => dn.val,
-                    _ => return Err(CgrmError::new("ERR_DOMAIN", "integrate() integrand must evaluate to a scalar.", None)),
-                };
-                panel_sum += wi * yv;
+        let bound = |e: &DslExpr| -> Result<DualNumber, CgrmError> {
+            match lift_dual(&self.eval_dsl(e, false, None, local_vars)?) {
+                Some((d, dims)) if dims == ZERO_DIMS => Ok(d),
+                _ => Err(CgrmError::new(
+                    "ERR_DOMAIN",
+                    "integrate() bounds a and b must be dimensionless scalars.",
+                    None,
+                )),
             }
-            total += half * panel_sum;
+        };
+        let lower = bound(a_expr)?;
+        let upper = bound(b_expr)?;
+
+        let mut vars = local_vars.cloned().unwrap_or_default();
+        let mut dims = ZERO_DIMS;
+        let mut integrand = |at: f64| -> Result<DualNumber, CgrmError> {
+            vars.insert(var.to_string(), EvalValue::Scalar(at, ZERO_DIMS));
+            let (y, y_dims) = lift_dual(&self.eval_dsl(expr, false, None, Some(&vars))?)
+                .ok_or_else(|| CgrmError::new("ERR_DOMAIN", "integrate() integrand must evaluate to a scalar.", None))?;
+            dims = y_dims;
+            Ok(y)
+        };
+
+        // Integral and integral of the magnitude, for the value (key "") and for each partial derivative.
+        type PanelSums = BTreeMap<String, (f64, f64)>;
+        let mut panel = |lo: f64, hi: f64| -> Result<PanelSums, CgrmError> {
+            let (mid, half) = (0.5 * (lo + hi), 0.5 * (hi - lo));
+            let mut acc = PanelSums::new();
+            for (xi, wi) in GAUSS_LEGENDRE_16 {
+                let y = integrand(mid + half * xi)?;
+                let value = std::iter::once((String::new(), y.val));
+                for (key, g) in value.chain(y.partials) {
+                    let sums = acc.entry(key).or_insert((0.0, 0.0));
+                    sums.0 += wi * g;
+                    sums.1 += wi * g.abs();
+                }
+            }
+            for sums in acc.values_mut() {
+                *sums = (half * sums.0, half.abs() * sums.1);
+            }
+            Ok(acc)
+        };
+        let not_converged = || {
+            CgrmError::new(
+                "ERR_DOMAIN",
+                format!("integrate() did not converge on [{}, {}]; the integral may diverge.", lower.val, upper.val),
+                Some("Check for a singularity inside the interval, or split the integral around it.".into()),
+            )
+        };
+        let get = |sums: &PanelSums, key: &str| sums.get(key).copied().unwrap_or((0.0, 0.0));
+
+        let h = (upper.val - lower.val) / (INTEGRATE_PANELS as f64);
+        let mut pending: Vec<(f64, f64, PanelSums)> = Vec::new();
+        let mut scale: BTreeMap<String, f64> = BTreeMap::new();
+        for p in 0..INTEGRATE_PANELS {
+            let lo = lower.val + (p as f64) * h;
+            let hi = if p + 1 == INTEGRATE_PANELS { upper.val } else { lower.val + ((p + 1) as f64) * h };
+            let whole = panel(lo, hi)?;
+            for (key, sums) in &whole {
+                *scale.entry(key.clone()).or_insert(0.0) += sums.1;
+            }
+            pending.push((lo, hi, whole));
         }
-        if !total.is_finite() {
+        pending.reverse();
+
+        // Accepted panels per key: integral, integral of the magnitude, and estimated error.
+        let mut done: BTreeMap<String, (f64, f64, f64)> = BTreeMap::new();
+        let mut splits = 0usize;
+        while let Some((lo, hi, whole)) = pending.pop() {
+            let mid = 0.5 * (lo + hi);
+            if lo != hi && (mid == lo || mid == hi) {
+                return Err(not_converged());
+            }
+            let (left, right) = (panel(lo, mid)?, panel(mid, hi)?);
+            let keys: BTreeSet<String> = whole.keys().chain(left.keys()).chain(right.keys()).cloned().collect();
+            let halves: Vec<(String, f64, f64, f64)> = keys
+                .into_iter()
+                .map(|key| {
+                    let (l, r) = (get(&left, &key), get(&right, &key));
+                    let total = l.0 + r.0;
+                    let gap = (get(&whole, &key).0 - total).abs();
+                    (key, total, l.1 + r.1, gap)
+                })
+                .collect();
+            let agrees = halves
+                .iter()
+                .all(|(key, _, _, gap)| *gap <= INTEGRATE_PANEL_TOL * scale.get(key).copied().unwrap_or(0.0));
+            if agrees {
+                for (key, total, size, gap) in halves {
+                    let acc = done.entry(key).or_insert((0.0, 0.0, 0.0));
+                    acc.0 += total;
+                    acc.1 += size;
+                    acc.2 += gap;
+                }
+                continue;
+            }
+            splits += 1;
+            if splits > INTEGRATE_MAX_SPLITS {
+                return Err(not_converged());
+            }
+            for (key, _, size, _) in halves {
+                let old = get(&whole, &key).1;
+                *scale.entry(key).or_insert(0.0) += size - old;
+            }
+            pending.push((mid, hi, right));
+            pending.push((lo, mid, left));
+        }
+        if done.values().any(|(_, size, err)| *err > INTEGRATE_TOTAL_TOL * size) {
+            return Err(not_converged());
+        }
+
+        let mut partials: BTreeMap<String, f64> = done.into_iter().map(|(key, acc)| (key, acc.0)).collect();
+        let value = partials.remove("").unwrap_or(0.0);
+        for (edge, sign) in [(&upper, 1.0), (&lower, -1.0)] {
+            if !edge.partials.is_empty() {
+                let y = sign * integrand(edge.val)?.val;
+                for (key, g) in &edge.partials {
+                    *partials.entry(key.clone()).or_insert(0.0) += y * g;
+                }
+            }
+        }
+        partials.retain(|_, g| *g != 0.0);
+        if !value.is_finite() || partials.values().any(|g| !g.is_finite()) {
             return Err(CgrmError::new("ERR_DOMAIN", "integrate() produced a non-finite result.", None));
         }
-        Ok(EvalValue::Scalar(total, ZERO_DIMS))
+        if partials.is_empty() {
+            return Ok(EvalValue::Scalar(value, dims));
+        }
+        Ok(EvalValue::Dual(DualNumber { val: value, partials }, dims))
     }
 
     fn lookup_var(
@@ -721,11 +877,8 @@ impl CgrmEngine {
                 return Ok(lv.clone());
             }
         }
-        let canon = self
-            .resolve_entity(name)
-            .unwrap_or_else(|| name.to_lowercase());
         if prefer_vector {
-            if let Some(sl) = self.model.vec_slice(&canon) {
+            if let Some(sl) = self.model.vec_slice(name) {
                 return Ok(EvalValue::Vector(sl.to_vec()));
             }
             return Err(CgrmError::new(
@@ -734,12 +887,17 @@ impl CgrmEngine {
                 Some("Use an entity present in vault for dot/wedge/geo.".into()),
             ));
         }
-        if let Some((_, val)) = self.model.scalar_store.get(&canon) {
-            let dims = self.model.scalar_dims_store.get(&canon).copied().unwrap_or(ZERO_DIMS);
-            if self.model.scalar_err_store.contains_key(&canon) {
-                return Ok(EvalValue::Dual(DualNumber::variable(&canon, *val), dims));
+        if let Some(key) = self.model.resolve_scalar_key(name) {
+            let val = self.model.scalar_store[&key].1;
+            let dims = self.model.scalar_dims_store.get(&key).copied().unwrap_or(ZERO_DIMS);
+            if let Some(partials) = self.model.scalar_partials_store.get(&key) {
+                let partials = partials.clone();
+                return Ok(EvalValue::Dual(DualNumber { val, partials }, dims));
             }
-            return Ok(EvalValue::Scalar(*val, dims));
+            if self.model.scalar_err_store.contains_key(&key) {
+                return Ok(EvalValue::Dual(DualNumber::variable(&key, val), dims));
+            }
+            return Ok(EvalValue::Scalar(val, dims));
         }
         if let Some(c) = lookup_codata(name) {
             if c.err > 0.0 {
@@ -747,13 +905,18 @@ impl CgrmEngine {
             }
             return Ok(EvalValue::Scalar(c.value, c.dims));
         }
-        if let Some(sl) = self.model.vec_slice(&canon) {
-            return Ok(EvalValue::Vector(sl.to_vec()));
+        // A number declared as 'M' must not silently turn into the concept vector 'm'.
+        let low = name.to_lowercase();
+        let case_clash = self.model.scalar_store.keys().any(|k| k.to_lowercase() == low);
+        if !case_clash {
+            if let Some(sl) = self.model.vec_slice(name) {
+                return Ok(EvalValue::Vector(sl.to_vec()));
+            }
         }
         Err(CgrmError::new(
             "ERR_DOMAIN",
             format!("Variable '{name}' is not defined."),
-            Some("Declare it first with assert.".into()),
+            Some(undefined_variable_hint(name, self.model.scalar_store.keys(), std::iter::empty())),
         ))
     }
 
@@ -974,14 +1137,6 @@ impl CgrmEngine {
             ));
         }
 
-        let lift_dual = |v: &EvalValue| -> Option<(DualNumber, Dims)> {
-            match v {
-                EvalValue::Dual(d, dm) => Some((d.clone(), *dm)),
-                EvalValue::Scalar(x, dm) => Some((DualNumber::constant(*x), *dm)),
-                _ => None,
-            }
-        };
-
         let mut path = "scalar_f64";
         let res = match op {
             "bit_xor" | "bit_and" | "bit_or" | "rotr32" | "add_mod32" => {
@@ -1022,12 +1177,11 @@ impl CgrmEngine {
                                     None,
                                 ));
                             }
-                            let direct = if op == "sub" { x - y } else { x + y };
-                            let max_mag = x.abs().max(y.abs()).max(1.0);
-                            path = if max_mag > 1e6 || direct.abs() < 1e-3 * max_mag { "ieee754_f64_fallback" } else { "rotor_cl20" };
-                            rotor_add_sub(x, y, op == "sub")
-                                .map(|v| EvalValue::Scalar(v, dma))
-                                .map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
+                            let res = if op == "sub" { x - y } else { x + y };
+                            if !res.is_finite() {
+                                return Err(CgrmError::new("ERR_DOMAIN", "Float64 addition/subtraction overflowed.", None));
+                            }
+                            Ok(EvalValue::Scalar(res, dma))
                         }
                         (EvalValue::Vector(va), EvalValue::Vector(vb)) => {
                             path = "clifford_cl128";
@@ -1166,7 +1320,7 @@ impl CgrmEngine {
                     ));
                 }
                 let res = match op {
-                    "eq" => (x - y).abs() <= (1e-9 * x.abs().max(y.abs())).max(1e-12),
+                    "eq" => (x - y).abs() <= 1e-9 * x.abs().max(y.abs()),
                     "lt" => x < y,
                     _ => x > y,
                 };

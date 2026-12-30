@@ -4,6 +4,24 @@ All notable changes to **CGRM** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+Each of these returned `ok: true` with a wrong value, in both the Python and the Rust engine.
+
+- **Variable names are case-sensitive.** `M` and `m` no longer overwrite each other. A name with the wrong case is an error that suggests the declared one. Concept names in the vault stay case-insensitive.
+- **`i` is the loop counter only when `repeat > 1`.** Otherwise it is an ordinary variable.
+- **Bound results stay correlated.** `a = L; a - L` now has zero uncertainty. `partials` and `error_budget` name the measured variables; a measurement that was replaced later appears as `name@N`.
+- **`solve` converges relative to the scale of the problem** instead of accepting any residual below `1e-13`.
+- **`==` has no absolute tolerance,** so two different small values are no longer equal. The relative tolerance is still `1e-9`.
+- **`integrate` keeps the unit and uncertainty** of the integrand and the bounds, and `solve` keeps the uncertainty of the equation.
+- **`integrate` refines until it converges,** and returns `ERR_DOMAIN` when it does not, as with `1/x**2` from -1 to 1.
+- **`+` and `-` use IEEE-754 arithmetic.** `1 + 2` is `3`. Their `trace` path is now `scalar_f64` instead of `rotor_cl20` or `ieee754_f64_fallback`.
+
+### Added
+- **Temperature differences:** the units `delta_degC` and `delta_K` have no 273.15 offset and accept negative values.
+- **`numpy` is a declared dependency** of the Python package, which already used it.
+
 ## [1.2.0] - 2026-12-28
 
 ### Added

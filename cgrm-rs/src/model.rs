@@ -1,7 +1,7 @@
 //! Core Cl(128,0) vault, SO(128) rotors, float64 Sherman-Morrison RLS memory,
 //! crystallized antonym guardrails, and Boros-style byte-exact replay verification.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::time::Instant;
@@ -61,6 +61,10 @@ pub struct CgrmModel {
     pub scalar_store: HashMap<String, (String, f64)>,
     pub scalar_err_store: HashMap<String, f64>,
     pub scalar_dims_store: HashMap<String, crate::science::Dims>,
+    /// Bound results: derivatives with respect to the measured variables they came from.
+    pub scalar_partials_store: HashMap<String, BTreeMap<String, f64>>,
+    /// Uncertainty of measurements that were replaced while a bound result still depends on them.
+    pub retired_err_store: HashMap<String, f64>,
     pub dynamic_triples: Vec<(String, String, String, f64)>,
     pub replay_log: Vec<(String, String, String, f64)>,
 
@@ -89,6 +93,8 @@ impl CgrmModel {
             scalar_store: HashMap::new(),
             scalar_err_store: HashMap::new(),
             scalar_dims_store: HashMap::new(),
+            scalar_partials_store: HashMap::new(),
+            retired_err_store: HashMap::new(),
             dynamic_triples: Vec::new(),
             replay_log: Vec::new(),
             base_vocab_len: 0,
@@ -181,8 +187,9 @@ impl CgrmModel {
         self.unaccented_map.get(&strip_accents(&w)).cloned()
     }
 
+    /// Find a declared numeric variable. Case matters (`M` is not `m`); accents do not.
     pub fn resolve_scalar_key(&self, word: &str) -> Option<String> {
-        let w = normalize_identifier(word).to_lowercase();
+        let w = normalize_identifier(word);
         if self.scalar_store.contains_key(&w) {
             return Some(w);
         }
@@ -193,6 +200,49 @@ impl CgrmModel {
             }
         }
         None
+    }
+
+    /// Key for a scalar being declared; reuses the accented spelling of a known variable or concept.
+    fn scalar_key_to_store(&self, word: &str) -> String {
+        if let Some(existing) = self.resolve_scalar_key(word) {
+            return existing;
+        }
+        let w = normalize_identifier(word);
+        match self.resolve_word(&w) {
+            Some(concept) if strip_accents(&concept) == strip_accents(&w) => concept,
+            _ => w,
+        }
+    }
+
+    /// Detach results that depend on `name` before `name` takes a new value.
+    ///
+    /// They keep the old measurement under the id `name@N`, so it stays correlated among them and
+    /// independent of the new one. `new_partials` gets the same renaming.
+    fn retire_measurement(&mut self, name: &str, new_partials: &mut BTreeMap<String, f64>) {
+        let in_use = self.scalar_partials_store.values().any(|p| p.contains_key(name));
+        if !in_use && !new_partials.contains_key(name) {
+            return;
+        }
+        let measured = !self.scalar_partials_store.contains_key(name);
+        let sigma = match self.scalar_err_store.get(name) {
+            Some(err) if measured => *err,
+            _ => crate::science::lookup_codata(name).map_or(0.0, |c| c.err),
+        };
+        let mut n = 1;
+        while self.retired_err_store.contains_key(&format!("{name}@{n}")) {
+            n += 1;
+        }
+        let old_id = format!("{name}@{n}");
+        self.retired_err_store.insert(old_id.clone(), sigma);
+        for partials in self
+            .scalar_partials_store
+            .values_mut()
+            .chain(std::iter::once(new_partials))
+        {
+            if let Some(g) = partials.remove(name) {
+                partials.insert(old_id.clone(), g);
+            }
+        }
     }
 
     pub fn vec_slice(&self, word: &str) -> Option<&[f64]> {
@@ -397,13 +447,36 @@ impl CgrmModel {
         unit: Option<&str>,
         dims_override: Option<crate::science::Dims>,
     ) -> Value {
+        self.store_scalar(s, r, value, err, unit, dims_override, BTreeMap::new())
+    }
+
+    /// Store an evaluated result, keeping its derivatives so later expressions stay correlated.
+    pub fn bind_scalar(
+        &mut self,
+        s: &str,
+        value: f64,
+        err: Option<f64>,
+        dims: crate::science::Dims,
+        partials: BTreeMap<String, f64>,
+    ) -> Value {
+        self.store_scalar(s, "bound", value, err, None, Some(dims), partials)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn store_scalar(
+        &mut self,
+        s: &str,
+        r: &str,
+        value: f64,
+        err: Option<f64>,
+        unit: Option<&str>,
+        dims_override: Option<crate::science::Dims>,
+        mut new_partials: BTreeMap<String, f64>,
+    ) -> Value {
         use crate::science::{format_dims, parse_unit, ZERO_DIMS};
 
         let t0 = Instant::now();
-        let canon_s = self
-            .resolve_word(s)
-            .or_else(|| self.resolve_scalar_key(s))
-            .unwrap_or_else(|| normalize_identifier(s).to_lowercase());
+        let canon_s = self.scalar_key_to_store(s);
         if !value.is_finite() {
             return json!({
                 "ok": false,
@@ -449,9 +522,28 @@ impl CgrmModel {
                     "ok": false,
                     "code": "ERR_PHYSICAL_BOUND",
                     "message": format!("Physical bound violation: absolute temperature '{canon_s}' = {val_f:.4} K < 0 K."),
-                    "hint": "Absolute thermodynamic temperature cannot be negative in Kelvin."
+                    "hint": "Absolute thermodynamic temperature cannot be negative in Kelvin. For a temperature difference use unit 'delta_degC' or 'delta_K'."
                 });
             }
+        }
+
+        let same_measurement = new_partials.is_empty()
+            && !self.scalar_partials_store.contains_key(&canon_s)
+            && self.scalar_store.get(&canon_s).map(|(_, v)| *v) == Some(val_f)
+            && self.scalar_err_store.get(&canon_s).copied().unwrap_or(0.0) == err_f.unwrap_or(0.0)
+            && self.scalar_dims_store.get(&canon_s).copied().unwrap_or(ZERO_DIMS) == dims;
+        if !same_measurement {
+            self.retire_measurement(&canon_s, &mut new_partials);
+        }
+        if new_partials.is_empty() {
+            self.scalar_partials_store.remove(&canon_s);
+        } else {
+            self.scalar_partials_store.insert(canon_s.clone(), new_partials);
+        }
+        if !self.retired_err_store.is_empty() {
+            let bound = &self.scalar_partials_store;
+            self.retired_err_store
+                .retain(|id, _| bound.values().any(|p| p.contains_key(id)));
         }
 
         if let Some(ev) = err_f.filter(|v| *v > 0.0) {
@@ -670,6 +762,8 @@ impl CgrmModel {
         self.scalar_store.clear();
         self.scalar_err_store.clear();
         self.scalar_dims_store.clear();
+        self.scalar_partials_store.clear();
+        self.retired_err_store.clear();
         self.active_functional.clear();
         self.replay_log.clear();
         self.dynamic_triples.clear();
@@ -752,6 +846,7 @@ pub fn wedge_norm(u: &[f64], v: &[f64]) -> f64 {
     (uu * vv - uv * uv).max(0.0).sqrt()
 }
 
+/// Demonstration only: `eval` uses plain IEEE-754 addition, which is exact where this is not.
 pub fn rotor_add_sub(a: f64, b: f64, sub: bool) -> Result<f64, String> {
     if !a.is_finite() || !b.is_finite() {
         return Err("Non-finite operand in addition/subtraction.".into());

@@ -136,6 +136,9 @@ _UNIT_ATOMS: dict[str, tuple[float, Dims, bool]] = {
     "s": (1.0, (0, 0, 1, 0, 0, 0, 0), True),
     "A": (1.0, (0, 0, 0, 1, 0, 0, 0), True),
     "K": (1.0, (0, 0, 0, 0, 1, 0, 0), True),
+    # Temperature differences: same size as a kelvin, no 273.15 offset, may be negative
+    "delta_degC": (1.0, (0, 0, 0, 0, 1, 0, 0), False),
+    "delta_K": (1.0, (0, 0, 0, 0, 1, 0, 0), False),
     "mol": (1.0, (0, 0, 0, 0, 0, 1, 0), True),
     "cd": (1.0, (0, 0, 0, 0, 0, 0, 1), True),
     "Hz": (1.0, (0, 0, -1, 0, 0, 0, 0), True),
@@ -178,7 +181,7 @@ _SI_PREFIXES: dict[str, float] = {
     "T": 1e12,
 }
 
-_UNIT_TOK_RX = re.compile(r"\s*(\*\*|[*/^()]|-?\d+|[A-Za-zµ]+)\s*")
+_UNIT_TOK_RX = re.compile(r"\s*(\*\*|[*/^()]|-?\d+|[A-Za-zµ][A-Za-zµ_]*)\s*")
 
 
 def _lookup_unit_atom(sym: str) -> tuple[float, Dims]:
@@ -194,7 +197,10 @@ def _lookup_unit_atom(sym: str) -> tuple[float, Dims]:
 
 
 def parse_unit(unit_str: str) -> UnitSpec:
-    """Parse an SI unit expression (e.g. 'm/s^2', 'J/(mol*K)', 'km', 'degC', 'eV') into UnitSpec."""
+    """Parse an SI unit expression (e.g. 'm/s^2', 'J/(mol*K)', 'km', 'degC', 'eV') into UnitSpec.
+
+    'degC' and 'K' alone are absolute temperatures; 'delta_degC' and 'delta_K' are differences.
+    """
     s = unit_str.strip()
     if not s or s in ("1", "dimensionless"):
         return UnitSpec(scale=1.0, dims=ZERO_DIMS)
