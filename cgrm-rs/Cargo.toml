@@ -1,6 +1,6 @@
 [package]
 name = "cgrm"
-version = "1.2.0"
+version = "1.3.0"
 edition = "2021"
 authors = ["Xue Studios (JXUE0) <103237662+JXUE0@users.noreply.github.com>"]
 license = "MIT"

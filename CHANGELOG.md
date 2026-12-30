@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-30
+
 ### Fixed
 The first eight returned `ok: true` with a wrong value, in both the Python and the Rust engine.
 
@@ -41,6 +43,12 @@ The first eight returned `ok: true` with a wrong value, in both the Python and t
 - **The website shows the 20 benchmark runs one by one** instead of totals. Some of the lone answers were cut off or may have been misread.
 - **The live comparison gives the same 700 tokens to both sides.** The model alone had 260.
 - **`benchmarks/compare.py` is a new test:** 48 questions, the same tokens with and without CGRM, a reader that accepts fractions, and every reply saved.
+- **The Windows program needs nothing installed.** Version 1.2.0 did not start on a PC without the Visual C++ runtime.
+- **GitHub Actions builds the release files** and tries the Windows program before packing it.
+- **`cgrm-rs` is also a Rust library,** `cgrm`, besides the program.
+
+### Removed
+- **`cgrm ui`, the workbench inside the program.** Opening `cgrm.exe` without a command now prints the help instead of opening it. [CGRM-Lab](https://github.com/JXUE0/CGRM-Lab) is the desktop app.
 
 ## [1.2.0] - 2026-12-28
 

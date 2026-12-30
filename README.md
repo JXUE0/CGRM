@@ -13,7 +13,7 @@ Your model reads the question. CGRM does the calculation, checks the units, and 
 
 *Someone said 73 × 89 + 14 is 6,510, and the model agreed. CGRM counted one more.*
 
-**[Website](https://cgrm.xuestudios.com/)** | **[Try it in the browser](https://cgrm.xuestudios.com/#verifier)** | **[Download v1.2.0 for Windows](https://github.com/JXUE0/CGRM/releases/tag/v1.2.0)** (one 3.6 MB program) | [MIT License](LICENSE)
+**[Website](https://cgrm.xuestudios.com/)** | **[Try it in the browser](https://cgrm.xuestudios.com/#verifier)** | **[Download v1.3.0 for Windows](https://github.com/JXUE0/CGRM/releases/tag/v1.3.0)** (one 3.6 MB program) | [MIT License](LICENSE)
 
 Language models are good at language and weak at exact arithmetic. They mix up units, guess at uncertainty, and spend thousands of tokens on sums. CGRM splits the work:
 
@@ -22,7 +22,7 @@ Language models are good at language and weak at exact arithmetic. They mix up u
 
 The Windows program needs no Python or PyTorch. It holds the calculator, the scientific constants, the periodic table and the MCP server.
 
-> The v1.2.0 download is older than the corrections listed under *Unreleased* in the [changelog](CHANGELOG.md). Until the next version, build from source to have them.
+> Using 1.2.0 or older? Version 1.3.0 corrects results that were wrong without a warning. The [changelog](CHANGELOG.md) lists them.
 
 ---
 
@@ -58,6 +58,7 @@ Ask the same model twice, alone and with CGRM, at **[cgrm.xuestudios.com/#arena]
 | **IUPAC Periodic Table** | `sqrt(3 * R_gas * T / molar_mass(N2))` | All 118 elements built-in; parses nested formulas like `molar_mass("Ca(OH)2")` into SI `kg/mol`. |
 | **Physical Guardrails** | `T = -300 degC` | Rejects impossible states (`T < 0 K`) with `ERR_PHYSICAL_BOUND` before computation. |
 | **Dual Solvers & Calculus** | `solve(x - 0.2*sin(x) - 1, x, 1)` | Exact-derivative Newton-Raphson `solve()` and 16-point composite Gauss-Legendre `integrate()` (`< 1e-13` error). |
+| **Data, Fits & Tests** | `f = fit_line(x, y)` → **`f_slope`** | Lists of up to 512 values with a unit: mean, deviation, line, polynomial and curve fits with the error of each parameter, and t, chi-square and ANOVA tests. |
 | **32-Bit Bitwise & Loops** | `rotr32`, `add_mod32`, `repeat: 64` | Executes full 64-round FIPS 180-4 `SHA-256("abc")` bit-for-bit in `11.1 ms` with $O(1)$ LLM tokens. |
 
 ---

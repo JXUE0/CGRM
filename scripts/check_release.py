@@ -1,0 +1,339 @@
+"""Check a built cgrm program from the outside, the way a user runs it.
+
+    python scripts/check_release.py path/to/cgrm.exe
+
+Uses only the standard library. It runs `exec`, `mcp`, `init` and `proxy` with real cases and exits
+with an error if one fails. Engine tests are in `tests/` and `cgrm-rs/tests/`; this looks for what
+only shows in the finished program, such as a missing DLL or a smaller stack on Windows.
+"""
+
+from __future__ import annotations
+
+import http.client
+import json
+import math
+import os
+import re
+import socket
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def close(got, want, rel=1e-12):
+    return isinstance(got, (int, float)) and math.isclose(got, want, rel_tol=rel, abs_tol=0.0)
+
+
+def need(condition, detail):
+    if not condition:
+        raise AssertionError(detail)
+
+
+def declare(name, value, **extra):
+    return {"op": "assert", "s": name, "r": "value", "o": value, **extra}
+
+
+def evaluate(code, **extra):
+    return {"op": "eval", "code": code, **extra}
+
+
+class Program:
+    def __init__(self, path):
+        self.path = str(Path(path).resolve())
+
+    def exec(self, *commands):
+        """Run the commands in one call and return the last result."""
+        run = subprocess.run([self.path, "exec", json.dumps(list(commands))], capture_output=True, timeout=60)
+        need(run.returncode == 0, f"exit code {run.returncode}: {run.stderr.decode('utf-8', 'replace')}")
+        return json.loads(run.stdout.decode("utf-8"))[-1]
+
+
+def source_version():
+    """The version, after checking that every file that names it agrees."""
+    found = {
+        "pyproject.toml": r'^version = "(.+?)"',
+        "cgrm-rs/Cargo.toml": r'^version = "(.+?)"',
+        "cgrm-rs/Cargo.lock": r'^name = "cgrm"\nversion = "(.+?)"',
+        "src/cgrm/__init__.py": r'^__version__ = "(.+?)"',
+        "skills/cgrm-verifier/SKILL.md": r"cgrm-v([\d.]+)-windows-x86_64\.zip",
+        "README.md": r"releases/tag/v([\d.]+)\)",
+        "CHANGELOG.md": r"^## \[(\d.+?)\]",
+    }
+    versions = {}
+    for name, pattern in found.items():
+        match = re.search(pattern, (ROOT / name).read_text(encoding="utf-8"), re.M)
+        versions[name] = match.group(1) if match else None
+    need(len(set(versions.values())) == 1, f"versions differ: {versions}")
+    return versions["pyproject.toml"]
+
+
+# --- Calculations ---------------------------------------------------------------------------------
+
+def case_sensitive_names(p):
+    res = p.exec(declare("M", 5.972e24, unit="kg"), declare("m", 70, unit="kg"), declare("R", 6.371e6, unit="m"),
+                 evaluate("G_grav * M * m / R**2"))
+    need(close(res.get("value"), 6.6743e-11 * 5.972e24 * 70 / 6.371e6**2), res)
+    need(res.get("unit") == "N", res)
+
+
+def i_is_a_variable(p):
+    res = p.exec(declare("i", 2, unit="A"), declare("R", 10, unit="ohm"), evaluate("i * R"))
+    need(res.get("value") == 20 and res.get("unit") == "V", res)
+
+
+def correlated_results(p):
+    res = p.exec(declare("L", 1, unit="m", err=0.5), evaluate("a = L; a - L"))
+    need(res.get("ok") and res.get("value") == 0 and not res.get("err_rss"), res)
+
+
+def solve_at_small_scale(p):
+    res = p.exec(evaluate("solve(1e-20*x - 5e-20, x, 1)"))
+    need(close(res.get("value"), 5), res)
+
+
+def small_values_differ(p):
+    res = p.exec(evaluate("m_e == m_p"))
+    need(res.get("value") is False, res)
+
+
+def integral_keeps_unit(p):
+    res = p.exec(declare("F", 5, unit="N", err=0.1), evaluate("integrate(F*x, x, 0, 1)"))
+    need(close(res.get("value"), 2.5) and res.get("unit") == "N" and close(res.get("err_rss"), 0.05), res)
+
+
+def divergent_integral(p):
+    res = p.exec(evaluate("integrate(1/x**2, x, -1, 1)"))
+    need(res.get("code") == "ERR_DOMAIN", res)
+
+
+def temperature_difference(p):
+    res = p.exec(declare("m", 1, unit="kg"), declare("c", 4186, unit="J/(kg*K)"), declare("dT", 10, unit="delta_degC"),
+                 evaluate("m * c * dT"))
+    need(close(res.get("value"), 41860) and res.get("unit") == "J", res)
+
+
+def exact_addition(p):
+    res = p.exec(evaluate("1 + 2"))
+    need(res.get("value") == 3, res)
+
+
+def constants_2022(p):
+    res = p.exec(evaluate("m_e"))
+    need(res.get("value") == 9.1093837139e-31, res)
+
+
+def constants_are_read_only(p):
+    res = p.exec(evaluate("c_0 = 1"))
+    need(res.get("ok") is False, res)
+
+
+def pendulum(p):
+    res = p.exec(declare("L", 145, unit="cm", err=0.4), evaluate("2*pi*sqrt(L/g_0)"))
+    want = 2 * math.pi * math.sqrt(1.45 / 9.80665)
+    need(close(res.get("value"), want) and res.get("unit") == "s", res)
+    need(close(res.get("err_rss"), want / 2 * 0.4 / 145), res)
+
+
+def mixed_units_are_refused(p):
+    res = p.exec(declare("d", 5, unit="m"), declare("t", 3, unit="s"), evaluate("d + t"))
+    need(res.get("code") == "ERR_DIMENSION_MISMATCH", res)
+
+
+def deep_nesting(p):
+    """The main thread has 1 MiB of stack on Windows and 8 MiB on Linux."""
+    for depth, ok in ((60, True), (1000, False)):
+        for opening in ("(", "sqrt("):
+            res = p.exec(evaluate(opening * depth + "1" + ")" * depth))
+            need(res.get("ok") is ok, f"{opening} x {depth}: {res}")
+            need(ok or res.get("code") == "ERR_SYNTAX", res)
+    code = "1"
+    for level in range(3):
+        code = f"integrate({code}, x{level}, 0, 1)"
+    need(close(p.exec(evaluate(code)).get("value"), 1), "nested integrals")
+
+
+def shared_data_cases(p):
+    """The same file that both engines run: statistics, fits and tests against NIST and other sources."""
+    cases = json.loads((ROOT / "tests" / "data_cases.json").read_text(encoding="utf-8"))
+    for case in cases:
+        res = p.exec(*case["setup"], evaluate(case["code"]))
+        if "error" in case:
+            need(res.get("code") == case["error"] and case.get("contains", "") in res["error"], f"{case['name']}: {res}")
+            continue
+        need(res.get("ok") is True, f"{case['name']}: {res}")
+        for path, want in case["expect"].items():
+            got = res
+            for key in path.split("."):
+                got = got[int(key)] if isinstance(got, list) else got.get(key)
+            number = isinstance(want, (int, float)) and not isinstance(want, bool)
+            same = isinstance(got, (int, float)) and abs(got - want) <= case["rel"] * abs(want) if number else got == want
+            need(same, f"{case['name']}: {path} is {got}, expected {want}")
+    return f"{len(cases)} cases"
+
+
+# --- MCP ------------------------------------------------------------------------------------------
+
+def mcp_server(p):
+    calls = [
+        ("initialize", {}),
+        ("tools/list", {}),
+        ("tools/call", {"name": "cgrm_assert", "arguments": {"s": "L", "r": "len", "o": 145, "unit": "cm", "err": 0.4}}),
+        ("tools/call", {"name": "cgrm_eval", "arguments": {"code": "2*pi*sqrt(L/g_0)"}}),
+        ("tools/call", {"name": "cgrm_assert", "arguments": {"s": "x", "r": "v", "o": [1, 2, 3], "unit": "s"}}),
+        ("tools/call", {"name": "cgrm_assert", "arguments": {"s": "y", "r": "v", "o": [2.1, 3.9, 6.2], "unit": "m"}}),
+        ("tools/call", {"name": "cgrm_eval", "arguments": {"code": "f = fit_line(x, y)"}}),
+    ]
+    lines = [json.dumps({"jsonrpc": "2.0", "id": n, "method": m, "params": a}) for n, (m, a) in enumerate(calls)]
+    # A real client also sends this notification, and Windows clients may end lines with CRLF.
+    lines.insert(1, json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+    run = subprocess.run([p.path, "mcp"], input="\r\n".join(lines).encode() + b"\r\n", capture_output=True, timeout=60)
+    replies = [json.loads(line) for line in run.stdout.decode("utf-8").splitlines()]
+    need(run.returncode == 0 and [r["id"] for r in replies] == list(range(len(calls))), run)
+    need(replies[0]["result"]["serverInfo"]["version"] == source_version(), replies[0])
+    names = {tool["name"] for tool in replies[1]["result"]["tools"]}
+    need(names == {"cgrm_assert", "cgrm_query", "cgrm_eval", "cgrm_state"}, names)
+    period = json.loads(replies[3]["result"]["content"][0]["text"])
+    need(period["unit"] == "s" and close(period["value"], 2 * math.pi * math.sqrt(1.45 / 9.80665)), period)
+    fit = json.loads(replies[6]["result"]["content"][0]["text"])
+    need(close(fit["bound_vars"]["f_slope"]["value"], 2.05) and fit["bound_vars"]["f_slope"]["unit"] == "m/s", fit)
+
+
+def mcp_config(p):
+    run = subprocess.run([p.path, "init", "claude"], capture_output=True, timeout=60)
+    text = run.stdout.decode("utf-8")
+    config = json.loads(text[text.index("{\n"):])
+    need(Path(config["mcpServers"]["cgrm"]["command"]).samefile(p.path), config)
+
+
+# --- Proxy ----------------------------------------------------------------------------------------
+
+class FakeModel(BaseHTTPRequestHandler):
+    """Stands in for Ollama. The first reply to a science question is a CGRM block, the next one is the answer."""
+
+    block = ""
+    requests: list = []
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        self.requests.append(body)
+        said = json.loads(body)["messages"][-1]["content"]
+        text = "Done." if "<res>" in said or said == "Hello" else f"<cgrm>{self.block}</cgrm>"
+        reply = json.dumps({"id": "1", "model": "fake", "choices": [{"index": 0, "message": {"role": "assistant", "content": text}}]})
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(reply)))
+        self.end_headers()
+        self.wfile.write(reply.encode())
+
+    def log_message(self, *args):
+        pass
+
+
+def proxy_server(p):
+    model = ThreadingHTTPServer(("127.0.0.1", 0), FakeModel)
+    threading.Thread(target=model.serve_forever, daemon=True).start()
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    upstream = f"http://127.0.0.1:{model.server_port}/v1"
+    proxy = subprocess.Popen([p.path, "proxy", "--upstream", upstream, "--port", str(port)], stderr=subprocess.DEVNULL)
+
+    def call(method, path, body=None):
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+        connection.request(method, path, body, {"Content-Type": "application/json"} if body else {})
+        reply = connection.getresponse()
+        return reply.status, json.loads(reply.read())
+
+    def ask(question):
+        FakeModel.requests.clear()
+        sent = json.dumps({"model": "fake", "messages": [{"role": "user", "content": question}]}).encode()
+        status, reply = call("POST", "/v1/chat/completions", sent)
+        need(status == 200, reply)
+        return sent, reply
+
+    try:
+        for _ in range(100):
+            try:
+                status, health = call("GET", "/health")
+                break
+            except OSError:
+                need(proxy.poll() is None, f"the proxy ended with code {proxy.returncode}")
+                time.sleep(0.1)
+        else:
+            raise AssertionError("the proxy never answered")
+        need(status == 200 and health["version"] == source_version(), health)
+
+        sent, _ = ask("Hello")
+        need(FakeModel.requests == [sent], "normal chat must reach the model unchanged")
+
+        FakeModel.block = json.dumps([declare("L", 145, unit="cm", err=0.4), evaluate("2*pi*sqrt(L/g_0)")])
+        _, reply = ask("Pendulum L = 145 +/- 0.4 cm, find period T.")
+        result = reply["x_cgrm_backpack"]["trace"][0]["results"][1]
+        need(result["unit"] == "s" and close(result["value"], 2 * math.pi * math.sqrt(1.45 / 9.80665)), result)
+        need(len(FakeModel.requests) == 2 and b"<res>" in FakeModel.requests[1], "the model must get the result")
+
+        FakeModel.block = json.dumps([evaluate("(" * 2000 + "1" + ")" * 2000)])
+        _, reply = ask("Pendulum L = 145 +/- 0.4 cm, find period T.")
+        need(reply["x_cgrm_backpack"]["trace"][0]["results"][0]["code"] == "ERR_SYNTAX", reply)
+        need(call("GET", "/health")[0] == 200, "the proxy must survive an oversized expression")
+    finally:
+        proxy.kill()
+        proxy.wait()
+        model.shutdown()
+
+
+# --- The file -------------------------------------------------------------------------------------
+
+def version_shown(p):
+    text = subprocess.run([p.path, "--help"], capture_output=True, timeout=60).stdout.decode("utf-8")
+    need(f"CGRM v{source_version()} " in text, text)
+    return f"v{source_version()}"
+
+
+def needs_nothing_installed(p):
+    """`nothing else to install` is only true without the Visual C++ runtime, which Windows does not include."""
+    data = Path(p.path).read_bytes()
+    if data[:2] != b"MZ":
+        return "not a Windows program, skipped"
+    found = [dll for dll in (b"vcruntime", b"msvcp", b"api-ms-win-crt") if re.search(dll + rb"[\w-]*\.dll", data, re.I)]
+    need(not found, f"depends on {found}")
+
+
+CHECKS = [
+    version_shown, needs_nothing_installed, pendulum, mixed_units_are_refused, case_sensitive_names, i_is_a_variable,
+    correlated_results, solve_at_small_scale, small_values_differ, integral_keeps_unit, divergent_integral,
+    temperature_difference, exact_addition, constants_2022, constants_are_read_only, deep_nesting, shared_data_cases,
+    mcp_server, mcp_config, proxy_server,
+]
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    program = Program(sys.argv[1])
+    lines, failed = [], 0
+    for check in CHECKS:
+        name = check.__name__.replace("_", " ")
+        try:
+            detail = check(program)
+            lines.append(f"ok    {name}" + (f" ({detail})" if detail else ""))
+        except Exception as error:  # a crash of the program is a failed check, not the end of the run
+            failed += 1
+            lines.append(f"FAIL  {name}: {type(error).__name__}: {str(error)[:600]}")
+        print(lines[-1], flush=True)
+    size = os.path.getsize(program.path)
+    lines.append(f"{len(CHECKS) - failed} of {len(CHECKS)} checks passed. The program has {size:,} bytes ({size / 1e6:.1f} MB).")
+    print(lines[-1])
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as out:
+            out.write("```\n" + "\n".join(lines) + "\n```\n")
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()
