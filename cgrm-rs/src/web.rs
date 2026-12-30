@@ -12,8 +12,8 @@ use crate::engine::CgrmEngine;
 use crate::guide;
 use crate::model::CgrmModel;
 
-/// Work allowed to one visitor's question. A single smooth integral takes a few thousand steps.
-const MAX_STEPS: u64 = 500_000;
+/// Work allowed to one visitor's question: enough for a double integral, and under a second in the worst case.
+const MAX_STEPS: u64 = 2_000_000;
 
 thread_local! {
     static ENGINE: RefCell<CgrmEngine> = RefCell::new({
