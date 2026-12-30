@@ -37,6 +37,7 @@ The first eight returned `ok: true` with a wrong value, in both the Python and t
 - **`numpy` is a declared dependency** of the Python package, which already used it.
 
 ### Changed
+- **The license is Apache 2.0,** with Xue Studios LLC in the [notice](NOTICE). It was MIT. Versions 1.2.0 and older stay under MIT.
 - **Rust API:** `err` in `CgrmCommand::Assert` is now `Option<Uncertainty>`, which holds one value or one per number. The JSON contract still accepts a plain number.
 - **New logo and website.** The logo is a gnomon: two vectors from one point, and the area they form. The website and the README explain each check in plain words.
 - **The website shows the 20 benchmark runs one by one** instead of totals. Some of the lone answers were cut off or may have been misread.
