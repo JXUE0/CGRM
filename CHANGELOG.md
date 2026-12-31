@@ -9,10 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [1.3.0] - 2026-12-31
 
 ### Fixed
-The first nineteen returned `ok: true` with a wrong value, or with no warning, in at least one of the two engines.
+The first eighteen returned `ok: true` with a wrong value, or with no warning, in at least one of the two engines.
 
 - **The margin of a formula that bends within the `err` is no longer too small, or zero.** `x**2` with `x = 0 ± 0.5` said ±0 and now says ±0.35. The engines recalculate such a formula at up to 16381 fixed points and report the standard deviation, the mean and the interval that holds 95% of the results. Exact cases and sums give the same numbers as before. Statistics, fits, `solve` and `integrate` follow the same rule. See [How far to trust `err`](README.md#how-far-to-trust-err).
-- **An `err` that every point shares does not lower the weight of the largest one.** In `fit_line(t, N/c)`, where `c` has an `err`, the first point of a decay could count for less than it should, and the slope came out wrong.
 - **`integrate` sees a narrow peak at the ends of a long interval, or at 0.** `integrate(exp(-x**2), x, 0, 1e6)` was `0`. If every point it calculates is zero, a note warns that a peak may be hidden between them.
 - **`bind` works with `code`.** It was ignored without a word, and later formulas used the old value of the name.
 - **`1/s` is not labelled `Hz`.** `sqrt(k/m)` said `10 Hz`, but it is an angular frequency: 10 rad/s, or 1.59 Hz. `Hz` is still accepted in `unit`.
@@ -46,7 +45,7 @@ The first nineteen returned `ok: true` with a wrong value, or with no warning, i
 - **Functions:** `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `gamma`, `erf`, `erfc`, `min` and `max`, with units and uncertainty, in both engines. Angles are in radians.
 - **Lists of data:** `o` in `assert` takes up to 512 numbers that share a unit, and `err` takes one value or one per number. Arithmetic goes value by value, and `x[0]` is the first value.
 - **Statistics:** `len`, `sum`, `mean`, `median`, `stdev`, `variance`, `pstdev`, `pvariance` and `sem`.
-- **Fits:** `fit_line`, `fit_poly` (degree 1 to 5) and `fit_curve` (up to 10 parameters), with the unit and standard error of each parameter. `f = fit_line(x, y)` creates `f_slope` and `f_intercept`, which stay correlated in later calculations.
+- **Fits:** `fit_line`, `fit_poly` (degree 1 to 5) and `fit_curve` (up to 10 parameters), with the unit and standard error of each parameter. `f = fit_line(x, y)` creates `f_slope` and `f_intercept`, which stay correlated in later calculations. Each point weighs by its own `err`, also after a formula, as in `fit_line(t, log(N))`. An `err` that all the points share, as in `N/c`, reaches the results and does not change the weights.
 - **Tests:** `t_test`, `t_test_pooled`, `t_test_paired`, `chi2_test` and `anova`, with a two-sided or upper-tail `p`.
 - **`nonlinear` in the result of `eval`,** with `mean` and `interval_95`, when the formula bends within the `err`. `err_max` is `null` when the formula has no limit in that range.
 - **A note when a comparison is too close,** as in `a < b` with values that differ by less than twice their `err`.

@@ -151,11 +151,3 @@ fn a_result_without_measured_inputs_has_a_plain_zero_err() {
     let res = calc(&mut eng, "a = L; a - L");
     assert_eq!(res["err_rss"].to_string(), "0.0", "{res}");
 }
-
-#[test]
-fn no_uncertainty_is_zero_and_not_negative_zero() {
-    let mut eng = engine();
-    declare(&mut eng, "L", json!(1.0), 0.5);
-    let res = calc(&mut eng, "a = L; a - L");
-    assert_eq!(res["err_rss"].to_string(), "0.0", "{res}");
-}

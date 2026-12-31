@@ -175,6 +175,14 @@ def margin_of_a_curved_formula(p):
     need(0 <= low < 0.001 and close(high, 1.256, 0.03), res)  # chi-square, 1 degree of freedom, 97.5% / 4
 
 
+def fit_of_a_logarithm(p):
+    """A decay with errors of 5 to 9%, an ordinary fit. The expected values are those of a weighted straight line."""
+    res = p.exec(declare("t", [1, 2, 3, 4], unit="s"), declare("N", [100, 60, 37, 22], err=[5, 5, 3, 2]), evaluate("f = fit_line(t, log(N))"))
+    need(res.get("ok") is True, res)
+    slope = res["bound_vars"]["f_slope"]
+    need(close(slope["value"], -0.502473, 0.01) and slope["unit"] == "1/s" and close(slope["err_rss"], 0.031067, 0.05), res)
+
+
 def units_as_people_write_them(p):
     for unit, value, si in (("J/(kg K)", 4186, 4186), ("N·m", 3, 3), ("m/s²", 9.8, 9.8), ("kΩ", 2, 2000), ("μF", 47, 47e-6)):
         res = p.exec(declare("q", value, unit=unit))
@@ -453,7 +461,7 @@ CHECKS = [
     version_shown, needs_nothing_installed, described_to_windows, double_click, pendulum, counting_words,
     mixed_units_are_refused, case_sensitive_names, i_is_a_variable, correlated_results, solve_at_small_scale,
     small_values_differ, integral_keeps_unit, divergent_integral, temperature_difference, exact_addition,
-    constants_2022, constants_are_read_only, deep_nesting, margin_of_a_curved_formula,
+    constants_2022, constants_are_read_only, deep_nesting, margin_of_a_curved_formula, fit_of_a_logarithm,
     units_as_people_write_them, bind_with_code, peak_at_the_end_of_an_interval, atomic_weights, shared_cases,
     shared_uncertainty_cases, mcp_server, mcp_config, proxy_server,
 ]
