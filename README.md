@@ -13,7 +13,7 @@ Your model reads the question. CGRM does the calculation, checks the units, and 
 
 *Someone said 73 × 89 + 14 is 6,510, and the model agreed. CGRM counted one more.*
 
-**[Website](https://cgrm.xuestudios.com/)** | **[Try it in the browser](https://cgrm.xuestudios.com/#verifier)** | **[CGRM-Lab, the app](https://github.com/Xue-Studios/CGRM-Lab)** | **[v1.3.0 for agents on Windows](https://github.com/Xue-Studios/CGRM/releases/tag/v1.3.0)** | [Apache License 2.0](LICENSE)
+**[Website](https://cgrm.xuestudios.com/)** | **[Try it in the browser](https://cgrm.xuestudios.com/cgrm/#try)** | **[CGRM-Lab, the app](https://github.com/Xue-Studios/CGRM-Lab)** | **[v1.3.0 for agents on Windows](https://github.com/Xue-Studios/CGRM/releases/tag/v1.3.0)** | [Apache License 2.0](LICENSE)
 
 Language models are good at language and weak at exact arithmetic. They mix up units, guess at uncertainty, and spend thousands of tokens on sums. CGRM splits the work:
 
@@ -58,7 +58,7 @@ cgrm exec '[{"op":"assert","s":"L","r":"len","o":145,"err":0.4,"unit":"cm"},{"op
 On Windows, that line works in PowerShell 7. The older Windows PowerShell 5.1 removes the inner quotes. In Command Prompt, use double quotes outside and `\"` inside.
 
 ### In your browser
-Ask the same model twice, alone and with CGRM, at **[cgrm.xuestudios.com/#arena](https://cgrm.xuestudios.com/#arena)**.
+Ask the same model twice, alone and with CGRM, at **[cgrm.xuestudios.com/cgrm/#arena](https://cgrm.xuestudios.com/cgrm/#arena)**.
 
 ---
 

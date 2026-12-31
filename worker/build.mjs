@@ -1,4 +1,4 @@
-// Compile cgrm-rs to worker/cgrm_engine.wasm.
+// Compile cgrm-rs to worker/cgrm_engine.wasm, and copy it for the calculator of the CGRM page.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -14,4 +14,5 @@ execFileSync(
   { stdio: "inherit" },
 );
 copyFileSync(path(`../cgrm-rs/target/${target}/web/cgrm.wasm`), path("./cgrm_engine.wasm"));
+copyFileSync(path("./cgrm_engine.wasm"), path("../docs/assets/engines/cgrm.wasm"));
 console.log(`worker/cgrm_engine.wasm: ${statSync(path("./cgrm_engine.wasm")).size} bytes`);

@@ -1,0 +1,23 @@
+<span id="rust"></span><span id="lab"></span>
+<section class="wrap" id="install">
+  <h2>Three ways to carry them</h2>
+  <p class="lead">For you, an app with a window. For your agent, a small program that it starts by itself.</p>
+  <div class="ways">
+    <div><h3>In an app</h3><p>CGRM-Lab connects to your local model or to a service, and has the six backpacks inside.</p><p><a href="https://github.com/Xue-Studios/CGRM-Lab">Get CGRM-Lab</a></p></div>
+    <div id="mcp"><h3>Inside Claude or Cursor</h3><p><a href="https://github.com/Xue-Studios/CGRM/releases/latest">Download the ZIP for Windows</a>, extract it to a folder that stays, and paste this in the MCP settings with your folder.</p><div class="code"><button class="copy" type="button" onclick="copyCode(this)">Copy</button><pre><code>{
+"mcpServers": {
+  "cgrm": {
+    "command": "C:\\CGRM\\cgrm.exe",
+    "args": ["mcp"]
+  }
+}
+}</code></pre></div></div>
+    <div><h3>As an agent skill</h3><p>For agents that run commands: one call for each question.</p><div class="code"><button class="copy" type="button" onclick="copyCode(this)">Copy</button><pre><code>cgrm exec '[
+{"op":"assert","s":"L","r":"len",
+ "o":145,"err":0.4,"unit":"cm"},
+{"op":"eval",
+ "code":"2*pi*sqrt(L/g_0)"}
+]'</code></pre></div></div>
+  </div>
+  <details><summary>If you have version 1.2.0 or older</summary><p>Version 1.3.0 corrects results that were wrong without a warning, and adds data, statistics and fits. The <a href="https://github.com/Xue-Studios/CGRM/blob/main/CHANGELOG.md">changelog</a> lists every change.</p></details>
+</section>

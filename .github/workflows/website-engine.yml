@@ -1,6 +1,6 @@
 name: Website engine
 
-# The website runs cgrm-rs as WebAssembly. This keeps the built file in worker/ up to date,
+# The website runs cgrm-rs as WebAssembly. This keeps the built file in worker/ and its copy in docs/ up to date,
 # so that deploying the site does not need Rust.
 
 on:
@@ -9,7 +9,7 @@ on:
     paths: ["cgrm-rs/src/**", "cgrm-rs/Cargo.*", "worker/build.mjs"]
   pull_request:
     branches: [main]
-    paths: ["cgrm-rs/**", "worker/**", "tests/*.json", "wrangler.jsonc", ".github/workflows/website-engine.yml"]
+    paths: ["cgrm-rs/**", "worker/**", "docs/**", "site/**", "tests/*.json", "wrangler.jsonc", ".github/workflows/website-engine.yml"]
 
 permissions:
   contents: read
@@ -38,7 +38,7 @@ jobs:
           name: cgrm_engine
           path: worker/cgrm_engine.wasm
       - name: Test
-        run: node --test worker/test/*.test.mjs
+        run: node --test worker/test/*.test.mjs site/test/*.test.mjs
       - name: Check that the Worker bundles
         run: npx --yes wrangler@4 deploy --dry-run
 
@@ -59,7 +59,8 @@ jobs:
           path: worker
       - name: Commit if it changed
         run: |
-          git add worker/cgrm_engine.wasm
+          cp worker/cgrm_engine.wasm docs/assets/engines/cgrm.wasm
+          git add worker/cgrm_engine.wasm docs/assets/engines/cgrm.wasm
           git diff --cached --quiet && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
