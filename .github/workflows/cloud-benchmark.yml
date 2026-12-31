@@ -97,6 +97,7 @@ jobs:
           # The packed Python and programs, and nothing else of this computer.
           cd package
           python/python.exe benchmarks/cloud/rehearse.py --only logic,picture
+          cmd //c "START.bat --estimate" < /dev/null
           find . -name __pycache__ -prune -exec rm -r {} +
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
