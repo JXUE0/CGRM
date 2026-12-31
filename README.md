@@ -69,8 +69,9 @@ Ask the same model twice, alone and with CGRM, at **[cgrm.xuestudios.com/#arena]
 
 - **Sums, and any formula that is nearly straight within the `err`:** `err_rss` comes from the derivatives, as in the [GUM](https://www.bipm.org/en/committees/jc/jcgm/publications). It is exact for sums and differences.
 - **A formula that bends within the `err`,** such as `x**2` at `0 ± 0.5`: the derivatives would say ±0. CGRM recalculates the formula at up to 16381 fixed points of the range, so the same question always gives the same answer. `err_rss` is then within about 2% of the true standard deviation, a note says how it was calculated, and `nonlinear` adds the mean and the interval that holds 95% of the results.
+- **Fits:** each point weighs `1/err**2` with that same `err`, so `fit_line(t, log(N))` takes the readings as they are. An `err` that all the points share, such as that of a constant, doesn't change the weights and does reach the results.
 - **A result that can be extreme,** such as `1/x` when `x` may be near zero: a `WARNING` note says that a standard deviation means little, and `err_rss` is half of the interval that holds 68% of the results.
-- **No useful `err`:** the answer is `ERR_DOMAIN` if the formula has no result for more than 5% of the range, or if its value is outside that 68% interval.
+- **No useful `err`:** the answer is `ERR_DOMAIN` if the formula has no result one `err` away from an input, or if its value is outside that 68% interval. Where it has none for a small part of the range, such as the logarithm of 2 ± 1.4 counts, a `WARNING` note gives the share.
 
 ---
 

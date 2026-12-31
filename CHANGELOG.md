@@ -9,9 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [1.3.0] - 2026-12-31
 
 ### Fixed
-The first eighteen returned `ok: true` with a wrong value, or with no warning, in at least one of the two engines.
+The first nineteen returned `ok: true` with a wrong value, or with no warning, in at least one of the two engines.
 
 - **The margin of a formula that bends within the `err` is no longer too small, or zero.** `x**2` with `x = 0 ± 0.5` said ±0 and now says ±0.35. The engines recalculate such a formula at up to 16381 fixed points and report the standard deviation, the mean and the interval that holds 95% of the results. Exact cases and sums give the same numbers as before. Statistics, fits, `solve` and `integrate` follow the same rule. See [How far to trust `err`](README.md#how-far-to-trust-err).
+- **An `err` that every point shares does not lower the weight of the largest one.** In `fit_line(t, N/c)`, where `c` has an `err`, the first point of a decay could count for less than it should, and the slope came out wrong.
 - **`integrate` sees a narrow peak at the ends of a long interval, or at 0.** `integrate(exp(-x**2), x, 0, 1e6)` was `0`. If every point it calculates is zero, a note warns that a peak may be hidden between them.
 - **`bind` works with `code`.** It was ignored without a word, and later formulas used the old value of the name.
 - **`1/s` is not labelled `Hz`.** `sqrt(k/m)` said `10 Hz`, but it is an angular frequency: 10 rad/s, or 1.59 Hz. `Hz` is still accepted in `unit`.

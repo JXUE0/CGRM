@@ -8,7 +8,7 @@ use crate::dual::DualNumber;
 use crate::schema::CgrmError;
 use crate::science::{dims_scale, dims_sub, format_dims, Dims, ZERO_DIMS};
 use crate::special::chi2_upper;
-use crate::spread::Effort;
+use crate::spread::{Effort, NoSpread};
 use crate::stats::{self, Fit, ModelError, TestResult};
 
 pub const START_UNIT_HINT: &str =
@@ -159,25 +159,57 @@ pub fn summarize(name: &str, x: &DataList, notes: &mut Notes) -> Result<(DualNum
 /// An err that many points share, such as that of a calibration constant, moves them together. It says
 /// nothing about which point to trust more, so it does not count here; it reaches the results through the
 /// derivatives.
-fn weights(y: &DataList, sigmas: &Sigmas) -> Result<Option<Vec<f64>>, String> {
-    if let Some(i) = y.items.iter().position(|p| !matches!(p.spread(sigmas, &Effort { results: y.items.len(), allow: &|_| true }), Ok(None))) {
-        return Err(format!(
-            "the err of value {i} of y is too large for the formula that gives it; declare y with its own err."
-        ));
+fn weights(
+    name: &str,
+    y: &DataList,
+    sigmas: &Sigmas,
+    allow: &dyn Fn(usize) -> bool,
+    notes: &mut Notes,
+) -> Result<Option<Vec<f64>>, String> {
+    let err_of = |k: &String| sigmas.get(k).copied().unwrap_or(0.0);
+    let share = |p: &DualNumber, k: &String| (p.partials.get(k).copied().unwrap_or(0.0) * err_of(k)).powi(2);
+    let mut users: HashMap<&String, (usize, f64)> = HashMap::new();
+    for p in &y.items {
+        for k in p.sources() {
+            let (count, total) = users.entry(k).or_insert((0, 0.0));
+            *count += 1;
+            *total += share(p, k);
+        }
     }
-    let share = |k: &String, g: f64| (g * sigmas.get(k).copied().unwrap_or(0.0)).powi(2);
-    let mut total: HashMap<&String, f64> = HashMap::new();
-    for (k, g) in y.items.iter().flat_map(|p| &p.partials) {
-        *total.entry(k).or_insert(0.0) += share(k, *g);
+    // What only one point uses is its own. If some point has nothing of its own, as in y - mean(y), what mostly
+    // moves one point counts as its own too.
+    let each_has_own = y.items.iter().all(|p| p.sources().into_iter().any(|k| users[k].0 == 1 && err_of(k) > 0.0));
+    let effort = Effort { results: y.items.len(), allow };
+    let mut own = Vec::with_capacity(y.items.len());
+    for (i, p) in y.items.iter().enumerate() {
+        let is_own = |k: &String| users[k].0 == 1 || !each_has_own && share(p, k) > 0.5 * users[k].1;
+        let mine: Sigmas = p.sources().into_iter().filter(|k| is_own(k)).map(|k| (k.clone(), err_of(k))).collect();
+        let parts = p.partials.keys().filter(|k| mine.contains_key(*k)).map(|k| share(p, k));
+        let mut err = stats::sum(parts).sqrt();
+        match p.spread(&mine, &effort) {
+            Ok(None) => {}
+            Ok(Some(found)) => {
+                err = found.err;
+                add_note(
+                    notes,
+                    format!("{name}: the formula of y bends within the err, so the err in each weight comes from recalculating y"),
+                );
+                if found.heavy {
+                    add_note(
+                        notes,
+                        format!("{name}: WARNING, some values of y can be extreme within their err, so their weights are only a guess"),
+                    );
+                }
+            }
+            Err(NoSpread::TooLong) => {
+                add_note(notes, format!("{name}: a value of y is too long to check its err, which is first-order"));
+            }
+            Err(NoSpread::Useless(why)) => {
+                return Err(format!("value {i} of y has no useful err: {why}; leave it out, or give y its own err."));
+            }
+        }
+        own.push(err);
     }
-    let own: Vec<f64> = y
-        .items
-        .iter()
-        .map(|p| {
-            let parts = p.partials.iter().map(|(k, g)| (share(k, *g), total[k]));
-            stats::sum(parts.filter(|(c, all)| *c > 0.5 * all).map(|(c, _)| c)).sqrt()
-        })
-        .collect();
     if own.iter().all(|e| *e == 0.0) {
         return Ok(None);
     }
@@ -278,6 +310,7 @@ pub fn fit_polynomial(
     y: &DataList,
     degree: usize,
     sigmas: &Sigmas,
+    allow: &dyn Fn(usize) -> bool,
     notes: &mut Notes,
 ) -> Result<Record, CgrmError> {
     let failed = |m: String| domain(format!("{name}(): {m}"));
@@ -290,7 +323,7 @@ pub fn fit_polynomial(
     }
     let y_values = y.values();
     check_size(&x.values()).and_then(|_| check_size(&y_values)).map_err(failed)?;
-    let weights = weights(y, sigmas).map_err(failed)?;
+    let weights = weights(name, y, sigmas, allow, notes).map_err(failed)?;
     let mut fit = stats::fit_polynomial(&x.values(), &y_values, weights.as_deref(), degree).map_err(failed)?;
     let mut labels = Vec::new();
     for k in 0..=degree {
@@ -322,6 +355,7 @@ pub fn fit_curve(
     mut model: impl FnMut(Vec<DualNumber>) -> Result<DataList, CgrmError>,
     start: &[(String, f64, Dims)],
     sigmas: &Sigmas,
+    allow: &dyn Fn(usize) -> bool,
     notes: &mut Notes,
 ) -> Result<Record, CgrmError> {
     let failed = |m: String| domain(format!("fit_curve(): {m}"));
@@ -365,7 +399,7 @@ pub fn fit_curve(
         Ok((values, columns))
     };
     check_size(&y.values()).map_err(failed)?;
-    let weights = weights(y, sigmas).map_err(failed)?;
+    let weights = weights("fit_curve", y, sigmas, allow, notes).map_err(failed)?;
     let first: Vec<f64> = start.iter().map(|(_, value, _)| *value).collect();
     let fit = stats::fit_curve(evaluate, &first, &y.values(), weights.as_deref()).map_err(|e| match e {
         ModelError::Domain(m) => failed(m),

@@ -99,27 +99,44 @@ def summarize(name: str, x: DataList, note: Note) -> tuple[DualNumber, Dims]:
 # =====================================================================
 
 
-def _weights(y: DataList, sigmas: Sigmas) -> list[float] | None:
+def _weights(name: str, y: DataList, sigmas: Sigmas, note: Note) -> list[float] | None:
     """1 / err of each y, or None if the points have no err of their own.
 
     An err that many points share, such as that of a calibration constant, moves them together. It says nothing
     about which point to trust more, so it does not count here; it reaches the results through the derivatives.
     """
-    for i, p in enumerate(y.items):
-        try:
-            straight = p.spread(sigmas, len(y.items)) is None
-        except (ValueError, OverflowError):
-            straight = False
-        if not straight:
-            raise ValueError(f"the err of value {i} of y is too large for the formula that gives it; declare y with its own err.")
     total: dict[str, float] = {}
+    users: dict[str, int] = {}
     for p in y.items:
-        for k, g in p.partials.items():
-            total[k] = total.get(k, 0.0) + (g * sigmas.get(k, 0.0)) ** 2
-    own = [
-        math.sqrt(math.fsum(c for k, g in p.partials.items() if (c := (g * sigmas.get(k, 0.0)) ** 2) > 0.5 * total[k]))
-        for p in y.items
-    ]
+        for k in p.sources:
+            users[k] = users.get(k, 0) + 1
+            total[k] = total.get(k, 0.0) + (p.partials.get(k, 0.0) * sigmas.get(k, 0.0)) ** 2
+    # What only one point uses is its own. If some point has nothing of its own, as in y - mean(y), what mostly
+    # moves one point counts as its own too.
+    each_has_own = all(any(users[k] == 1 and sigmas.get(k, 0.0) > 0.0 for k in p.sources) for p in y.items)
+    own: list[float] = []
+    for i, p in enumerate(y.items):
+        mine = {
+            k: sigmas.get(k, 0.0)
+            for k in p.sources
+            if users[k] == 1
+            or not each_has_own
+            and (p.partials.get(k, 0.0) * sigmas.get(k, 0.0)) ** 2 > 0.5 * total[k]
+        }
+        err = math.sqrt(math.fsum((g * mine[k]) ** 2 for k, g in p.partials.items() if k in mine))
+        try:
+            found = p.spread(mine, len(y.items))
+        except OverflowError:
+            note(f"{name}: a value of y is too long to check its err, which is first-order")
+            found = None
+        except ValueError as exc:
+            raise ValueError(f"value {i} of y has no useful err: {exc}; leave it out, or give y its own err.") from exc
+        if found is not None:
+            err = found.err
+            note(f"{name}: the formula of y bends within the err, so the err in each weight comes from recalculating y")
+            if found.heavy:
+                note(f"{name}: WARNING, some values of y can be extreme within their err, so their weights are only a guess")
+        own.append(err)
     if not any(own):
         return None
     if not all(own):
@@ -187,7 +204,7 @@ def fit_polynomial(name: str, x: DataList, y: DataList, degree: int, sigmas: Sig
     if any(_has_err(p, sigmas) for p in x.items):
         raise ValueError(f"the x values have err, and a fit takes x as exact. {_X_ERR}")
     _check_size(x.values, y.values)
-    weights = _weights(y, sigmas)
+    weights = _weights(name, y, sigmas, note)
     fit = stats.fit_polynomial(x.values, y.values, weights, degree)
     dims = [dims_sub(y.dims, dims_scale(x.dims, float(k))) for k in range(degree + 1)]
     extra: list[tuple[str, float | DualNumber, Dims]] = []
@@ -232,7 +249,7 @@ def fit_curve(
         return [p.val for p in items], [[p.partials.get(k, 0.0) for p in items] for k in keys]
 
     _check_size(y.values)
-    weights = _weights(y, sigmas)
+    weights = _weights("fit_curve", y, sigmas, note)
     fit = stats.fit_curve(evaluate, [v for _, v, _ in start], y.values, weights)
     record = _fit_record("fit_curve", fit, labels, [d for _, _, d in start], y, weights, [], note)
     note("fit_curve: best fit near the starting values; others may exist")

@@ -109,8 +109,9 @@ class Multivector:
 
 _NONLINEAR_NOTE = (
     "The formula bends within the err of its inputs, so err_rss comes from recalculating it over their range (normal, "
-    "independent errors); 'nonlinear' has the mean and the interval that holds 95% of the results"
+    "independent errors)"
 )
+_NONLINEAR_FIELD = "; 'nonlinear' has the mean and the interval that holds 95% of the results"
 _HEAVY_NOTE = (
     "WARNING: within the err of its inputs the result can be extreme, as when dividing by nearly zero, so a standard "
     "deviation means little; err_rss is half of the interval that holds 68% of the results"
@@ -408,10 +409,13 @@ class CGRMEngine:
         sigmas.update(self.model.source_err_store)
         return sigmas
 
-    def _uncertainty(self, value: DualNumber, extra: dict[str, float] | None = None, results: int = 1) -> dict[str, Any]:
-        """What ``propagate_uncertainty`` gives, with notes on how far its err can be trusted."""
+    def _uncertainty(self, value: DualNumber, extra: dict[str, float] | None = None, points: int = 0) -> dict[str, Any]:
+        """What ``propagate_uncertainty`` gives, with notes on how far its err can be trusted.
+
+        ``points`` is the length of the list that the value belongs to, if any.
+        """
         try:
-            prop = value.propagate_uncertainty({**self._merged_sigmas(), **(extra or {})}, results)
+            prop = value.propagate_uncertainty({**self._merged_sigmas(), **(extra or {})}, max(points, 1))
         except ValueError as exc:
             message = str(exc)
             raise _DomainError(f"{message[0].upper()}{message[1:]}.", hint=_NO_ERR_HINT) from exc
@@ -419,7 +423,7 @@ class CGRMEngine:
             self._note(_UNCHECKED_NOTE)
         found = prop.pop("spread", None)
         if found is not None:
-            self._note(_HEAVY_NOTE if found.heavy else _NONLINEAR_NOTE)
+            self._note(_HEAVY_NOTE if found.heavy else _NONLINEAR_NOTE + ("" if points else _NONLINEAR_FIELD))
             if found.undefined >= 0.001:
                 self._note(
                     f"WARNING: the formula has no result for {100.0 * found.undefined:.2g}% of the range that the err of its "
@@ -461,7 +465,7 @@ class CGRMEngine:
             errs: list[float] = []
             for i, p in enumerate(val.items):
                 try:
-                    errs.append(self._uncertainty(p, results=len(val.items))["err_rss"])
+                    errs.append(self._uncertainty(p, points=len(val.items))["err_rss"])
                 except _DomainError as exc:
                     raise _DomainError(f"{exc.message} (value {i} of the list)", hint=exc.hint) from exc
             out["err_rss"] = errs

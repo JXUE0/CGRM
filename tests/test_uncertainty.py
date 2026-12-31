@@ -103,8 +103,21 @@ def test_the_same_question_gives_the_same_answer(eng):
     assert {**first, "latency_ms": 0} == {**second, "latency_ms": 0}
 
 
-def test_a_fit_refuses_readings_whose_err_is_not_a_standard_one(eng):
-    _let(eng, "x", [1, 2, 3, 4], 0)
-    _let(eng, "d", [0.0, 0.1, 0.2, 0.4], 0.5)
-    res = _calc(eng, "f = fit_line(x, d**2)")
-    assert res["code"] == "ERR_DOMAIN" and "declare y with its own err" in res["error"], res
+def test_a_fit_weighs_with_the_err_of_a_formula_that_bends(eng):
+    """The usual fits of a decay and of an inverse, with the err of ordinary readings."""
+    _let(eng, "t", [1, 2, 3, 4], 0)
+    _let(eng, "N", [100, 60, 37, 22], [5, 5, 3, 2])
+    errs = _calc(eng, "log(N)")["err_rss"]
+    _let(eng, "y", [math.log(n) for n in (100, 60, 37, 22)], errs)
+    bent, plain = _calc(eng, "fit_line(t, log(N))"), _calc(eng, "fit_line(t, y)")
+    for name in ("slope", "intercept"):
+        assert math.isclose(bent[name]["value"], plain[name]["value"], rel_tol=1e-12)
+        assert math.isclose(bent[name]["err_rss"], plain[name]["err_rss"], rel_tol=0.01)
+    assert "bends" in str(bent["notes"])
+
+
+def test_a_fit_refuses_a_point_without_useful_err(eng):
+    _let(eng, "t", [1, 2, 3, 4], 0)
+    _let(eng, "N", [100, 60, 37, 0.5], [5, 5, 3, 2])
+    res = _calc(eng, "f = fit_line(t, log(N))")
+    assert res["code"] == "ERR_DOMAIN" and "value 3 of y has no useful err" in res["error"], res
