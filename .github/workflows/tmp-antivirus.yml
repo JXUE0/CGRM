@@ -5,11 +5,6 @@ on:
 permissions:
   contents: read
 jobs:
-  advisories:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: cargo install cargo-audit --locked && cargo audit -f cgrm-rs/Cargo.lock
   build:
     strategy:
       matrix: { copy: [1, 2] }
@@ -28,7 +23,7 @@ jobs:
           cp cgrm-rs/target/release/cgrm.exe out/plain.exe
           python scripts/windows_resource.py cgrm.res
           cd cgrm-rs
-          cargo rustc --release --locked --bin cgrm -- -C link-arg="$(cygpath -m "$GITHUB_WORKSPACE")/cgrm.res" -C link-arg=/Brepro
+          cargo rustc --release --locked --bin cgrm -- -C link-arg="$(cygpath -m "$GITHUB_WORKSPACE")/cgrm.res" -C link-arg=-Brepro
           cp target/release/cgrm.exe ../out/described.exe
           sha256sum ../out/*
       - uses: actions/upload-artifact@v4

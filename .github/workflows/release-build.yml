@@ -41,7 +41,14 @@ jobs:
       - name: Test
         run: cargo test --locked --manifest-path cgrm-rs/Cargo.toml
       - name: Build
-        run: cargo build --release --locked --manifest-path cgrm-rs/Cargo.toml
+        # The resource says who made the program. /Brepro leaves out the build time, so the same source and
+        # compiler give the same file and anyone can check that a published program comes from this repo.
+        run: |
+          python scripts/windows_resource.py cgrm.res
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo rustc --release --locked --bin cgrm --manifest-path cgrm-rs/Cargo.toml -- -C "link-arg=$PWD\cgrm.res" -C link-arg=/Brepro
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          (Get-FileHash cgrm-rs/target/release/cgrm.exe).Hash
       - name: Try the program
         run: python scripts/check_release.py cgrm-rs/target/release/cgrm.exe
       - name: Package

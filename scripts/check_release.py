@@ -378,11 +378,23 @@ def needs_nothing_installed(p):
     need(not found, f"depends on {found}")
 
 
+def described_to_windows(p):
+    """Windows and antivirus programs trust a file less when it does not say who made it."""
+    data = Path(p.path).read_bytes()
+    if data[:2] != b"MZ":
+        return "not a Windows program, skipped"
+    for name, value in {"CompanyName": "Xue Studios LLC", "ProductName": "CGRM", "FileVersion": source_version()}.items():
+        pattern = re.escape(name.encode("utf-16-le")) + rb"\0{2,6}" + re.escape(f"{value}\0".encode("utf-16-le"))
+        need(re.search(pattern, data), f"{name} is not {value}")
+    need(b'level="asInvoker"' in data, "the manifest does not say that it needs no privileges")
+
+
 CHECKS = [
-    version_shown, needs_nothing_installed, pendulum, counting_words, mixed_units_are_refused, case_sensitive_names,
+    version_shown, needs_nothing_installed, described_to_windows, pendulum, counting_words, mixed_units_are_refused, case_sensitive_names,
     i_is_a_variable, correlated_results, solve_at_small_scale, small_values_differ, integral_keeps_unit, divergent_integral,
     temperature_difference, exact_addition, constants_2022, constants_are_read_only, deep_nesting,
-    margin_of_a_curved_formula, units_as_people_write_them, bind_with_code, peak_at_the_end_of_an_interval,
+    margin_of_a_curved_formula, units_as_people_write_them, bind_with_code,
+    peak_at_the_end_of_an_interval,
     atomic_weights, shared_cases, shared_uncertainty_cases,
     mcp_server, mcp_config, proxy_server,
 ]
