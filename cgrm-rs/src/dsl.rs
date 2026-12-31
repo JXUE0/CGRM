@@ -107,6 +107,19 @@ enum Tok {
     Eof,
 }
 
+impl std::fmt::Display for Tok {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Hex(v) => write!(f, "0x{v:x}"),
+            Self::Num(v) => write!(f, "{v}"),
+            Self::Str(s) => write!(f, "\"{s}\""),
+            Self::Ident(s) | Self::Kw(s) | Self::Op(s) => f.write_str(s),
+            Self::Sep => f.write_str(";"),
+            Self::Eof => f.write_str("the end of the code"),
+        }
+    }
+}
+
 fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
     let chars: Vec<char> = src.chars().collect();
     let n = chars.len();
@@ -151,7 +164,7 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
                 return Err("Invalid hex literal '0x'.".into());
             }
             let s: String = chars[start..i].iter().collect();
-            let v = u64::from_str_radix(&s, 16).map_err(|e| format!("Invalid hex 0x{s}: {e}"))?;
+            let v = u64::from_str_radix(&s, 16).map_err(|_| format!("Hex number '0x{s}' is longer than 64 bits."))?;
             out.push(Tok::Hex(v));
             continue;
         }
@@ -171,6 +184,9 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
             }
             let s: String = chars[start..i].iter().collect();
             let v: f64 = s.parse().map_err(|_| format!("Invalid number '{s}'."))?;
+            if !v.is_finite() {
+                return Err(format!("Number '{s}' is too large for float64."));
+            }
             out.push(Tok::Num(v));
             continue;
         }
@@ -180,6 +196,10 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
                 i += 1;
             }
             let s: String = chars[start..i].iter().collect();
+            if i - start > 64 {
+                let first: String = s.chars().take(20).collect();
+                return Err(format!("The name '{first}...' is longer than 64 characters."));
+            }
             if matches!(s.as_str(), "and" | "or" | "not") {
                 out.push(Tok::Kw(s));
             } else {
@@ -263,7 +283,7 @@ impl Parser {
                 self.eat();
                 Ok(())
             }
-            other => Err(format!("Expected '{expected}', got {other:?}.")),
+            other => Err(format!("Expected '{expected}', got '{other}'.")),
         }
     }
 
@@ -281,7 +301,7 @@ impl Parser {
                     self.eat();
                 }
             } else if *self.peek(0) != Tok::Eof {
-                return Err(format!("Expected ';' or newline, got {:?}.", self.peek(0)));
+                return Err(format!("Expected ';' or newline, got '{}'.", self.peek(0)));
             }
         }
         if stmts.is_empty() {
@@ -518,7 +538,7 @@ impl Parser {
                 }
                 Ok(DslExpr::Ast(AstExpr::Var { name }))
             }
-            other => Err(format!("Unexpected token {other:?} in DSL.")),
+            other => Err(format!("Unexpected token '{other}' in DSL.")),
         }
     }
 
@@ -573,7 +593,7 @@ impl Parser {
                 Tok::Ident(s) => s,
                 other => {
                     return Err(format!(
-                        "molar_mass() expects a chemical formula like molar_mass(H2O) or molar_mass(\"Ca(OH)2\"), got {other:?}."
+                        "molar_mass() expects a chemical formula like molar_mass(H2O) or molar_mass(\"Ca(OH)2\"), got '{other}'."
                     ))
                 }
             };
@@ -658,7 +678,7 @@ impl Parser {
         }
         if VARIADIC_FUNCS.contains(&name) {
             if args.len() < 2 {
-                return Err(format!("Function '{name}' expects >=2 arguments, got {}.", args.len()));
+                return Err(format!("Function '{name}' expects at least 2 arguments, got {}.", args.len()));
             }
             let mut it = args.into_iter();
             let mut acc = it.next().unwrap();
@@ -680,7 +700,7 @@ impl Parser {
 
 pub fn parse_dsl_program(code: &str) -> Result<Vec<DslStatement>, String> {
     if code.trim().is_empty() {
-        return Err("DSL 'code' must be non-empty.".into());
+        return Err("DSL 'code' must be a non-empty string.".into());
     }
     if code.len() > 4096 {
         return Err("DSL 'code' exceeds 4096 character limit.".into());

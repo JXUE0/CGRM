@@ -25,12 +25,22 @@ class PhysicalBoundError(ValueError):
     """Raised when an assertion violates a fundamental physical bound (e.g., T < 0 K)."""
 
 
+# Largest exponent of a base unit. Physics needs far smaller ones, and the native core stores them in 32 bits.
+_MAX_EXPONENT = 99
+
+
+def _checked(*dims: int) -> Dims:
+    if max(map(abs, dims)) > _MAX_EXPONENT:
+        raise DimensionError(f"A unit has an exponent beyond {_MAX_EXPONENT}.")
+    return dims  # type: ignore[return-value]
+
+
 def dims_add(a: Dims, b: Dims) -> Dims:
-    return (a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3], a[4] + b[4], a[5] + b[5], a[6] + b[6])
+    return _checked(a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3], a[4] + b[4], a[5] + b[5], a[6] + b[6])
 
 
 def dims_sub(a: Dims, b: Dims) -> Dims:
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3], a[4] - b[4], a[5] - b[5], a[6] - b[6])
+    return _checked(a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3], a[4] - b[4], a[5] - b[5], a[6] - b[6])
 
 
 def dims_neg(a: Dims) -> Dims:
@@ -49,7 +59,7 @@ def dims_scale(a: Dims, factor: float) -> Dims:
                 f"Fractional SI dimension from exponent {factor} on [{format_dims(a)}]."
             )
         out.append(int(rounded))
-    return (out[0], out[1], out[2], out[3], out[4], out[5], out[6])
+    return _checked(*out)
 
 
 def dims_sqrt(a: Dims) -> Dims:
@@ -73,7 +83,6 @@ _CANONICAL_DIMS: dict[Dims, str] = {
     (0, 0, 0, 0, 1, 0, 0): "K",
     (0, 0, 0, 0, 0, 1, 0): "mol",
     (0, 0, 0, 0, 0, 0, 1): "cd",
-    (0, 0, -1, 0, 0, 0, 0): "Hz",
     (1, 0, -1, 0, 0, 0, 0): "m/s",
     (1, 0, -2, 0, 0, 0, 0): "m/s^2",
     (1, 1, -2, 0, 0, 0, 0): "N",
@@ -191,6 +200,11 @@ _SI_PREFIXES: dict[str, float] = {
     "T": 1e12,
 }
 
+# A dot or a space between units is a product, as in SI.
+_UNIT_SIGNS = str.maketrans({"·": " ", "⋅": " ", "×": " ", "μ": "µ", "Ω": "ohm", "\u2126": "ohm"})
+_SUPERSCRIPTS = str.maketrans("⁻⁰¹²³⁴⁵⁶⁷⁸⁹", "-0123456789")
+_SUPERSCRIPT_RX = re.compile("[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+")
+
 _UNIT_TOK_RX = re.compile(r"\s*(\*\*|[*/^()]|-?\d+|[A-Za-zµ][A-Za-zµ_]*)\s*")
 
 
@@ -206,6 +220,13 @@ def _lookup_unit_atom(sym: str) -> tuple[float, Dims]:
     raise DimensionError(f"Unknown SI unit symbol '{sym}'.")
 
 
+def _power(scale: float, exp: int) -> float:
+    try:
+        return scale ** max(-_MAX_EXPONENT, min(_MAX_EXPONENT, exp))
+    except OverflowError:
+        return math.inf
+
+
 def parse_unit(unit_str: str) -> UnitSpec:
     """Parse an SI unit expression (e.g. 'm/s^2', 'J/(mol*K)', 'km', 'degC', 'eV') into UnitSpec.
 
@@ -219,6 +240,7 @@ def parse_unit(unit_str: str) -> UnitSpec:
     if s == "K":
         return UnitSpec(scale=1.0, dims=(0, 0, 0, 0, 1, 0, 0), offset=0.0, is_temperature_abs=True)
 
+    s = _SUPERSCRIPT_RX.sub(lambda m: "^" + m.group().translate(_SUPERSCRIPTS), s.translate(_UNIT_SIGNS)).strip()
     tokens: list[str] = []
     pos = 0
     while pos < len(s):
@@ -233,15 +255,26 @@ def parse_unit(unit_str: str) -> UnitSpec:
     def parse_expr() -> tuple[float, Dims]:
         nonlocal idx
         scale, dims = parse_factor()
-        while idx < len(tokens) and tokens[idx] in ("*", "/"):
+        divided = False
+        while idx < len(tokens):
             op = tokens[idx]
-            idx += 1
+            if op in ("*", "/"):
+                divided = divided or op == "/"
+                idx += 1
+            elif op == "(" or op[0].isalpha():
+                if divided:
+                    raise DimensionError(
+                        f"'{unit_str}' can be read in two ways; put the units after '/' in parentheses, as in 'J/(kg*K)'."
+                    )
+                op = "*"
+            else:
+                break
             rs, rd = parse_factor()
             if op == "*":
                 scale *= rs
                 dims = dims_add(dims, rd)
             else:
-                scale /= rs
+                scale = scale / rs if rs else math.inf
                 dims = dims_sub(dims, rd)
         return scale, dims
 
@@ -257,8 +290,8 @@ def parse_unit(unit_str: str) -> UnitSpec:
             except ValueError as exc:
                 raise DimensionError(f"Unit exponent must be an integer, got '{tokens[idx]}'.") from exc
             idx += 1
-            scale = scale ** exp
-            dims = dims_scale(dims, float(exp))
+            dims = _checked(*(e * exp for e in dims))
+            scale = _power(scale, exp)
         return scale, dims
 
     def parse_atom() -> tuple[float, Dims]:
@@ -282,6 +315,8 @@ def parse_unit(unit_str: str) -> UnitSpec:
     scale, dims = parse_expr()
     if idx != len(tokens):
         raise DimensionError(f"Unexpected token '{tokens[idx]}' in unit '{unit_str}'.")
+    if not (math.isfinite(scale) and scale > 0.0):
+        raise DimensionError(f"The unit '{unit_str}' is too large or too small for float64.")
     return UnitSpec(scale=scale, dims=dims)
 
 
@@ -333,23 +368,23 @@ PERIODIC_TABLE: dict[str, tuple[int, str, float]] = {
     "C": (6, "Carbon", 12.011),
     "N": (7, "Nitrogen", 14.007),
     "O": (8, "Oxygen", 15.999),
-    "F": (9, "Fluorine", 18.998403163),
+    "F": (9, "Fluorine", 18.998403162),
     "Ne": (10, "Neon", 20.1797),
     "Na": (11, "Sodium", 22.98976928),
     "Mg": (12, "Magnesium", 24.305),
-    "Al": (13, "Aluminium", 26.9815385),
+    "Al": (13, "Aluminium", 26.9815384),
     "Si": (14, "Silicon", 28.085),
     "P": (15, "Phosphorus", 30.973761998),
     "S": (16, "Sulfur", 32.06),
     "Cl": (17, "Chlorine", 35.45),
-    "Ar": (18, "Argon", 39.948),
+    "Ar": (18, "Argon", 39.95),
     "K": (19, "Potassium", 39.0983),
     "Ca": (20, "Calcium", 40.078),
-    "Sc": (21, "Scandium", 44.955908),
+    "Sc": (21, "Scandium", 44.955907),
     "Ti": (22, "Titanium", 47.867),
     "V": (23, "Vanadium", 50.9415),
     "Cr": (24, "Chromium", 51.9961),
-    "Mn": (25, "Manganese", 54.938044),
+    "Mn": (25, "Manganese", 54.938043),
     "Fe": (26, "Iron", 55.845),
     "Co": (27, "Cobalt", 58.933194),
     "Ni": (28, "Nickel", 58.6934),
@@ -363,13 +398,13 @@ PERIODIC_TABLE: dict[str, tuple[int, str, float]] = {
     "Kr": (36, "Krypton", 83.798),
     "Rb": (37, "Rubidium", 85.4678),
     "Sr": (38, "Strontium", 87.62),
-    "Y": (39, "Yttrium", 88.90584),
-    "Zr": (40, "Zirconium", 91.224),
+    "Y": (39, "Yttrium", 88.905838),
+    "Zr": (40, "Zirconium", 91.222),
     "Nb": (41, "Niobium", 92.90637),
     "Mo": (42, "Molybdenum", 95.95),
     "Tc": (43, "Technetium", 98.0),
     "Ru": (44, "Ruthenium", 101.07),
-    "Rh": (45, "Rhodium", 102.90550),
+    "Rh": (45, "Rhodium", 102.90549),
     "Pd": (46, "Palladium", 106.42),
     "Ag": (47, "Silver", 107.8682),
     "Cd": (48, "Cadmium", 112.414),
@@ -388,22 +423,22 @@ PERIODIC_TABLE: dict[str, tuple[int, str, float]] = {
     "Pm": (61, "Promethium", 145.0),
     "Sm": (62, "Samarium", 150.36),
     "Eu": (63, "Europium", 151.964),
-    "Gd": (64, "Gadolinium", 157.25),
-    "Tb": (65, "Terbium", 158.92535),
+    "Gd": (64, "Gadolinium", 157.249),
+    "Tb": (65, "Terbium", 158.925354),
     "Dy": (66, "Dysprosium", 162.500),
-    "Ho": (67, "Holmium", 164.93033),
+    "Ho": (67, "Holmium", 164.930329),
     "Er": (68, "Erbium", 167.259),
-    "Tm": (69, "Thulium", 168.93422),
+    "Tm": (69, "Thulium", 168.934219),
     "Yb": (70, "Ytterbium", 173.045),
-    "Lu": (71, "Lutetium", 174.9668),
-    "Hf": (72, "Hafnium", 178.49),
+    "Lu": (71, "Lutetium", 174.96669),
+    "Hf": (72, "Hafnium", 178.486),
     "Ta": (73, "Tantalum", 180.94788),
     "W": (74, "Tungsten", 183.84),
     "Re": (75, "Rhenium", 186.207),
     "Os": (76, "Osmium", 190.23),
     "Ir": (77, "Iridium", 192.217),
     "Pt": (78, "Platinum", 195.084),
-    "Au": (79, "Gold", 196.966569),
+    "Au": (79, "Gold", 196.966570),
     "Hg": (80, "Mercury", 200.592),
     "Tl": (81, "Thallium", 204.38),
     "Pb": (82, "Lead", 207.2),
@@ -446,6 +481,21 @@ PERIODIC_TABLE: dict[str, tuple[int, str, float]] = {
 }
 
 
+# Elements without a standard atomic weight: the table has the mass number of one isotope.
+_NO_STANDARD_WEIGHT = frozenset(
+    "Tc Pm Po At Rn Fr Ra Ac Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og".split()
+)
+
+
+def molar_mass_note(formula: str) -> str | None:
+    """Say when a molar mass counts an element that has no standard atomic weight."""
+    symbols = dict.fromkeys(re.findall(r"[A-Z][a-z]*", formula))
+    if not (missing := [s for s in symbols if s in _NO_STANDARD_WEIGHT]):
+        return None
+    used = ", ".join(f"{s} = {PERIODIC_TABLE[s][2]:g}" for s in missing)
+    return f"No standard atomic weight exists for {', '.join(missing)}; the mass number of one isotope was used ({used})"
+
+
 def compute_molar_mass_kg_per_mol(formula: str) -> float:
     """Parse a chemical formula (e.g., 'H2O', 'Ca(OH)2', 'C6H12O6') and return SI molar mass in kg/mol."""
     s = formula.strip()
@@ -463,6 +513,8 @@ def compute_molar_mass_kg_per_mol(formula: str) -> float:
                 sub = parse_group()
                 if pos >= n or s[pos] != ")":
                     raise ValueError(f"Unclosed '(' in chemical formula '{formula}'.")
+                if sub == 0.0:
+                    raise ValueError(f"Empty '()' in chemical formula '{formula}'.")
                 pos += 1
                 mult = parse_count()
                 mass += sub * mult
@@ -483,10 +535,12 @@ def compute_molar_mass_kg_per_mol(formula: str) -> float:
     def parse_count() -> int:
         nonlocal pos
         start = pos
-        while pos < n and s[pos].isdigit():
+        while pos < n and s[pos] in "0123456789":
             pos += 1
         if start == pos:
             return 1
+        if pos - start > 6:
+            raise ValueError(f"The count '{s[start:pos]}' is too large.")
         val = int(s[start:pos])
         if val <= 0:
             raise ValueError(f"Stoichiometric count must be positive in '{formula}'.")

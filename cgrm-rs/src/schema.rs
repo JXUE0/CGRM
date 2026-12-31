@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use unicode_normalization::UnicodeNormalization;
 
+use crate::science::MAX_UNIT_CHARS;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CgrmError {
     pub code: String,
@@ -176,6 +178,11 @@ pub const BINARY_OPS: &[&str] = &[
 ];
 pub const STATE_ACTIONS: &[&str] = &["list_entities", "clear", "stats", "verify"];
 
+/// Names as the Python engine writes them: ['a', 'b'].
+fn quoted(names: &[String]) -> String {
+    format!("[{}]", names.iter().map(|n| format!("'{n}'")).collect::<Vec<_>>().join(", "))
+}
+
 fn close_matches<'a, I>(token: &str, candidates: I, n: usize) -> Vec<String>
 where
     I: IntoIterator<Item = &'a String>,
@@ -226,7 +233,7 @@ where
     if close.is_empty() {
         "Declare it first with assert.".into()
     } else {
-        format!("Similar: {close:?}")
+        format!("Similar: {}", quoted(&close))
     }
 }
 
@@ -405,6 +412,13 @@ where
                     None,
                 ));
             }
+            if unit.as_ref().is_some_and(|u| u.chars().count() > MAX_UNIT_CHARS) {
+                return Err(CgrmError::new(
+                    "ERR_SYNTAX",
+                    format!("Field 'unit' has at most {MAX_UNIT_CHARS} characters."),
+                    None,
+                ));
+            }
             let errs = match err {
                 Some(Uncertainty::One(ev)) => std::slice::from_ref(ev),
                 Some(Uncertainty::Each(list)) => list.as_slice(),
@@ -514,7 +528,7 @@ where
                     let hint = if close.is_empty() {
                         "Run state(list_entities) or declare it with assert.".into()
                     } else {
-                        format!("Similar in memory: {close:?}")
+                        format!("Similar in memory: {}", quoted(&close))
                     };
                     return Err(CgrmError::new(
                         "ERR_UNKNOWN_ENTITY",

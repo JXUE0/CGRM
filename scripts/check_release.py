@@ -48,9 +48,13 @@ class Program:
 
     def exec(self, *commands):
         """Run the commands in one call and return the last result."""
-        run = subprocess.run([self.path, "exec", json.dumps(list(commands))], capture_output=True, timeout=60)
+        return self.run(commands)[-1]
+
+    def run(self, commands):
+        """Run the commands in one call and return every result."""
+        run = subprocess.run([self.path, "exec", json.dumps(list(commands), ensure_ascii=False)], capture_output=True, timeout=60)
         need(run.returncode == 0, f"exit code {run.returncode}: {run.stderr.decode('utf-8', 'replace')}")
-        return json.loads(run.stdout.decode("utf-8"))[-1]
+        return json.loads(run.stdout.decode("utf-8"))
 
 
 def source_version():
@@ -141,7 +145,7 @@ def pendulum(p):
 
 def counting_words(p):
     res = p.exec(declare("n", 1200, unit="count", err=35), declare("t", 1, unit="minutes"), evaluate("n / t"))
-    need(close(res.get("value"), 20) and res.get("unit") == "Hz" and close(res.get("err_rss"), 35 / 60), res)
+    need(close(res.get("value"), 20) and res.get("unit") == "1/s" and close(res.get("err_rss"), 35 / 60), res)
 
 
 def mixed_units_are_refused(p):
@@ -162,11 +166,70 @@ def deep_nesting(p):
     need(close(p.exec(evaluate(code)).get("value"), 1), "nested integrals")
 
 
-def shared_data_cases(p):
-    """The same file that both engines run: statistics, fits and tests against NIST and other sources."""
-    cases = json.loads((ROOT / "tests" / "data_cases.json").read_text(encoding="utf-8"))
+def margin_of_a_curved_formula(p):
+    """The first derivative of x**2 is zero at 0, so 1.2.0 said that the result had no uncertainty."""
+    res = p.exec(declare("x", 0, err=0.5), evaluate("x**2"))
+    need(res.get("value") == 0 and close(res.get("err_rss"), math.sqrt(2) / 4, 0.02), res)
+    need(close(res["nonlinear"]["mean"], 0.25, 0.02) and res.get("notes"), res)
+    low, high = res["nonlinear"]["interval_95"]
+    need(0 <= low < 0.001 and close(high, 1.256, 0.03), res)  # chi-square, 1 degree of freedom, 97.5% / 4
+
+
+def units_as_people_write_them(p):
+    for unit, value, si in (("J/(kg K)", 4186, 4186), ("N·m", 3, 3), ("m/s²", 9.8, 9.8), ("kΩ", 2, 2000), ("μF", 47, 47e-6)):
+        res = p.exec(declare("q", value, unit=unit))
+        need(close(res.get("value"), si), f"{unit}: {res}")
+    heat = p.exec(declare("c", 4186, unit="J/(kg K)"), declare("m", 1, unit="kg"), declare("dT", 10, unit="delta_K"),
+                  evaluate("c * m * dT"))
+    need(close(heat.get("value"), 41860) and heat.get("unit") == "J", heat)
+    res = p.exec(declare("c", 4186, unit="J/kg K"))
+    need(res.get("ok") is False and "(" in res["error"], res)
+
+
+def bind_with_code(p):
+    res = p.exec(declare("z", 5), evaluate("3**2", bind="z"), evaluate("z*2"))
+    need(res.get("value") == 18, res)
+
+
+def peak_at_the_end_of_an_interval(p):
+    res = p.exec(evaluate("integrate(exp(-x**2), x, 0, 1e6)"))
+    need(close(res.get("value"), math.sqrt(math.pi) / 2, 1e-9), res)
+
+
+def atomic_weights(p):
+    weights = json.loads((ROOT / "tests" / "atomic_weights.json").read_text(encoding="utf-8"))
+    run = p.run([evaluate(f"molar_mass({symbol})") for symbol in weights])
+    for (symbol, want), res in zip(weights.items(), run, strict=True):
+        need(close(res.get("value"), want / 1000, 1e-9), f"{symbol}: {res}")
+    return f"{len(weights)} elements"
+
+
+def shared_uncertainty_cases(p):
+    """The margins that both engines are tested with, against exact values."""
+    cases = json.loads((ROOT / "tests" / "uncertainty_cases.json").read_text(encoding="utf-8"))
     for case in cases:
         res = p.exec(*case["setup"], evaluate(case["code"]))
+        if "error" in case:
+            need(res.get("code") == case["error"] and case["contains"] in res["error"], f"{case['name']}: {res}")
+            continue
+        need(res.get("ok") is True, f"{case['name']}: {res}")
+        if "err_rss" in case:
+            need(abs(res["err_rss"] - case["err_rss"]) <= max(case["rel"] * case["err_rss"], 1e-15), f"{case['name']}: {res}")
+            need(("nonlinear" in res) != case.get("exact", False), f"{case['name']}: {res}")
+        if "mean" in case:
+            need(abs(res["nonlinear"]["mean"] - case["mean"]) <= 0.02 * case["err_rss"], f"{case['name']}: {res}")
+        for text in case.get("notes", []):
+            need(any(text in note for note in res["notes"]), f"{case['name']}: {res}")
+    return f"{len(cases)} cases"
+
+
+def shared_cases(p):
+    """The same files that both engines run: limits, statistics, fits and tests against NIST and other sources."""
+    cases = []
+    for name in ("data_cases.json", "engine_cases.json"):
+        cases += json.loads((ROOT / "tests" / name).read_text(encoding="utf-8"))
+    for case in cases:
+        res = p.exec(*case["setup"], case.get("command") or evaluate(case["code"]))
         if "error" in case:
             need(res.get("code") == case["error"] and case.get("contains", "") in res["error"], f"{case['name']}: {res}")
             continue
@@ -178,6 +241,8 @@ def shared_data_cases(p):
             number = isinstance(want, (int, float)) and not isinstance(want, bool)
             same = isinstance(got, (int, float)) and abs(got - want) <= case["rel"] * abs(want) if number else got == want
             need(same, f"{case['name']}: {path} is {got}, expected {want}")
+        for text in case.get("notes", []):
+            need(any(text in note for note in res.get("notes", [])), f"{case['name']}: {res}")
     return f"{len(cases)} cases"
 
 
@@ -192,6 +257,8 @@ def mcp_server(p):
         ("tools/call", {"name": "cgrm_assert", "arguments": {"s": "x", "r": "v", "o": [1, 2, 3], "unit": "s"}}),
         ("tools/call", {"name": "cgrm_assert", "arguments": {"s": "y", "r": "v", "o": [2.1, 3.9, 6.2], "unit": "m"}}),
         ("tools/call", {"name": "cgrm_eval", "arguments": {"code": "f = fit_line(x, y)"}}),
+        # Some clients send null for what the model left out.
+        ("tools/call", {"name": "cgrm_assert", "arguments": {"s": "n", "r": "v", "o": 5, "unit": None, "err": None}}),
     ]
     lines = [json.dumps({"jsonrpc": "2.0", "id": n, "method": m, "params": a}) for n, (m, a) in enumerate(calls)]
     # A real client also sends this notification, and Windows clients may end lines with CRLF.
@@ -206,6 +273,7 @@ def mcp_server(p):
     need(period["unit"] == "s" and close(period["value"], 2 * math.pi * math.sqrt(1.45 / 9.80665)), period)
     fit = json.loads(replies[6]["result"]["content"][0]["text"])
     need(close(fit["bound_vars"]["f_slope"]["value"], 2.05) and fit["bound_vars"]["f_slope"]["unit"] == "m/s", fit)
+    need('"value":5' in replies[7]["result"]["content"][0]["text"], replies[7])
 
 
 def mcp_config(p):
@@ -286,6 +354,7 @@ def proxy_server(p):
         _, reply = ask("Pendulum L = 145 +/- 0.4 cm, find period T.")
         need(reply["x_cgrm_backpack"]["trace"][0]["results"][0]["code"] == "ERR_SYNTAX", reply)
         need(call("GET", "/health")[0] == 200, "the proxy must survive an oversized expression")
+        need(call("POST", "/v1/chat/completions", b"[]")[0] == 400, "a body that is not an object")
     finally:
         proxy.kill()
         proxy.wait()
@@ -312,7 +381,9 @@ def needs_nothing_installed(p):
 CHECKS = [
     version_shown, needs_nothing_installed, pendulum, counting_words, mixed_units_are_refused, case_sensitive_names,
     i_is_a_variable, correlated_results, solve_at_small_scale, small_values_differ, integral_keeps_unit, divergent_integral,
-    temperature_difference, exact_addition, constants_2022, constants_are_read_only, deep_nesting, shared_data_cases,
+    temperature_difference, exact_addition, constants_2022, constants_are_read_only, deep_nesting,
+    margin_of_a_curved_formula, units_as_people_write_them, bind_with_code, peak_at_the_end_of_an_interval,
+    atomic_weights, shared_cases, shared_uncertainty_cases,
     mcp_server, mcp_config, proxy_server,
 ]
 

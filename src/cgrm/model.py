@@ -14,6 +14,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from cgrm.dual import DualNumber, source_name
+from cgrm.spread import Curve
 
 torch.set_default_dtype(torch.float32)
 
@@ -144,6 +145,20 @@ def extract_spanish_conceptnet_tsv(
         print(f"  ├─ {r_name:12s}: {len(items):,} enlaces")
         final_triples.extend(items)
     return final_triples
+
+
+def _out_of_range(given: float, stored: float) -> bool:
+    """Whether a number left the range of float64 when it was converted to SI."""
+    return not math.isfinite(stored) or (stored == 0.0 and given != 0.0)
+
+
+def _range_error(name: str) -> dict:
+    return {
+        "ok": False,
+        "code": "ERR_DOMAIN",
+        "message": f"'{name}' is too large or too small for float64 in SI units.",
+        "hint": None,
+    }
 
 
 # =====================================================================
@@ -305,8 +320,8 @@ class CGRMCompleteModel(nn.Module):
         self.scalar_store: dict[str, tuple[str, float]] = {}
         self.scalar_err_store: dict[str, float] = {}
         self.scalar_dims_store: dict[str, tuple[int, int, int, int, int, int, int]] = {}
-        # Bound results: derivatives with respect to the measured variables they came from.
-        self.scalar_partials_store: dict[str, dict[str, float]] = {}
+        # Bound results, with what ties them to the measured variables they came from.
+        self.scalar_bound_store: dict[str, DualNumber] = {}
         # Uncertainty of measurements that were replaced while a bound result still depends on them.
         self.retired_err_store: dict[str, float] = {}
         # Lists of data: name -> (relation, points, SI dimensions). Point i with an err is the source name[i].
@@ -365,7 +380,7 @@ class CGRMCompleteModel(nn.Module):
             self.P_inv_64.copy_((1.0 / 1e-4) * torch.eye(self.dim, dtype=torch.float64))
         self.scalar_store = dict(checkpoint.get("scalar_store", {}))
         self.scalar_err_store = dict(checkpoint.get("scalar_err_store", {}))
-        self.scalar_partials_store = {}
+        self.scalar_bound_store = {}
         self.retired_err_store = {}
         self.list_store = {}
         self.source_err_store = {}
@@ -517,41 +532,49 @@ class CGRMCompleteModel(nn.Module):
             return concept
         return w
 
-    def _retire_sources(self, name: str, new_partials: list[dict[str, float]]) -> list[dict[str, float]]:
+    def _retire_sources(self, name: str, new: list[DualNumber]) -> list[DualNumber]:
         """Detach results that depend on ``name`` before ``name`` takes a new value.
 
         They keep the old measurement under the id ``name@N`` (``name@N[i]`` for a point of a list), so it stays
-        correlated among them and independent of the new one. Returns ``new_partials`` with the same renaming.
+        correlated among them and independent of the new one. Returns ``new`` with the same renaming.
         """
-        stored = [p for k, p in self.scalar_partials_store.items() if k != name]
-        stored += [x.partials for k, (_, points, _) in self.list_store.items() if k != name for x in points]
         errs = {k: e for k, e in self.source_err_store.items() if source_name(k) == name}
         errs[name] = self.scalar_err_store.get(name, 0.0)
-        used = {k for p in (*stored, *new_partials) for k in p if k in errs}
+        used = {k for x in new for k in x.sources if k in errs}
+        for k, x in self.scalar_bound_store.items():
+            if k != name:
+                used.update(x.sources & errs.keys())
+        for k, (_, points, _) in self.list_store.items():
+            if k != name:
+                used.update(source for x in points for source in x.sources & errs.keys())
         for key in errs:
             self.source_err_store.pop(key, None)
         if not used:
-            return new_partials
+            return new
         taken = {source_name(k) for k in self.retired_err_store}
         n = 1
         while f"{name}@{n}" in taken:
             n += 1
         renamed = {k: f"{name}@{n}{k[len(name):]}" for k in used}
-        for old, new in renamed.items():
-            self.retired_err_store[new] = errs[old]
-        for partials in stored:
-            for old in [k for k in partials if k in renamed]:
-                partials[renamed[old]] = partials.pop(old)
-        return [{renamed.get(k, k): g for k, g in p.items()} for p in new_partials]
+        for old, fresh in renamed.items():
+            self.retired_err_store[fresh] = errs[old]
+        done: dict[int, Curve] = {}
+        for k, x in self.scalar_bound_store.items():
+            if k != name:
+                self.scalar_bound_store[k] = x.renamed(renamed, done)
+        for k, (rel, points, dims) in self.list_store.items():
+            if k != name:
+                self.list_store[k] = (rel, [x.renamed(renamed, done) for x in points], dims)
+        return [x.renamed(renamed, done) for x in new]
 
     def _drop_unused_sources(self) -> None:
         if self.retired_err_store:
-            in_use = {k for p in self.scalar_partials_store.values() for k in p}
-            in_use.update(k for _, points, _ in self.list_store.values() for x in points for k in x.partials)
+            in_use = {k for x in self.scalar_bound_store.values() for k in x.sources}
+            in_use.update(k for _, points, _ in self.list_store.values() for x in points for k in x.sources)
             self.retired_err_store = {k: e for k, e in self.retired_err_store.items() if k in in_use}
 
     def _forget_scalar(self, name: str) -> None:
-        for store in (self.scalar_store, self.scalar_err_store, self.scalar_dims_store, self.scalar_partials_store):
+        for store in (self.scalar_store, self.scalar_err_store, self.scalar_dims_store, self.scalar_bound_store):
             store.pop(name, None)
 
     def _release_name(self, name: str) -> None:
@@ -587,8 +610,9 @@ class CGRMCompleteModel(nn.Module):
         if name in CODATA_CONSTANTS:
             return self._read_only_error(name)
         errs = [0.0 if err is None else float(e) for e in (err if isinstance(err, list) else [err or 0.0] * len(values))]
+        given = errs
         dims = ZERO_DIMS
-        points = [float(v) for v in values]
+        points = declared = [float(v) for v in values]
         if unit is not None:
             try:
                 spec = parse_unit(unit)
@@ -599,6 +623,7 @@ class CGRMCompleteModel(nn.Module):
                     "message": str(exc),
                     "hint": "Use valid SI units such as 'm', 'kg', 's', 'm/s^2', 'J', 'K', 'degC', 'mol', 'eV'. A plain number takes no unit.",
                 }
+            declared = [v + spec.offset for v in points]
             points = [v * spec.scale + spec.offset for v in points]
             errs = [e * abs(spec.scale) for e in errs]
             dims = spec.dims
@@ -609,8 +634,8 @@ class CGRMCompleteModel(nn.Module):
                     "message": f"Physical bound violation: '{name}' has an absolute temperature of {min(points):.4f} K < 0 K.",
                     "hint": "For temperature differences use unit 'delta_degC' or 'delta_K'.",
                 }
-        if not all(math.isfinite(v) for v in (*points, *errs)):
-            return {"ok": False, "code": "ERR_DOMAIN", "message": f"Non-finite value in '{name}'.", "hint": None}
+        if any(_out_of_range(a, b) for a, b in (*zip(declared, points), *zip(given, errs))):
+            return _range_error(name)
 
         items = [DualNumber(v, {f"{name}[{i}]": 1.0} if e > 0.0 else {}) for i, (v, e) in enumerate(zip(points, errs))]
         sources = {f"{name}[{i}]": e for i, e in enumerate(errs) if e > 0.0}
@@ -659,8 +684,7 @@ class CGRMCompleteModel(nn.Module):
         name = self._scalar_key_to_store(s)
         if name in CODATA_CONSTANTS:
             return self._read_only_error(name)
-        partials = self._retire_sources(name, [dict(x.partials) for x in items])
-        self._store_list(name, "bound", [DualNumber(x.val, p) for x, p in zip(items, partials)], dims, {})
+        self._store_list(name, "bound", self._retire_sources(name, items), dims, {})
         return {"ok": True, "kind": "list", "entity": name}
 
     def bind_record(
@@ -679,21 +703,20 @@ class CGRMCompleteModel(nn.Module):
                 return self._read_only_error(target)
             if len(target) > 64:
                 return {"ok": False, "code": "ERR_DOMAIN", "message": f"The name '{target}' is too long.", "hint": None}
-        partials = self._retire_sources(name, [dict(v.partials) if isinstance(v, DualNumber) else {} for _, v, _ in fields])
+        values = self._retire_sources(name, [DualNumber.lift(v) for _, v, _ in fields])
         self._release_name(name)
         self._forget_scalar(name)
         self.source_err_store.update({f"{name}{k}": e for k, e in sources.items()})
+        own = {k: f"{name}{k}" for k in sources}
+        done: dict[int, Curve] = {}
         retired = dict(self.retired_err_store)
-        for (field, value, dims), p in zip(fields, partials):
-            target = parts[field]
+        for (field, _, dims), value in zip(fields, values):
             self.retired_err_store.update(retired)  # still needed by the fields that are not stored yet
-            if isinstance(value, DualNumber):
-                own = {f"{name}{k}" if k.startswith("[") else k: g for k, g in p.items()}
-                sigmas = {**self.scalar_err_store, **self.retired_err_store, **self.source_err_store}
-                err = float(DualNumber(value.val, own).propagate_uncertainty(sigmas)["err_rss"])
-                res = self.assert_scalar(target, "bound", value.val, err=err, dims_override=dims, partials=own)
-            else:
-                res = self.assert_scalar(target, "bound", value, dims_override=dims)
+            value = value.renamed(own, done)
+            err = value.first_order({**self.scalar_err_store, **self.retired_err_store, **self.source_err_store})
+            res = self.assert_scalar(
+                parts[field], "bound", value.val, err=err, dims_override=dims, bound=value if value.uncertain else None
+            )
             if not res["ok"]:
                 return res
         self.record_store[name] = list(parts.values())
@@ -708,8 +731,9 @@ class CGRMCompleteModel(nn.Module):
         err: float | None = None,
         unit: str | None = None,
         dims_override: tuple[int, int, int, int, int, int, int] | None = None,
-        partials: dict[str, float] | None = None,
+        bound: DualNumber | None = None,
     ) -> dict:
+        """Store a measured number, or a computed one: ``bound`` carries what it depends on."""
         from cgrm.science import CODATA_CONSTANTS, ZERO_DIMS, DimensionError, format_dims, parse_unit
 
         t0 = time.perf_counter()
@@ -749,6 +773,8 @@ class CGRMCompleteModel(nn.Module):
             val_f = val_f * spec.scale + spec.offset
             if err_f is not None:
                 err_f = err_f * abs(spec.scale)
+            if _out_of_range(float(value) + spec.offset, val_f) or _out_of_range(float(err or 0.0), err_f or 0.0):
+                return _range_error(canon_s)
             dims = spec.dims
             if spec.is_temperature_abs and val_f < 0.0:
                 return {
@@ -761,24 +787,25 @@ class CGRMCompleteModel(nn.Module):
                     ),
                 }
 
-        new_partials = dict(partials) if partials else {}
         same_measurement = (
-            not new_partials
-            and canon_s not in self.scalar_partials_store
+            bound is None
+            and canon_s not in self.scalar_bound_store
             and canon_s in self.scalar_store
             and self.scalar_store[canon_s][1] == val_f
             and self.scalar_err_store.get(canon_s, 0.0) == (err_f or 0.0)
             and self.scalar_dims_store.get(canon_s, ZERO_DIMS) == dims
         )
         if not same_measurement:
-            new_partials = self._retire_sources(canon_s, [new_partials])[0]
+            if bound is not None:
+                bound = self._retire_sources(canon_s, [bound])[0]
+            else:
+                self._retire_sources(canon_s, [])
             self._release_name(canon_s)
 
         self.scalar_store[canon_s] = (r, val_f)
-        if new_partials:
-            self.scalar_partials_store[canon_s] = new_partials
-        else:
-            self.scalar_partials_store.pop(canon_s, None)
+        self.scalar_bound_store.pop(canon_s, None)
+        if bound is not None:
+            self.scalar_bound_store[canon_s] = bound
         self._drop_unused_sources()
         if err_f is not None and err_f > 0.0:
             self.scalar_err_store[canon_s] = err_f
@@ -996,7 +1023,7 @@ class CGRMCompleteModel(nn.Module):
         self.scalar_store.clear()
         self.scalar_err_store.clear()
         self.scalar_dims_store.clear()
-        self.scalar_partials_store.clear()
+        self.scalar_bound_store.clear()
         self.retired_err_store.clear()
         self.list_store.clear()
         self.source_err_store.clear()

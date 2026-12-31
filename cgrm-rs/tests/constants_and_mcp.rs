@@ -141,3 +141,14 @@ fn counting_words_are_plain_numbers_and_times_have_names() {
         assert_eq!(res["code"], "ERR_DIMENSION_MISMATCH", "{word}: {res}");
     }
 }
+
+/// Some clients send null for the arguments they leave out.
+#[test]
+fn mcp_null_arguments_are_left_out() {
+    let mut eng = engine();
+    let args = json!({"s": "x", "r": "value", "o": 2, "w": null, "err": null, "unit": null});
+    let req = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "cgrm_assert", "arguments": args}});
+    let res = handle_rpc_request(&mut eng, &req).expect("response");
+    let text = res["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("\"ok\":true"), "{text}");
+}

@@ -11,7 +11,7 @@ on:
       - "scripts/check_release.py"
       - "cgrm-rs/**"
       - "src/**"
-      - "tests/data_cases.json"
+      - "tests/*.json"
       - "pyproject.toml"
       - "README.md"
       - "LICENSE"

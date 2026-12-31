@@ -102,7 +102,7 @@ fn functions_match_the_reference() {
         let node = json!({"t": "un", "op": name, "a": {"t": "num", "v": x}});
         assert_eq!(run(&mut eng, json!({"op": "eval", "expr": node}))["value"], res["value"]);
         if let Some(slope) = slope {
-            declare(&mut eng, "x", x, 1e-3, "1");
+            declare(&mut eng, "x", x, 1e-12, "1");
             let res = calc(&mut eng, &format!("{name}(x)"));
             assert!(close(&res["value"], value, 1e-14), "{name}({x}): {res}");
             assert!(close(&res["partials"]["x"], slope, 1e-12), "{name}({x}): {res}, expected {slope}");
@@ -186,8 +186,9 @@ fn min_and_max_keep_unit_and_uncertainty() {
     assert_eq!((&high["value"], &high["unit"], &high["err_rss"]), (&json!(3.0), &json!("m"), &json!(0.02)));
     assert_eq!(calc(&mut eng, "max(4, 7, 5)")["value"], 7.0);
     assert_eq!(calc(&mut eng, "min(a, 1)")["code"], "ERR_DIMENSION_MISMATCH");
-    declare(&mut eng, "c", 2.0, 0.5, "m");
-    assert_eq!(calc(&mut eng, "min(a, c)")["code"], "ERR_DOMAIN");
+    declare(&mut eng, "c", 2.0, 0.1, "m");
+    let tie = calc(&mut eng, "min(a, c)"); // the smaller of two equal readings
+    assert!(close(&tie["err_rss"], 0.1 * (1.0 - 1.0 / std::f64::consts::PI).sqrt(), 0.01), "{tie}");
 }
 
 #[test]
