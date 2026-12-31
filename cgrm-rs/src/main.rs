@@ -185,10 +185,59 @@ fn print_usage() {
     println!("Desktop UI: use the standalone pure-Rust CGRM-Lab studio (https://github.com/Xue-Studios/CGRM-Lab).");
 }
 
+/// Whether a double click started this process, so that its window closes, unread, when it ends.
+///
+/// Windows then opens a console that belongs only to this process. A terminal or a script shares its own
+/// console, a hidden one has no window, and piped input or output is not a terminal: none of them may wait.
+#[cfg(windows)]
+fn opened_with_double_click() -> bool {
+    use std::io::IsTerminal;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetConsoleProcessList(ids: *mut u32, length: u32) -> u32;
+        fn GetConsoleWindow() -> *mut std::ffi::c_void;
+    }
+    let mut ids = [0u32; 2];
+    // SAFETY: the buffer has the length given, and neither function keeps the pointer.
+    let alone = unsafe { GetConsoleProcessList(ids.as_mut_ptr(), 2) == 1 && !GetConsoleWindow().is_null() };
+    alone && std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
+}
+
+#[cfg(not(windows))]
+fn opened_with_double_click() -> bool {
+    false
+}
+
+fn explain_double_click() {
+    let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("cgrm.exe"));
+    let folder = exe.parent().unwrap_or(Path::new(".")).display();
+    println!("CGRM v{} works, but it has no window of its own.", env!("CARGO_PKG_VERSION"));
+    println!("You use it from a terminal, or your AI agent uses it for you.");
+    println!();
+    println!("To try it, press the Windows key, type cmd, press Enter and paste these two lines:");
+    println!();
+    println!("  cd /d \"{folder}\"");
+    println!("  cgrm exec \"{{\\\"op\\\":\\\"eval\\\",\\\"code\\\":\\\"1234 * 5678\\\"}}\"");
+    println!();
+    println!("To connect it to your agent, run this there and paste what it prints in the agent's MCP settings:");
+    println!();
+    println!("  cgrm init claude     (or cursor, opencode, atomic)");
+    println!();
+    println!("For a program with windows and buttons, get CGRM-Lab:");
+    println!("  https://github.com/Xue-Studios/CGRM-Lab");
+    println!();
+    println!("Press Enter to close this window.");
+    let _ = std::io::stdin().read_line(&mut String::new());
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     let Some(mode) = args.get(1).map(|s| s.as_str()) else {
-        print_usage();
+        if opened_with_double_click() {
+            explain_double_click();
+        } else {
+            print_usage();
+        }
         return;
     };
 

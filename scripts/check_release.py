@@ -379,7 +379,7 @@ def needs_nothing_installed(p):
 
 
 def described_to_windows(p):
-    """Windows and antivirus programs trust a file less when it does not say who made it."""
+    """The file must say who made it. Without that, an unsigned program looks suspicious to people and to antivirus programs."""
     data = Path(p.path).read_bytes()
     if data[:2] != b"MZ":
         return "not a Windows program, skipped"
@@ -389,14 +389,73 @@ def described_to_windows(p):
     need(b'level="asInvoker"' in data, "the manifest does not say that it needs no privileges")
 
 
+# Reads and answers a console window from inside, as a person would. It runs in its own process because a
+# process can be attached to only one console.
+CONSOLE_READER = r"""
+import ctypes, sys
+from ctypes import wintypes
+k = ctypes.WinDLL("kernel32", use_last_error=True)
+k.CreateFileW.restype = wintypes.HANDLE
+class Key(ctypes.Structure):
+    _fields_ = [("type", wintypes.WORD), ("down", wintypes.BOOL), ("repeat", wintypes.WORD), ("key", wintypes.WORD),
+                ("scan", wintypes.WORD), ("char", wintypes.WCHAR), ("state", wintypes.DWORD)]
+def open_console(name):
+    handle = k.CreateFileW(name, 0xC0000000, 3, None, 3, 0, None)
+    if handle in (None, wintypes.HANDLE(-1).value):
+        sys.exit(f"{name}: error {ctypes.get_last_error()}")
+    return wintypes.HANDLE(handle)
+k.FreeConsole()
+if not k.AttachConsole(int(sys.argv[1])):
+    sys.exit(f"AttachConsole: error {ctypes.get_last_error()}")
+size, read = 9600, wintypes.DWORD()
+text = ctypes.create_unicode_buffer(size + 1)
+k.ReadConsoleOutputCharacterW(open_console("CONOUT$"), text, size, wintypes._COORD(0, 0), ctypes.byref(read))
+keys = (Key * 2)(Key(1, True, 1, 13, 28, "\r", 0), Key(1, False, 1, 13, 28, "\r", 0))
+k.WriteConsoleInputW(open_console("CONIN$"), keys, 2, ctypes.byref(read))
+sys.stdout.buffer.write(text.value.encode("utf-8"))
+"""
+
+
+def double_click(p):
+    """A double click must leave time to read. A terminal, a script and an agent must never wait for a key."""
+    if os.name != "nt":
+        return "not Windows, skipped"
+    clicked = subprocess.Popen([p.path], creationflags=subprocess.CREATE_NEW_CONSOLE)
+    try:
+        time.sleep(2)
+        need(clicked.poll() is None, "the window closed by itself")
+        reader = subprocess.run([sys.executable, "-c", CONSOLE_READER, str(clicked.pid)], capture_output=True, timeout=30)
+        text = reader.stdout.decode("utf-8")
+        need("no window of its own" in text and "CGRM-Lab" in text and "Press Enter" in text, text + reader.stderr.decode("utf-8", "replace"))
+        need(clicked.wait(timeout=10) == 0, "Enter did not close it")
+        line = re.search(r"cgrm (exec .+?)\s{2,}", text).group(1)
+        shown = subprocess.run(f'"{p.path}" {line}', capture_output=True, timeout=60, shell=False)
+        need(json.loads(shown.stdout)["value"] == 1234 * 5678, f"the example shown fails: {line}")
+    finally:
+        if clicked.poll() is None:
+            clicked.kill()
+    others = {
+        "a terminal": (["cmd", "/d", "/c", p.path], {"creationflags": subprocess.CREATE_NEW_CONSOLE}),
+        "a hidden console": ([p.path], {"creationflags": subprocess.CREATE_NO_WINDOW}),
+        "piped input": ([p.path], {"creationflags": subprocess.CREATE_NEW_CONSOLE, "stdin": subprocess.DEVNULL}),
+        "piped output": ([p.path], {"creationflags": subprocess.CREATE_NEW_CONSOLE, "stdout": subprocess.PIPE}),
+    }
+    for name, (command, options) in others.items():
+        run = subprocess.Popen(command, **options)
+        try:
+            need(run.wait(timeout=10) == 0, f"exit code {run.returncode} from {name}")
+        except subprocess.TimeoutExpired:
+            run.kill()
+            raise AssertionError(f"it waits for a key when started from {name}") from None
+
+
 CHECKS = [
-    version_shown, needs_nothing_installed, described_to_windows, pendulum, counting_words, mixed_units_are_refused, case_sensitive_names,
-    i_is_a_variable, correlated_results, solve_at_small_scale, small_values_differ, integral_keeps_unit, divergent_integral,
-    temperature_difference, exact_addition, constants_2022, constants_are_read_only, deep_nesting,
-    margin_of_a_curved_formula, units_as_people_write_them, bind_with_code,
-    peak_at_the_end_of_an_interval,
-    atomic_weights, shared_cases, shared_uncertainty_cases,
-    mcp_server, mcp_config, proxy_server,
+    version_shown, needs_nothing_installed, described_to_windows, double_click, pendulum, counting_words,
+    mixed_units_are_refused, case_sensitive_names, i_is_a_variable, correlated_results, solve_at_small_scale,
+    small_values_differ, integral_keeps_unit, divergent_integral, temperature_difference, exact_addition,
+    constants_2022, constants_are_read_only, deep_nesting, margin_of_a_curved_formula,
+    units_as_people_write_them, bind_with_code, peak_at_the_end_of_an_interval, atomic_weights, shared_cases,
+    shared_uncertainty_cases, mcp_server, mcp_config, proxy_server,
 ]
 
 

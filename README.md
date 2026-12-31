@@ -20,7 +20,7 @@ Language models are good at language and weak at exact arithmetic. They mix up u
 - **The model** turns the question into short JSON commands (`assert` and `eval`).
 - **CGRM** runs the calculation the same way every time in `float64`, checks SI units and physical limits, and returns the result or an error that says what to fix.
 
-The Windows program needs no Python or PyTorch. It holds the calculator, the scientific constants, the periodic table and the MCP server.
+The Windows program needs no Python or PyTorch. It holds the calculator, the scientific constants, the periodic table and the MCP server. It has no window of its own: use it from a terminal or connect it to your agent. The one with windows is [CGRM-Lab](https://github.com/Xue-Studios/CGRM-Lab).
 
 > Using 1.2.0 or older? Version 1.3.0 corrects results that were wrong without a warning. The [changelog](CHANGELOG.md) lists them.
 

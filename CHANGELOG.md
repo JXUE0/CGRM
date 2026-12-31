@@ -69,11 +69,12 @@ The first eighteen returned `ok: true` with a wrong value, or with no warning, i
 - **`CgrmEngine::limit_steps`** bounds the work of a public server and returns `ERR_LIMIT`. The program, the MCP server and the proxy have no such limit.
 - **`benchmarks/compare.py` is a new test:** 48 questions, the same tokens with and without CGRM, a reader that accepts fractions, and every reply saved.
 - **The Windows program needs nothing installed.** Version 1.2.0 did not start on a PC without the Visual C++ runtime.
-- **GitHub Actions builds the release files** and tries the Windows program before packing it.
+- **GitHub Actions builds the release files** and tries the Windows program before packing it. The same source and compiler give the same `cgrm.exe`, so anyone can check where it comes from.
+- **The properties of `cgrm.exe` say who made it** and its version.
 - **`cgrm-rs` is also a Rust library,** `cgrm`, besides the program.
 
 ### Removed
-- **`cgrm ui`, the workbench inside the program.** Opening `cgrm.exe` without a command now prints the help instead of opening it. [CGRM-Lab](https://github.com/Xue-Studios/CGRM-Lab) is the desktop app.
+- **`cgrm ui`, the workbench inside the program.** Opening `cgrm.exe` with a double click now explains how to use it from a terminal and waits for Enter. Without a command, in a terminal, it prints the help. [CGRM-Lab](https://github.com/Xue-Studios/CGRM-Lab) is the desktop app.
 
 ## [1.2.0] - 2026-12-28
 
