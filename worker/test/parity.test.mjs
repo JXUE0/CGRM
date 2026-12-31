@@ -25,14 +25,15 @@ const inWeb = (commands) => {
 const NUMBER = /-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/g;
 let widest = 0;
 
-function agree(web, native, path) {
+// `size` is the err_rss of a result that was recalculated at many points: next to it, a mean near zero is only rounding.
+function agree(web, native, path, size = 0) {
   if (typeof web === "number" && typeof native === "number") {
-    const gap = web === native ? 0 : Math.abs(web - native) / Math.max(Math.abs(web), Math.abs(native));
+    const gap = web === native ? 0 : Math.abs(web - native) / Math.max(Math.abs(web), Math.abs(native), size);
     widest = Math.max(widest, gap);
     assert.ok(gap <= 1e-12, `${path}: ${web} on the web, ${native} in the program`);
   } else if (web && native && typeof web === "object" && typeof native === "object") {
     assert.deepEqual(Object.keys(web).sort(), Object.keys(native).sort(), path);
-    for (const key of Object.keys(web)) agree(web[key], native[key], `${path}.${key}`);
+    for (const key of Object.keys(web)) agree(web[key], native[key], `${path}.${key}`, key === "nonlinear" ? native.err_rss : size);
   } else if (typeof web === "string" && typeof native === "string" && web !== native) {
     assert.equal(web.replace(NUMBER, "#"), native.replace(NUMBER, "#"), path);
   } else {

@@ -1520,8 +1520,20 @@ impl CgrmEngine {
         let (mut done, mut accepted) = refine(&edges)?;
         let size_of = |done: &BTreeMap<String, (f64, f64, f64)>| done.get("").map_or(0.0, |sums| sums.1);
         // The ends of an interval may be singular.
-        let draft_value = |at: f64| self.draft(|| integrand(DualNumber::constant(at))).map_or(f64::NAN, |y| y.val);
+        let limit = RefCell::new(None);
+        let draft_value = |at: f64| match self.draft(|| integrand(DualNumber::constant(at))) {
+            Ok(y) => y.val,
+            Err(e) => {
+                if e.code == "ERR_LIMIT" {
+                    limit.replace(Some(e));
+                }
+                f64::NAN
+            }
+        };
         let unseen = unseen_points(&draft_value, lower.val, upper.val, &accepted, size_of(&done));
+        if let Some(e) = limit.take() {
+            return Err(e);
+        }
         if let Some(first) = unseen.first() {
             edges.extend(&unseen);
             edges.sort_by(f64::total_cmp);
