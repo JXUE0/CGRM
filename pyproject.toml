@@ -56,7 +56,6 @@ Changelog = "https://github.com/Xue-Studios/CGRM/blob/main/CHANGELOG.md"
 
 [project.scripts]
 cgrm-mcp = "cgrm.mcp_server:main"
-cgrm-hybrid = "cgrm.hybrid:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

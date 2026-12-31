@@ -51,7 +51,7 @@ The first eighteen returned `ok: true` with a wrong value, or with no warning, i
 - **`notes` in the result of `eval`** says what a statistical result assumes.
 - **`unit` in the MCP tool `cgrm_assert`,** in both servers.
 - **Counting words as units:** `count`, `particles`, `atoms`, `nuclei`, `molecules`, `ions`, `electrons`, `photons`, `events` and `decays`, in singular or plural, are plain numbers. `1200 counts / 60 s` is `20 1/s`. Times also accept `d`, `days`, `hours` and `minutes`.
-- **Instructions for the model:** the MCP tools and the compiler prompt explain case-sensitive names and temperature differences.
+- **Instructions for the model:** the MCP tools explain case-sensitive names and temperature differences.
 - **Temperature differences:** the units `delta_degC` and `delta_K` have no 273.15 offset and accept negative values.
 - **The grammar `cgrm.gbnf` covers `code`, `repeat`, `unit`,** lists, `tan` and `log10`, which the engines already accepted or accept now.
 - **`numpy` is a declared dependency** of the Python package, which already used it.
@@ -77,6 +77,7 @@ The first eighteen returned `ok: true` with a wrong value, or with no warning, i
 - **`cgrm ui`, the workbench inside the program, and `cgrm proxy`,** which connected local models such as Ollama. CGRM-Lab does both.
 - **`cgrm init`.** The [README](README.md#in-your-agent) has the settings to paste in your agent.
 - **`cgrm bench`.**
+- **`cgrm-hybrid`, the chat in a terminal of the Python package,** and its module `cgrm.hybrid`. CGRM-Lab is the chat. The part that the benchmarks need is now `benchmarks/turn.py`.
 
 ## [1.2.0] - 2026-12-28
 

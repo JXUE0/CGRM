@@ -22,10 +22,8 @@ def _call_tool_text(server, name: str, arguments: dict) -> str:
 def test_package_entrypoints_import_cleanly():
     mod_pkg = importlib.import_module("cgrm")
     mod_mcp = importlib.import_module("cgrm.mcp_server")
-    mod_hyb = importlib.import_module("cgrm.hybrid")
     assert mod_pkg.GBNF_PATH.exists()
     assert hasattr(mod_mcp, "main")
-    assert hasattr(mod_hyb, "main")
 
 
 @pytest.mark.skipif(not WEIGHTS_PATH.exists(), reason="cgrm_brain_weights.pt not present")

@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import json
+import sys
+from pathlib import Path
 from typing import Any
 
 from benchmarks.benchmark_opencode_hard import OpenCodeLLM, _bit_errors, _extract_hex_word, mini_sha256_rounds
-from cgrm import hybrid as cgrm_hybrid
 from cgrm.engine import CGRMEngine
 from cgrm.model import CGRMCompleteModel
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from turn import run_turn  # noqa: E402
 
 MODELS = [
     "opencode/deepseek-v4.1-flash-free",
@@ -56,7 +60,7 @@ def run_for_model(model_id: str) -> dict[str, Any]:
         "Termina con: a1=0xXXXXXXXX y e1=0xXXXXXXXX."
     )
     llm.reset()
-    o1 = cgrm_hybrid.run_turn(p1, eng, [], llm_fn=llm, max_retries=2)
+    o1 = run_turn(p1, eng, [], llm_fn=llm, max_retries=2)
     a1_hex = _find_bound_hex(o1["results"], "a1") or _extract_hex_word(o1["reply"], "a1")
     e1_hex = _find_bound_hex(o1["results"], "e1") or _extract_hex_word(o1["reply"], "e1")
     r1_err = _bit_errors(a1_hex, t1["a"]) + _bit_errors(e1_hex, t1["e"])
@@ -83,7 +87,7 @@ def run_for_model(model_id: str) -> dict[str, Any]:
         "Termina con: a2=0xXXXXXXXX y e2=0xXXXXXXXX."
     )
     llm.reset()
-    o2 = cgrm_hybrid.run_turn(p2, eng, [], llm_fn=llm, max_retries=2)
+    o2 = run_turn(p2, eng, [], llm_fn=llm, max_retries=2)
     a2_hex = _find_bound_hex(o2["results"], "a2") or _extract_hex_word(o2["reply"], "a2")
     e2_hex = _find_bound_hex(o2["results"], "e2") or _extract_hex_word(o2["reply"], "e2")
     r2_err = _bit_errors(a2_hex, t2["a"]) + _bit_errors(e2_hex, t2["e"])

@@ -1,26 +1,19 @@
-"""Hybrid CGRM: local LLM = semantic compiler + verbalizer; CGRMEngine = float64 algebra + Sherman-Morrison memory."""
+"""One question answered by a model with CGRM: it writes commands, the engine runs them, and it may correct them.
+
+Only the benchmarks use it. Its words must not change between runs that are compared.
+"""
 from __future__ import annotations
 
 import ast
 import json
 import math
-import os
 import re
 import time
-import urllib.request
 from collections.abc import Callable
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
-import torch
-
 from cgrm.engine import CGRMEngine
-from cgrm.model import CGRMCompleteModel
-
-LLM_URL = os.environ.get("CGRM_LLM_URL", "http://localhost:1337/v1/chat/completions")
-LLM_MODEL = os.environ.get("CGRM_LLM_MODEL", "qwen3.5-9b-generic-gpu")
-WEIGHTS_PATH = Path(__file__).resolve().parent.parent.parent / "cgrm_brain_weights.pt"
 
 COMPILER_PROMPT = """Eres un compilador semántico para el coprocesador CGRM.
 NO hagas cálculos mentales ni inventes hechos. Traduce la pregunta del usuario a un array JSON de comandos CGRM y NADA más.
@@ -64,22 +57,6 @@ ANSWER_PROMPT = """Eres la voz de CGRM. Responde en español, breve y natural.
 Usa SOLO los RESULTADOS de CGRM dados; si hubo un error o contradicción, explícalo claramente sin inventar datos.
 Si un resultado trae "notes", di en pocas palabras lo que supone.
 Fecha/hora actual: {now}."""
-
-
-def llm(messages: list[dict[str, str]], max_tokens: int = 300) -> str:
-    body = json.dumps(
-        {
-            "model": LLM_MODEL,
-            "messages": messages,
-            "temperature": 0,
-            "max_tokens": max_tokens,
-            "chat_template_kwargs": {"enable_thinking": False},
-        }
-    ).encode("utf-8")
-    req = urllib.request.Request(LLM_URL, body, {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=90) as r:
-        text = json.load(r)["choices"][0]["message"]["content"] or ""
-    return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
 
 
 def _parse_json_commands(raw: str) -> list[dict[str, Any]] | None:
@@ -182,7 +159,7 @@ def run_turn(
     question: str,
     engine: CGRMEngine,
     history: list[dict[str, str]],
-    llm_fn: Callable[[list[dict[str, str]], int], str] = llm,
+    llm_fn: Callable[[list[dict[str, str]], int], str],
     max_retries: int = 2,
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
@@ -298,39 +275,3 @@ def run_turn(
         "cgrm_ms": round(cgrm_ms, 3),
         "total_ms": round((time.perf_counter() - t0) * 1000.0, 2),
     }
-
-
-def main() -> None:
-    model = CGRMCompleteModel(dim=128)
-    if WEIGHTS_PATH.exists():
-        model.load_brain(torch.load(str(WEIGHTS_PATH), map_location="cpu", weights_only=True))
-    engine = CGRMEngine(model)
-    history: list[dict[str, str]] = []
-
-    print(f"CGRM híbrido listo ({LLM_MODEL} + {len(model.vault):,} conceptos en Cl({model.dim},0)).")
-    print("Comandos locales: 'salir' para terminar, 'guardar' para persistir estado.\n")
-
-    while True:
-        try:
-            q = input("Tú > ").strip()
-        except (EOFError, KeyboardInterrupt):
-            break
-        if not q:
-            continue
-        if q.lower() in ("salir", "exit", "quit"):
-            break
-        if q.lower() == "guardar":
-            model.save_brain(str(WEIGHTS_PATH))
-            print("CGRM > Estado guardado en cgrm_brain_weights.pt.\n")
-            continue
-
-        out = run_turn(q, engine, history)
-        print(
-            f"CGRM > {out['reply']}\n"
-            f"  [ruta={out['route']} | retries={out['retries']} | cgrm={out['cgrm_ms']:.2f} ms | total={out['total_ms']:.0f} ms]\n"
-        )
-        history += [{"role": "user", "content": q}, {"role": "assistant", "content": out["reply"]}]
-
-
-if __name__ == "__main__":
-    main()
