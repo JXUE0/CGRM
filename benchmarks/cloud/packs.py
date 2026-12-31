@@ -99,6 +99,10 @@ def run(pack: str, request: str, picture: Path | None = None) -> Result:
     try:
         if pack == "cgrm":
             done = call("cgrm", "exec", request)
+            # It ends well also when a command was refused, and says so inside.
+            if done.returncode == 0:
+                said = json.loads(done.stdout)
+                return Result(all(c.get("ok") for c in (said if isinstance(said, list) else [said])), compact(done.stdout))
         elif pack == "logic":
             done = call("cgrm-logic", "solve", "--stdin", text=request)
         elif pack == "audio":

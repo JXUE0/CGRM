@@ -487,6 +487,16 @@ def money_limit(args: argparse.Namespace, provider: Provider, price: tuple[float
         raise Stop(tr("That is not an amount.", "Eso no es una cantidad.")) from None
 
 
+def estimate(budget: int) -> None:
+    """The cost of a whole run with each model of prices.json, before any call. It needs no key."""
+    questions = load()
+    for model in json.loads((HERE / "prices.json").read_text(encoding="utf-8"))["models"]:
+        seeing = argparse.Namespace(sees=True)
+        for sides in (["alone", "with"], ["alone", "with", "code"]):
+            likely, most = forecast(plan(questions, sides, seeing), [], price_of(model), budget)
+            show(f"{model:<24} {'+'.join(sides):<16} likely {likely:6.2f} $   at most {most:6.2f} $")
+
+
 def agreed(args: argparse.Namespace, text: str) -> bool:
     return args.yes or ask_line(text).lower() in ("y", "yes", "s", "si", "sí")
 
@@ -503,6 +513,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--budget", type=int, default=BUDGET, help=f"tokens that each side can write per question ({BUDGET})")
     ap.add_argument("--thinking", choices=["low", "medium", "high"], default="medium", help="for Gemini, the same on every side")
     ap.add_argument("--code", action="store_true", help="a third side: Gemini alone with its own code tool")
+    ap.add_argument("--estimate", action="store_true", help="only show what a run would cost with each model of prices.json")
     ap.add_argument("--only", help="names of backpacks or questions, with commas")
     ap.add_argument("--fresh", action="store_true", help="start again instead of going on with an earlier run")
     ap.add_argument("--no-trial", action="store_true", help="don't stop after the first questions")
@@ -513,6 +524,9 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+    if args.estimate:
+        estimate(args.budget)
+        return 0
     interactive = not args.provider and not args.yes
     provider: Provider | None = None
     folder: Path | None = None

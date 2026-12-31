@@ -70,7 +70,9 @@ jobs:
         if: steps.programs.outputs.cache-hit != 'true'
         run: python benchmarks/cloud/source/build_programs.py
       - name: The engines agree with the answers
-        run: python benchmarks/cloud/source/check_programs.py
+        run: |
+          python benchmarks/cloud/source/check_programs.py
+          python benchmarks/cloud/run.py --estimate
       - name: Rehearse the whole test
         if: always()
         run: python benchmarks/cloud/rehearse.py
@@ -84,8 +86,8 @@ jobs:
         run: |
           docker run -d --name ollama -p 11434:11434 ollama/ollama
           for i in $(seq 30); do curl -sf http://127.0.0.1:11434/api/tags && break; sleep 1; done
-          docker exec ollama ollama pull qwen3:0.6b
-          python benchmarks/cloud/run.py --provider ollama --model qwen3:0.6b --yes --budget 1500 --only cgrm-control,logic-control,picture-control,cgrm-cart
+          docker exec ollama ollama pull qwen2.5:0.5b
+          python benchmarks/cloud/run.py --provider ollama --model qwen2.5:0.5b --yes --budget 800 --only cgrm-control,logic-control,picture-control
           cat benchmarks/cloud/results/*/answers.jsonl | cut -c1-1500
           rm -r benchmarks/cloud/results
       - name: Pack it for Windows

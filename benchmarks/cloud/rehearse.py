@@ -241,7 +241,7 @@ class Rehearsal:
         self.check(f"the key is in none of the {len(texts)} files", not [n for n, t in texts.items() if KEY.encode() in t])
 
     def gemini(self) -> None:
-        print("Gemini: every kind of failure, three starts")
+        print("Gemini: every kind of failure, several starts")
         brain = Server.brain = Brain()
         ids = [q["id"] for q in self.questions]
         prices = json.loads((HERE / "prices.json").read_text(encoding="utf-8"))["models"][MODEL]
@@ -263,9 +263,12 @@ class Rehearsal:
         now = sum(r["cost"] for r in self.rows("gemini"))
         self.check("it goes on from there, up to its spending limit", two.returncode == 1 and "spending limit" in two.stdout and len(self.rows("gemini")) > before
                    and now <= spent + room, (spent, now, two.stdout[-600:]))
-        self.run("gemini", *base, "--limit", "50")
-        three = self.run("gemini", *base, "--limit", "50")
-        self.check("the last start ends the test", three.returncode == 0 and "0 left" in three.stdout, three.stdout[-900:])
+        # A question that failed is asked again on the next start.
+        for _ in range(4):
+            three = self.run("gemini", *base, "--limit", "50")
+            if " 0 left" in three.stdout:
+                break
+        self.check("the last start ends the test", three.returncode == 0 and " 0 left" in three.stdout, three.stdout[-900:])
         self.grades("gemini", brain, ["alone", "with"])
         rows = self.rows("gemini")
         self.check("one folder for all of it", len(list((self.folder / "gemini").glob("*/run.json"))) == 1)

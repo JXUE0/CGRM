@@ -51,7 +51,7 @@ There are 13 questions for each backpack: 12 hard ones and an easy one that need
 
 Before the first call, the program shows the likely cost and the highest possible one, and asks for a limit. No call is made that could go over it. After 6 questions it stops, says what they cost and what the rest would cost at that rate, and asks again. A call that got lost is counted in full, because nobody knows whether it was charged.
 
-Prices are in `prices.json`, with the day on which they were read. If a model is not there, give its price with `--price IN OUT`, in dollars per million tokens.
+`run.py --estimate` shows the cost for each known model without a key. Prices are in `prices.json`, with the day on which they were read. If a model is not there, give its price with `--price IN OUT`, in dollars per million tokens.
 
 A Gemini key of the free tier costs nothing, but [Google may use what it is sent](https://ai.google.dev/gemini-api/terms), and people may read it. The free tier also has a daily limit. When it is reached, the run stops, and starting it again another day goes on from there.
 

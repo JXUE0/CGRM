@@ -30,7 +30,8 @@ def of_picture(data: dict, at: str) -> Any:
     regions = data["semantic"]["regions"]
     named = lambda color: [r for r in regions if near_color(r["color"]) == color]
     if what == "count":
-        return data["semantic"]["region_count"]
+        # The ones that it measured and the ones that it saw but found too small to measure.
+        return data["semantic"]["region_count"] + data["semantic"].get("small_details", 0)
     if what == "largest":
         return near_color(max(regions, key=lambda r: r["area_pct"])["color"])
     first = max(named(who[0]), key=lambda r: r["area_pct"])
