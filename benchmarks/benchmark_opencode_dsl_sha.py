@@ -3,12 +3,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
+from pathlib import Path
 from typing import Any
 
 from benchmarks.benchmark_opencode_hard import OpenCodeLLM, _bit_errors, mini_sha256_rounds
-from cgrm import hybrid as cgrm_hybrid
 from cgrm.engine import CGRMEngine
 from cgrm.model import CGRMCompleteModel
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from turn import run_turn  # noqa: E402
 
 MODELS = [
     "opencode/deepseek-v4.1-flash-free",
@@ -57,7 +61,7 @@ def run_for_model(model_id: str) -> dict[str, Any]:
         "Reporta los valores hex finales de a y e."
     )
     llm.reset()
-    o2 = cgrm_hybrid.run_turn(p_r2, eng, [], llm_fn=llm, max_retries=2)
+    o2 = run_turn(p_r2, eng, [], llm_fn=llm, max_retries=2)
     a2_hex = f"{int(eng.model.scalar_store['a'][1]) & 0xFFFFFFFF:08x}"
     e2_hex = f"{int(eng.model.scalar_store['e'][1]) & 0xFFFFFFFF:08x}"
     r2_err = _bit_errors(a2_hex, t2["a"]) + _bit_errors(e2_hex, t2["e"])
@@ -80,7 +84,7 @@ def run_for_model(model_id: str) -> dict[str, Any]:
         "Reporta los valores hex finales de a y e."
     )
     llm.reset()
-    o64 = cgrm_hybrid.run_turn(p_r64, eng, [], llm_fn=llm, max_retries=2)
+    o64 = run_turn(p_r64, eng, [], llm_fn=llm, max_retries=2)
     final_regs = [int(eng.model.scalar_store[r][1]) & 0xFFFFFFFF for r in "abcdefgh"]
     digest = "".join(f"{(H0[idx] + v) & 0xFFFFFFFF:08x}" for idx, v in enumerate(final_regs))
     r64_ok = digest == expected_digest

@@ -1,6 +1,6 @@
+use cgrm::blocks::needs_cgrm_backpack;
 use cgrm::engine::CgrmEngine;
 use cgrm::model::CgrmModel;
-use cgrm::proxy::needs_cgrm_backpack;
 
 #[test]
 fn crate_exports_engine_and_router() {

@@ -13,37 +13,51 @@ Your model reads the question. CGRM does the calculation, checks the units, and 
 
 *Someone said 73 × 89 + 14 is 6,510, and the model agreed. CGRM counted one more.*
 
-**[Website](https://cgrm.xuestudios.com/)** | **[Try it in the browser](https://cgrm.xuestudios.com/#verifier)** | **[Download v1.2.0 for Windows](https://github.com/JXUE0/CGRM/releases/tag/v1.2.0)** (one 3.6 MB program) | [Apache License 2.0](LICENSE)
+**[Website](https://cgrm.xuestudios.com/)** | **[Try it in the browser](https://cgrm.xuestudios.com/#verifier)** | **[CGRM-Lab, the app](https://github.com/Xue-Studios/CGRM-Lab)** | **[v1.3.0 for agents on Windows](https://github.com/Xue-Studios/CGRM/releases/tag/v1.3.0)** | [Apache License 2.0](LICENSE)
 
 Language models are good at language and weak at exact arithmetic. They mix up units, guess at uncertainty, and spend thousands of tokens on sums. CGRM splits the work:
 
 - **The model** turns the question into short JSON commands (`assert` and `eval`).
 - **CGRM** runs the calculation the same way every time in `float64`, checks SI units and physical limits, and returns the result or an error that says what to fix.
 
-The Windows program needs no Python or PyTorch. It holds the calculator, the scientific constants, the periodic table and the MCP server.
+CGRM is the engine. It holds the calculator, the scientific constants and the periodic table, and its program opens no network connections. To use it in a program with a window, get [CGRM-Lab](https://github.com/Xue-Studios/CGRM-Lab).
 
-> The v1.2.0 download is older than the corrections listed under *Unreleased* in the [changelog](CHANGELOG.md). Until the next version, build from source to have them.
+> Using 1.2.0 or older? Version 1.3.0 corrects results that were wrong without a warning. The [changelog](CHANGELOG.md) lists them.
 
 ---
 
 ## Three ways to carry it
 
-### 1. In front of a local model (`cgrm proxy`)
-Point any OpenAI-compatible chat client (or use **[`CGRM-Lab`](https://github.com/JXUE0/CGRM-Lab)**) at `http://127.0.0.1:8765/v1` while `cgrm` forwards to your local LLM (Foundry Local on `:1337` or Ollama on `:11434`):
+### In an app: CGRM-Lab
+**[CGRM-Lab](https://github.com/Xue-Studios/CGRM-Lab)** is the program for people. It has a window, connects to your local model or to a service, and carries CGRM with the other backpacks inside.
 
-```bash
-cgrm proxy --upstream http://127.0.0.1:1337/v1 --port 8765
+### In your agent
+Claude, Cursor and other agents start `cgrm.exe` by themselves. Nobody has to open it.
+
+1. Extract the [ZIP for Windows](https://github.com/Xue-Studios/CGRM/releases/tag/v1.3.0) to a folder that stays, such as `C:\CGRM`.
+2. Paste this in the MCP settings of your agent, with your folder. Write each `\` twice.
+
+```json
+{
+  "mcpServers": {
+    "cgrm": {
+      "command": "C:\\CGRM\\cgrm.exe",
+      "args": ["mcp"]
+    }
+  }
+}
 ```
 
-### 2. From the command line, or as an agent skill
-Install the bundled Agent Skill ([`skills/cgrm-verifier/SKILL.md`](skills/cgrm-verifier/SKILL.md)) so any coding/chat agent can verify calculations in a single CLI call:
+An agent that runs commands can use the skill [`cgrm-verifier`](skills/cgrm-verifier/SKILL.md) instead, with one call for each question:
 
 ```bash
 cgrm exec '[{"op":"assert","s":"L","r":"len","o":145,"err":0.4,"unit":"cm"},{"op":"eval","code":"2*pi*sqrt(L/g_0)"}]'
 # -> value: 2.416036726 s, err_rss: ±0.003332 s, unit: "s" (in 0.09 ms)
 ```
 
-### 3. In your browser
+On Windows, that line works in PowerShell 7. The older Windows PowerShell 5.1 removes the inner quotes. In Command Prompt, use double quotes outside and `\"` inside.
+
+### In your browser
 Ask the same model twice, alone and with CGRM, at **[cgrm.xuestudios.com/#arena](https://cgrm.xuestudios.com/#arena)**.
 
 ---
@@ -58,6 +72,7 @@ Ask the same model twice, alone and with CGRM, at **[cgrm.xuestudios.com/#arena]
 | **IUPAC Periodic Table** | `sqrt(3 * R_gas * T / molar_mass(N2))` | All 118 elements built-in; parses nested formulas like `molar_mass("Ca(OH)2")` into SI `kg/mol`. |
 | **Physical Guardrails** | `T = -300 degC` | Rejects impossible states (`T < 0 K`) with `ERR_PHYSICAL_BOUND` before computation. |
 | **Dual Solvers & Calculus** | `solve(x - 0.2*sin(x) - 1, x, 1)` | Exact-derivative Newton-Raphson `solve()` and 16-point composite Gauss-Legendre `integrate()`, which refines until about 10 digits hold and refuses if they never do. A peak in the middle that is narrower than about 1/250 of the interval can go unseen, so split the interval there. |
+| **Data, Fits & Tests** | `f = fit_line(x, y)` → **`f_slope`** | Lists of up to 512 values with a unit: mean, deviation, line, polynomial and curve fits with the error of each parameter, and t, chi-square and ANOVA tests. |
 | **32-Bit Bitwise & Loops** | `rotr32`, `add_mod32`, `repeat: 64` | Executes full 64-round FIPS 180-4 `SHA-256("abc")` bit-for-bit in `11.1 ms` with $O(1)$ LLM tokens. |
 
 ### How far to trust `err`
@@ -95,16 +110,18 @@ Same model, same question, with and without CGRM. Three cases from the first tes
 ## More detail
 
 <details>
-<summary><strong>1. Transparent Backpack Proxy (<code>cgrm proxy</code>) & MCP Server (<code>cgrm mcp</code>)</strong></summary>
+<summary><strong>1. Inside your own app</strong></summary>
 
-- **Backpack Proxy (OpenAI-compatible):** sits on `127.0.0.1:8765/v1` in front of Ollama/Foundry Local. Normal chat passes straight through with **0 extra tokens**; scientific/math prompts automatically activate `<cgrm>...</cgrm>` in-memory verification.
-  ```bash
-  cgrm proxy --upstream http://127.0.0.1:1337/v1 --port 8765
-  ```
-- **MCP `stdio` Server (for Claude Desktop / Cursor):**
-  ```bash
-  cgrm init claude   # prints ready-to-paste mcpServers JSON
-  ```
+`cgrm-rs` is a Rust library. CGRM-Lab uses it this way, with no other program:
+
+```rust
+use cgrm::{engine::CgrmEngine, model::CgrmModel};
+
+let mut engine = CgrmEngine::new(CgrmModel::new(16));
+let result = engine.execute_json(r#"{"op":"eval","code":"2 + 2"}"#);
+```
+
+`cgrm::blocks` says whether a question needs CGRM, and runs the commands that a model writes between `<cgrm>` and `</cgrm>`. `cgrm::guide` has the instructions for the model.
 
 </details>
 
@@ -134,7 +151,7 @@ CGRM also includes a `float64` **Sherman-Morrison RLS** associative memory (`20/
 
 | Path | Description |
 | :--- | :--- |
-| `cgrm-rs/` | Native Rust library crate (`cgrm`) and headless CLI binary (`exec`, `proxy`, `mcp`, `init`, `bench`). |
+| `cgrm-rs/` | The engine as a Rust library (`cgrm`), and the small program that agents start (`mcp`, `exec`). |
 | `src/cgrm/` | Python reference implementation (`science.py`, `dual.py`, `dsl.py`, `engine.py`, `schema.py`, `model.py`, `mcp_server.py`). |
 | `skills/cgrm-verifier/` | Ready-to-install Agent Skill (`SKILL.md`). |
 | `docs/` & `worker/` | Website, in-browser calculator, and the live comparison. |
@@ -148,9 +165,9 @@ CGRM also includes a `float64` **Sherman-Morrison RLS** associative memory (`20/
 
 | | Project | What it does |
 | :---: | :--- | :--- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/canvas-logo-dark.svg" /><img src="docs/assets/canvas-logo.svg" alt="" width="40" height="40" /></picture> | [CGRM-Canvas](https://github.com/JXUE0/CGRM-Canvas) | Plots of data, and pictures from formulas, like the plate above. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/lab-logo-dark.svg" /><img src="docs/assets/lab-logo.svg" alt="" width="40" height="40" /></picture> | [CGRM-Lab](https://github.com/JXUE0/CGRM-Lab) | A desktop app to try models with CGRM. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sci-lora-logo-dark.svg" /><img src="docs/assets/sci-lora-logo.svg" alt="" width="40" height="40" /></picture> | [CGRM-Sci-LoRA](https://github.com/JXUE0/CGRM-Sci-LoRA) | A small model trained to write CGRM commands. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/canvas-logo-dark.svg" /><img src="docs/assets/canvas-logo.svg" alt="" width="40" height="40" /></picture> | [CGRM-Canvas](https://github.com/Xue-Studios/CGRM-Canvas) | Plots of data, and pictures from formulas, like the plate above. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/lab-logo-dark.svg" /><img src="docs/assets/lab-logo.svg" alt="" width="40" height="40" /></picture> | [CGRM-Lab](https://github.com/Xue-Studios/CGRM-Lab) | A desktop app to try models with CGRM. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sci-lora-logo-dark.svg" /><img src="docs/assets/sci-lora-logo.svg" alt="" width="40" height="40" /></picture> | [CGRM-Sci-LoRA](https://github.com/Xue-Studios/CGRM-Sci-LoRA) | A small model trained to write CGRM commands. |
 
 ---
 

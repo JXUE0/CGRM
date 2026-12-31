@@ -18,7 +18,7 @@ from cgrm.schema import (
     validate_command,
 )
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 GBNF_PATH = Path(__file__).resolve().parent / "cgrm.gbnf"
 
 __all__ = [

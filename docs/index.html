@@ -53,7 +53,7 @@
     <a href="#checks">What it checks</a>
     <a href="#benchmarks">Benchmarks</a>
     <a href="#verifier">Try it</a>
-    <a href="https://github.com/JXUE0/CGRM">GitHub</a>
+    <a href="https://github.com/Xue-Studios/CGRM">GitHub</a>
   </header>
 
   <main>
@@ -61,7 +61,7 @@
     <div>
       <h1>The math backpack for your AI model</h1>
       <p class="lead">Your model reads the question. CGRM does the calculation, checks the units, and returns the number, or the reason there isn’t one.</p>
-      <div class="row"><a class="btn main" href="#verifier">Try it in the browser</a><a class="btn" href="#install">Get it for Windows</a></div>
+      <div class="row"><a class="btn main" href="#verifier">Try it in the browser</a><a class="btn" href="#install">Get it</a></div>
     </div>
     <div class="plate"><img src="./assets/plates/units.png" width="1000" height="1250" alt="6,511 small squares in rows of 89. A magnifier shows the last one, in yellow"><b aria-hidden="true">6,511</b></div>
     <p class="statement">Someone said 73 × 89 + 14 is 6,510, and the model agreed. CGRM counted one <span>more.<svg class="end" viewBox="0 0 64 64" aria-hidden="true"><path fill="#161616" d="M5 36L29 2L41 12.4L26.6 32.8L44.6 48.4L35 62Z"/><path fill="#1D49B0" d="M35.24 31.52L45.8 16.56L59 28L48.44 42.96Z"/></svg></span></p>
@@ -236,26 +236,25 @@
   <span id="rust"></span><span id="lab"></span>
   <section class="wrap" id="install">
     <h2>Three ways to carry it</h2>
-    <p class="lead">One 3.6 MB program for Windows, with nothing else to install. <a href="https://github.com/JXUE0/CGRM/releases/latest">Download the latest version</a>, or build it from the source for other systems.</p>
+    <p class="lead">For you, an app with a window. For your agent, a small program that it starts by itself.</p>
     <div class="ways">
-      <div><h3>In front of a local model</h3><p>Point your chat app at CGRM, and CGRM at Ollama or Foundry Local.</p><div class="code"><button class="copy" type="button" onclick="copyCode(this)">Copy</button><pre><code>cgrm proxy --upstream http://127.0.0.1:1337/v1 --port 8765</code></pre></div></div>
-      <div id="mcp"><h3>Inside Claude or Cursor</h3><p>Add it as an MCP server.</p><div class="code"><button class="copy" type="button" onclick="copyCode(this)">Copy</button><pre><code>{
+      <div><h3>In an app</h3><p>CGRM-Lab connects to your local model or to a service, and carries CGRM with the other backpacks inside.</p><p><a href="https://github.com/Xue-Studios/CGRM-Lab">Get CGRM-Lab</a></p></div>
+      <div id="mcp"><h3>Inside Claude or Cursor</h3><p><a href="https://github.com/Xue-Studios/CGRM/releases/latest">Download the ZIP for Windows</a>, extract it to a folder that stays, and paste this in the MCP settings with your folder.</p><div class="code"><button class="copy" type="button" onclick="copyCode(this)">Copy</button><pre><code>{
   "mcpServers": {
     "cgrm": {
-      "command": "cgrm.exe",
-      "args": ["mcp"],
-      "env": { "CGRM_DATA_DIR": "/path/to/CGRM" }
+      "command": "C:\\CGRM\\cgrm.exe",
+      "args": ["mcp"]
     }
   }
 }</code></pre></div></div>
-      <div><h3>From the command line</h3><p>Send one calculation and read the result.</p><div class="code"><button class="copy" type="button" onclick="copyCode(this)">Copy</button><pre><code>cgrm exec '[
+      <div><h3>As an agent skill</h3><p>For agents that run commands: one call for each question.</p><div class="code"><button class="copy" type="button" onclick="copyCode(this)">Copy</button><pre><code>cgrm exec '[
   {"op":"assert","s":"L","r":"len",
    "o":145,"err":0.4,"unit":"cm"},
   {"op":"eval",
    "code":"2*pi*sqrt(L/g_0)"}
 ]'</code></pre></div></div>
     </div>
-    <details><summary>Fixes that the download doesn’t have yet</summary><p>Version 1.2.0 came out on December 28, 2026. Corrections made since then, listed in the <a href="https://github.com/JXUE0/CGRM/blob/main/CHANGELOG.md">changelog</a>, will come with the next version. Until then they are in the source.</p></details>
+    <details><summary>If you have version 1.2.0 or older</summary><p>Version 1.3.0 corrects results that were wrong without a warning, and adds data, statistics and fits. The <a href="https://github.com/Xue-Studios/CGRM/blob/main/CHANGELOG.md">changelog</a> lists every change.</p></details>
     <details><summary>How fast it is</summary>
       <div class="scroll"><table>
         <thead><tr><th>Step</th><th>Python with PyTorch</th><th>Windows program</th></tr></thead>
@@ -291,11 +290,11 @@ Memory check  SHA-256 (W ‖ P), compared with a full replay</pre>
 
   <footer><div class="wrap">
     <span>CGRM, by Xue Studios</span>
-    <a href="https://github.com/JXUE0/CGRM">Source code</a>
-    <a href="https://github.com/JXUE0/CGRM/tree/main/benchmarks">Benchmark scripts</a>
-    <a href="https://github.com/JXUE0/CGRM-Canvas">The formulas that draw the plates</a>
-    <a href="https://github.com/JXUE0/CGRM-Lab">CGRM-Lab, the desktop app</a>
-    <a href="https://github.com/JXUE0/CGRM-Sci-LoRA">CGRM-Sci-LoRA, a model trained for CGRM</a>
+    <a href="https://github.com/Xue-Studios/CGRM">Source code</a>
+    <a href="https://github.com/Xue-Studios/CGRM/tree/main/benchmarks">Benchmark scripts</a>
+    <a href="https://github.com/Xue-Studios/CGRM-Canvas">The formulas that draw the plates</a>
+    <a href="https://github.com/Xue-Studios/CGRM-Lab">CGRM-Lab, the desktop app</a>
+    <a href="https://github.com/Xue-Studios/CGRM-Sci-LoRA">CGRM-Sci-LoRA, a model trained for CGRM</a>
     <a href="https://huggingface.co/XueStudios/CGRM-Sci-LoRA">The model on Hugging Face</a>
   </div></footer>
 

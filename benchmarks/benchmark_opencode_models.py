@@ -6,15 +6,18 @@ import json
 import math
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
 
 import torch
 
-from cgrm import hybrid as cgrm_hybrid
 from cgrm.engine import CGRMEngine
 from cgrm.model import CGRMCompleteModel
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from turn import run_turn  # noqa: E402
 
 WEIGHTS_PATH = Path(__file__).resolve().parent.parent / "cgrm_brain_weights.pt"
 MODELS = [
@@ -166,7 +169,7 @@ def run_for_model(model_id: str, eng: CGRMEngine) -> dict[str, Any]:
         # With CGRM
         eng.execute_json(json.dumps({"op": "state", "action": "clear"}))
         llm.reset()
-        out = cgrm_hybrid.run_turn(prompt, eng, [], llm_fn=llm, max_retries=2)
+        out = run_turn(prompt, eng, [], llm_fn=llm, max_retries=2)
         c_val = float(out["results"][-1]["value"]) if (out["results"] and out["results"][-1].get("kind") == "scalar") else extract_last_number(out["reply"])
         c_err = abs(c_val - expected) if c_val is not None else float("inf")
         c_ok = c_val is not None and math.isclose(c_val, expected, rel_tol=1e-4, abs_tol=1e-3)
@@ -203,7 +206,7 @@ def run_for_model(model_id: str, eng: CGRMEngine) -> dict[str, Any]:
 
     eng.execute_json(json.dumps({"op": "state", "action": "clear"}))
     llm.reset()
-    c5_o = cgrm_hybrid.run_turn(p5, eng, [], llm_fn=llm, max_retries=2)
+    c5_o = run_turn(p5, eng, [], llm_fn=llm, max_retries=2)
     c5_b = c5_o["results"][-1]["value"] if (c5_o["results"] and c5_o["results"][-1].get("kind") == "bool") else extract_bool_es(c5_o["reply"])
     c5_ok = c5_b is False
     c_tok += llm.total_gen_tokens
@@ -235,7 +238,7 @@ def run_for_model(model_id: str, eng: CGRMEngine) -> dict[str, Any]:
     s6_t, s6_m = llm.total_gen_tokens, llm.ms
 
     llm.reset()
-    c6_o = cgrm_hybrid.run_turn(p6, eng, [], llm_fn=llm, max_retries=2)
+    c6_o = run_turn(p6, eng, [], llm_fn=llm, max_retries=2)
     c6_ok = c6_o.get("route") == "cgrm_verify" and c6_o.get("verified") is False and "532,645" in c6_o["reply"]
     c_tok += llm.total_gen_tokens
     c_ms += llm.ms + c6_o["cgrm_ms"]

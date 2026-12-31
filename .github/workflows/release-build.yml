@@ -1,0 +1,101 @@
+name: Release build
+
+# Builds the files of a release and tries the Windows program. It publishes nothing:
+# the files stay in the run, and a person adds them to a release.
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - ".github/workflows/release-build.yml"
+      - "scripts/check_release.py"
+      - "cgrm-rs/**"
+      - "src/**"
+      - "tests/*.json"
+      - "pyproject.toml"
+      - "README.md"
+      - "LICENSE"
+      - "NOTICE"
+      - "CHANGELOG.md"
+  pull_request:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows program
+    runs-on: windows-latest
+    env:
+      # Without this the program needs the Visual C++ runtime, which not every PC has.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test
+        run: cargo test --locked --manifest-path cgrm-rs/Cargo.toml
+      - name: Build
+        # The resource says who made the program. /Brepro leaves out the build time, so the same source and
+        # compiler give the same file and anyone can check that a published program comes from this repo.
+        run: |
+          python scripts/windows_resource.py cgrm.res
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo rustc --release --locked --bin cgrm --manifest-path cgrm-rs/Cargo.toml -- -C "link-arg=$PWD\cgrm.res" -C link-arg=/Brepro
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          (Get-FileHash cgrm-rs/target/release/cgrm.exe).Hash
+      - name: Try the program
+        run: python scripts/check_release.py cgrm-rs/target/release/cgrm.exe
+      - name: Package
+        run: |
+          $version = (Select-String -Path cgrm-rs/Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          Compress-Archive -Path cgrm-rs/target/release/cgrm.exe, LICENSE, NOTICE, README.md -DestinationPath "cgrm-v$version-windows-x86_64.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: cgrm-v*-windows-x86_64.zip
+          if-no-files-found: error
+
+  python:
+    name: Python package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python -m pip install build
+          python -m build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python
+          path: dist/*
+          if-no-files-found: error
+
+  files:
+    name: Files and checksums
+    needs: [windows, python]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Write the checksums
+        run: |
+          cd release
+          unzip -tq cgrm-v*-windows-x86_64.zip cgrm.exe LICENSE NOTICE README.md
+          sha256sum cgrm-* > SHA256SUMS.txt
+          sha256sum --check --strict SHA256SUMS.txt
+          { echo '```'; cat SHA256SUMS.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: release/*
+          if-no-files-found: error

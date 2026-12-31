@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import sys
 import time
 import urllib.request
 from pathlib import Path
@@ -11,9 +12,11 @@ from typing import Any
 
 import torch
 
-from cgrm import hybrid as cgrm_hybrid
 from cgrm.engine import CGRMEngine
 from cgrm.model import CGRMCompleteModel
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from turn import run_turn  # noqa: E402
 
 LLM_URL = "http://localhost:1337/v1/chat/completions"
 LLM_MODEL = "qwen3.5-9b-generic-gpu"
@@ -142,7 +145,7 @@ def run_stress() -> None:
         # --- With CGRM harness ---
         eng.execute_json(json.dumps({"op": "state", "action": "clear"}))
         tracker.reset()
-        out = cgrm_hybrid.run_turn(prompt, eng, [], llm_fn=tracker, max_retries=2)
+        out = run_turn(prompt, eng, [], llm_fn=tracker, max_retries=2)
         cgrm_val = None
         if out["results"] and out["results"][-1].get("kind") == "scalar":
             cgrm_val = float(out["results"][-1]["value"])
@@ -188,7 +191,7 @@ def run_stress() -> None:
 
     eng.execute_json(json.dumps({"op": "state", "action": "clear"}))
     tracker.reset()
-    c5_out = cgrm_hybrid.run_turn(p5, eng, [], llm_fn=tracker, max_retries=2)
+    c5_out = run_turn(p5, eng, [], llm_fn=tracker, max_retries=2)
     c5_b = c5_out["results"][-1]["value"] if (c5_out["results"] and c5_out["results"][-1].get("kind") == "bool") else extract_bool_es(c5_out["reply"])
     c5_ok = c5_b is False
     c5_tok, c5_ms, c5_exec = tracker.tokens, tracker.ms, c5_out["cgrm_ms"]
@@ -211,7 +214,7 @@ def run_stress() -> None:
     s6_tok, s6_ms = tracker.tokens, tracker.ms
 
     tracker.reset()
-    c6_out = cgrm_hybrid.run_turn(p6, eng, [], llm_fn=tracker, max_retries=2)
+    c6_out = run_turn(p6, eng, [], llm_fn=tracker, max_retries=2)
     c6_ok = c6_out.get("route") == "cgrm_verify" and c6_out.get("verified") is False and "6,511" in c6_out["reply"]
     c6_tok, c6_ms, c6_exec = tracker.tokens, tracker.ms, c6_out["cgrm_ms"]
     summary_rows.append(
@@ -252,7 +255,7 @@ def run_stress() -> None:
     c7_exec = 0.0
     c7_blocked = False
     for step in p7_setup + [p7_conflict, p7_query]:
-        o = cgrm_hybrid.run_turn(step, eng, cgrm_hist, llm_fn=tracker, max_retries=2)
+        o = run_turn(step, eng, cgrm_hist, llm_fn=tracker, max_retries=2)
         c7_exec += o["cgrm_ms"]
         if step == p7_conflict and any(r.get("code") == "ERR_CONTRADICTION" for r in o["results"]):
             c7_blocked = True
@@ -292,7 +295,7 @@ def run_stress() -> None:
     c8_exec = 0.0
     last_o8: dict[str, Any] = {}
     for step in (t1, t2, t3):
-        last_o8 = cgrm_hybrid.run_turn(step, eng, ch8, llm_fn=tracker, max_retries=2)
+        last_o8 = run_turn(step, eng, ch8, llm_fn=tracker, max_retries=2)
         c8_exec += last_o8["cgrm_ms"]
         ch8 += [{"role": "user", "content": step}, {"role": "assistant", "content": last_o8["reply"]}]
     c8_val = last_o8["results"][-1]["value"] if (last_o8.get("results") and last_o8["results"][-1].get("kind") == "scalar") else extract_last_number(last_o8.get("reply", ""))

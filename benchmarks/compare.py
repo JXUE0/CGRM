@@ -136,7 +136,7 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=ROOT / "benchmarks" / "results")
     args = ap.parse_args()
 
-    from cgrm.hybrid import run_turn
+    from turn import run_turn
 
     engine = load_engine()
     model = Model(args.url, args.model, args.max_tokens, args.thinking, args.timeout)

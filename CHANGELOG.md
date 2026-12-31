@@ -6,11 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-31
+
 ### Fixed
-The first nineteen returned `ok: true` with a wrong value, or with no warning, in at least one of the two engines.
+The first eighteen returned `ok: true` with a wrong value, or with no warning, in at least one of the two engines.
 
 - **The margin of a formula that bends within the `err` is no longer too small, or zero.** `x**2` with `x = 0 ± 0.5` said ±0 and now says ±0.35. The engines recalculate such a formula at up to 16381 fixed points and report the standard deviation, the mean and the interval that holds 95% of the results. Exact cases and sums give the same numbers as before. Statistics, fits, `solve` and `integrate` follow the same rule. See [How far to trust `err`](README.md#how-far-to-trust-err).
-- **An `err` that every point shares does not lower the weight of the largest one.** In `fit_line(t, N/c)`, where `c` has an `err`, the first point of a decay could count for less than it should, and the slope came out wrong.
 - **`integrate` sees a narrow peak at the ends of a long interval, or at 0.** `integrate(exp(-x**2), x, 0, 1e6)` was `0`. If every point it calculates is zero, a note warns that a peak may be hidden between them.
 - **`bind` works with `code`.** It was ignored without a word, and later formulas used the old value of the name.
 - **`1/s` is not labelled `Hz`.** `sqrt(k/m)` said `10 Hz`, but it is an angular frequency: 10 rad/s, or 1.59 Hz. `Hz` is still accepted in `unit`.
@@ -20,7 +21,6 @@ The first nineteen returned `ok: true` with a wrong value, or with no warning, i
 - **The exponent of a unit goes up to 99.** Beyond 2 billion, Rust gave a wrong unit.
 - **`3^2` carries a warning.** `^` is exclusive or, as in SHA-256, so the result is 1. The power is `3**2`.
 - **`molar_mass("()")` is an error** instead of 0.
-
 - **Variable names are case-sensitive.** `M` and `m` no longer overwrite each other. A name with the wrong case is an error that suggests the declared one. Concept names in the vault stay case-insensitive.
 - **`i` is the loop counter only when `repeat > 1`.** Otherwise it is an ordinary variable.
 - **Bound results stay correlated.** `a = L; a - L` now has zero uncertainty. `partials` and `error_budget` name the measured variables; a measurement that was replaced later appears as `name@N`.
@@ -36,8 +36,7 @@ The first nineteen returned `ok: true` with a wrong value, or with no warning, i
 - **Names with any letter (`λ`) or a first `_`** work in Python, as they did in Rust. A name over 64 characters is `ERR_SYNTAX` in both.
 - **Units are read as people write them:** `J/(kg K)`, `N·m`, `m/s²`, `kΩ`. A product after a division, as in `J/kg K`, can mean two things, so it is an error that asks for parentheses.
 - **`d^2` with a unit or a decimal is an error that says how to write a power.**
-- **The proxy recognises more questions with units,** such as `47 uF` or `20 metros`.
-- **The MCP server of the Windows program accepts `null`** for an argument that is left out, and **the proxy answers 400** when the body is not a JSON object, instead of closing the connection.
+- **The MCP server of the Windows program accepts `null`** for an argument that is left out.
 - **`w: true` is `ERR_SYNTAX` in Python,** as it already was in Rust.
 - **`unit` on a relational triple is an error in Python,** as it already was in Rust.
 
@@ -45,28 +44,40 @@ The first nineteen returned `ok: true` with a wrong value, or with no warning, i
 - **Functions:** `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `gamma`, `erf`, `erfc`, `min` and `max`, with units and uncertainty, in both engines. Angles are in radians.
 - **Lists of data:** `o` in `assert` takes up to 512 numbers that share a unit, and `err` takes one value or one per number. Arithmetic goes value by value, and `x[0]` is the first value.
 - **Statistics:** `len`, `sum`, `mean`, `median`, `stdev`, `variance`, `pstdev`, `pvariance` and `sem`.
-- **Fits:** `fit_line`, `fit_poly` (degree 1 to 5) and `fit_curve` (up to 10 parameters), with the unit and standard error of each parameter. `f = fit_line(x, y)` creates `f_slope` and `f_intercept`, which stay correlated in later calculations.
+- **Fits:** `fit_line`, `fit_poly` (degree 1 to 5) and `fit_curve` (up to 10 parameters), with the unit and standard error of each parameter. `f = fit_line(x, y)` creates `f_slope` and `f_intercept`, which stay correlated in later calculations. Each point weighs by its own `err`, also after a formula, as in `fit_line(t, log(N))`. An `err` that all the points share, as in `N/c`, reaches the results and does not change the weights.
 - **Tests:** `t_test`, `t_test_pooled`, `t_test_paired`, `chi2_test` and `anova`, with a two-sided or upper-tail `p`.
 - **`nonlinear` in the result of `eval`,** with `mean` and `interval_95`, when the formula bends within the `err`. `err_max` is `null` when the formula has no limit in that range.
 - **A note when a comparison is too close,** as in `a < b` with values that differ by less than twice their `err`.
 - **`notes` in the result of `eval`** says what a statistical result assumes.
 - **`unit` in the MCP tool `cgrm_assert`,** in both servers.
 - **Counting words as units:** `count`, `particles`, `atoms`, `nuclei`, `molecules`, `ions`, `electrons`, `photons`, `events` and `decays`, in singular or plural, are plain numbers. `1200 counts / 60 s` is `20 1/s`. Times also accept `d`, `days`, `hours` and `minutes`.
-- **Instructions for the model:** the MCP tools, the proxy and the compiler prompt explain case-sensitive names and temperature differences.
+- **Instructions for the model:** the MCP tools explain case-sensitive names and temperature differences.
 - **Temperature differences:** the units `delta_degC` and `delta_K` have no 273.15 offset and accept negative values.
 - **The grammar `cgrm.gbnf` covers `code`, `repeat`, `unit`,** lists, `tan` and `log10`, which the engines already accepted or accept now.
 - **`numpy` is a declared dependency** of the Python package, which already used it.
 
 ### Changed
 - **The license is Apache 2.0,** with Xue Studios LLC in the [notice](NOTICE). It was MIT. Versions 1.2.0 and older stay under MIT.
+- **The repository is now [Xue-Studios/CGRM](https://github.com/Xue-Studios/CGRM).** GitHub redirects the old address.
 - **Rust API:** `err` in `CgrmCommand::Assert` is now `Option<Uncertainty>`, which holds one value or one per number. The JSON contract still accepts a plain number.
 - **New logo and website.** The logo is a gnomon: two vectors from one point, and the area they form. The website and the README explain each check in plain words.
 - **The website shows the 20 benchmark runs one by one** instead of totals. Some of the lone answers were cut off or may have been misread.
 - **The live comparison gives the same 700 tokens to both sides.** The model alone had 260.
 - **The live comparison calculates with `cgrm-rs`,** compiled to WebAssembly, instead of its own JavaScript engine. It now knows units, constants, `solve`, `integrate`, lists of data, fits and tests, and gives the same results and errors as the program. A refused calculation is shown as the answer.
 - **The live comparison corrects the model once.** When commands could not run because of how they were written, the model gets the reason and a second try, and the page says so. A question that CGRM refuses, such as `5 m + 3 s`, gets none.
-- **`CgrmEngine::limit_steps`** bounds the work of a public server and returns `ERR_LIMIT`. The program, the MCP server and the proxy have no such limit.
+- **`CgrmEngine::limit_steps`** bounds the work of a public server and returns `ERR_LIMIT`. The program and its MCP server have no such limit.
 - **`benchmarks/compare.py` is a new test:** 48 questions, the same tokens with and without CGRM, a reader that accepts fractions, and every reply saved.
+- **The Windows program needs nothing installed.** Version 1.2.0 did not start on a PC without the Visual C++ runtime.
+- **GitHub Actions builds the release files** and tries the Windows program before packing it. The same source and compiler give the same `cgrm.exe`, so anyone can check where it comes from.
+- **The properties of `cgrm.exe` say who made it** and its version.
+- **`cgrm-rs` is also a Rust library,** `cgrm`, besides the program. `cgrm::blocks` is for apps that put CGRM behind a model: it says whether a question needs it and runs the `<cgrm>` blocks. It recognises questions with units such as `47 uF` or `20 metros`.
+- **The Windows program is only for agents,** which start it by themselves with `mcp` or `exec`. It opens no network connections. A double click says so and waits for Enter. [CGRM-Lab](https://github.com/Xue-Studios/CGRM-Lab) is the program for people.
+
+### Removed
+- **`cgrm ui`, the workbench inside the program, and `cgrm proxy`,** which connected local models such as Ollama. CGRM-Lab does both.
+- **`cgrm init`.** The [README](README.md#in-your-agent) has the settings to paste in your agent.
+- **`cgrm bench`.**
+- **`cgrm-hybrid`, the chat in a terminal of the Python package,** and its module `cgrm.hybrid`. CGRM-Lab is the chat. The part that the benchmarks need is now `benchmarks/turn.py`.
 
 ## [1.2.0] - 2026-12-28
 

@@ -5,12 +5,16 @@ import json
 import math
 import re
 import subprocess
+import sys
 import time
+from pathlib import Path
 from typing import Any
 
-from cgrm import hybrid as cgrm_hybrid
 from cgrm.engine import CGRMEngine
 from cgrm.model import CGRMCompleteModel
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from turn import run_turn  # noqa: E402
 
 MODELS = [
     "opencode/deepseek-v4.1-flash-free",
@@ -216,7 +220,7 @@ def run_for_model(model_id: str) -> dict[str, Any]:
         # With CGRM
         eng.execute_json(json.dumps({"op": "state", "action": "clear"}))
         llm.reset()
-        out = cgrm_hybrid.run_turn(prompt, eng, [], llm_fn=llm, max_retries=2)
+        out = run_turn(prompt, eng, [], llm_fn=llm, max_retries=2)
         last_res = out["results"][-1] if out["results"] else {}
         if last_res.get("kind") == "dual":
             cv, ce_val = float(last_res["value"]), float(last_res["err_rss"])
@@ -255,7 +259,7 @@ def run_for_model(model_id: str) -> dict[str, Any]:
 
     eng.execute_json(json.dumps({"op": "state", "action": "clear"}))
     llm.reset()
-    c4o = cgrm_hybrid.run_turn(p4, eng, [], llm_fn=llm, max_retries=2)
+    c4o = run_turn(p4, eng, [], llm_fn=llm, max_retries=2)
     c4v = float(c4o["results"][-1]["value"]) if (c4o["results"] and c4o["results"][-1].get("kind") == "scalar") else _extract_last_number(c4o["reply"])
     c4_ok = c4v is not None and math.isclose(c4v, c4_val, rel_tol=1e-6, abs_tol=1e-6)
     cgrm_tok += llm.total_gen_tokens
