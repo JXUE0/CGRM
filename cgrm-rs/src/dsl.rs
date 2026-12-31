@@ -196,6 +196,10 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
                 i += 1;
             }
             let s: String = chars[start..i].iter().collect();
+            if i - start > 64 {
+                let first: String = s.chars().take(20).collect();
+                return Err(format!("The name '{first}...' is longer than 64 characters."));
+            }
             if matches!(s.as_str(), "and" | "or" | "not") {
                 out.push(Tok::Kw(s));
             } else {
@@ -534,7 +538,7 @@ impl Parser {
                 }
                 Ok(DslExpr::Ast(AstExpr::Var { name }))
             }
-            other => Err(format!("Unexpected token {other:?} in DSL.")),
+            other => Err(format!("Unexpected token '{other}' in DSL.")),
         }
     }
 

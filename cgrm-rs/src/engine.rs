@@ -21,7 +21,7 @@ use crate::schema::{
 };
 use crate::science::{
     codata_sigmas, compute_molar_mass_kg_per_mol, dims_add, dims_neg, dims_scale, dims_sqrt,
-    dims_sub, format_dims, lookup_codata, Dims, GAUSS_LEGENDRE_16, ZERO_DIMS,
+    dims_sub, format_dims, lookup_codata, molar_mass_note, Dims, GAUSS_LEGENDRE_16, ZERO_DIMS,
 };
 use crate::spread::{Curve, Effort};
 
@@ -35,11 +35,16 @@ const INTEGRATE_PANELS: usize = 8;
 const INTEGRATE_PANEL_TOL: f64 = 1e-11;
 const INTEGRATE_TOTAL_TOL: f64 = 1e-9;
 const INTEGRATE_MAX_SPLITS: usize = 512;
+const INTEGRATE_UNSEEN_TOL: f64 = 1e-7;
+const ZERO_INTEGRAND_NOTE: &str = "WARNING: the integrand is 0 at every point where it was evaluated; if it has a \
+     narrow peak, split the integral around it";
 
 const DIMENSIONLESS_HINT: &str =
     "Divide by a matching reference unit or convert angles to rad/deg before applying transcendental functions.";
 const SAME_DIMENSIONS_HINT: &str =
     "Convert both operands to matching SI dimensions before adding or subtracting.";
+
+const XOR_NOTE: &str = "WARNING: ^ is bitwise XOR here, so 3^2 is 1. Write ** for a power";
 
 /// Node evaluations of an uncertainty that take as long as one step.
 const WORK_PER_STEP: usize = 20;
@@ -155,10 +160,70 @@ fn reject_record(operands: &[&EvalValue]) -> Result<(), CgrmError> {
     Ok(())
 }
 
+fn unit_mismatch(message: String) -> CgrmError {
+    CgrmError::new("ERR_DIMENSION_MISMATCH", message, None)
+}
+
 /// At most two significant digits, for a percentage from 0.1 to 5.
 fn two_digits(x: f64) -> String {
     let decimals = if x < 0.995 { 2 } else { 1 };
     format!("{x:.decimals$}").trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// Where to split an integral that missed something next to its ends or to 0, as `exp(-x**2)` up to 1e6 does.
+///
+/// The polynomial that a panel integrates is compared with the integrand at points closer and closer to each place.
+/// `size` is the integral of the magnitude.
+fn unseen_points(f: &dyn Fn(f64) -> f64, lower: f64, upper: f64, panels: &[(f64, f64)], size: f64) -> Vec<f64> {
+    let nodes = GAUSS_LEGENDRE_16.map(|(x, _)| x);
+    // Weights of the polynomial through the points of a panel.
+    let barycentric = nodes.map(|x| 1.0 / nodes.iter().filter(|other| **other != x).map(|other| x - other).product::<f64>());
+    let width = (upper - lower).abs();
+    let (low, high) = (lower.min(upper), lower.max(upper));
+    let mut places = vec![(low, 1.0), (high, -1.0)];
+    if low < 0.0 && 0.0 < high {
+        places.extend([(0.0, 1.0), (0.0, -1.0)]);
+    }
+    let mut known: HashMap<usize, [f64; 16]> = HashMap::new();
+    let mut out = Vec::new();
+    for (place, side) in places {
+        let near: Vec<f64> = (1..14).map(|k| width * 10f64.powi(-k)).collect();
+        let mut found = false;
+        for distance in &near[3..] {
+            let at = place + side * distance;
+            let Some(held) = panels.iter().position(|(lo, hi)| lo.min(*hi) < at && at < lo.max(*hi)) else { continue };
+            let (lo, hi) = panels[held];
+            if (hi - lo).abs() < 100.0 * distance {
+                continue;
+            }
+            let (mid, half) = (0.5 * (lo + hi), 0.5 * (hi - lo));
+            let values = known.entry(held).or_insert_with(|| nodes.map(|x| f(mid + half * x)));
+            let t = (at - mid) / half;
+            let (mut top, mut bottom) = (0.0, 0.0);
+            for ((x, w), y) in nodes.iter().zip(&barycentric).zip(values.iter()) {
+                let weight = if t != *x { w / (t - x) } else { f64::INFINITY };
+                top += weight * y;
+                bottom += weight;
+            }
+            let miss = (f(at) - top / bottom).abs() * distance;
+            found |= miss > INTEGRATE_UNSEEN_TOL * size && miss.is_finite();
+        }
+        if found {
+            out.push(place);
+            out.extend(near.iter().map(|distance| place + side * distance).filter(|p| (low..=high).contains(p)));
+        }
+    }
+    out
+}
+
+/// Up to six digits, as Python writes them with `:.6g`.
+fn short(x: f64) -> String {
+    let exponent = if x == 0.0 { 0 } else { x.abs().log10().floor() as i32 };
+    if (-5..6).contains(&exponent) {
+        let text = format!("{x:.*}", (5 - exponent).max(0) as usize);
+        return if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').into() } else { text };
+    }
+    format!("{x:.5e}")
 }
 
 /// The integral as a weighted sum of the integrand, at points that move with uncertain bounds.
@@ -859,6 +924,10 @@ impl CgrmEngine {
                 ));
             }
         };
+        // Code that works with bits surely means XOR.
+        if src.contains('^') && !["&", "|", "~", "0x", "0X", "rotr32", "add_mod32", "bit_"].iter().any(|op| src.contains(op)) {
+            self.with_notes(|notes| add_note(notes, XOR_NOTE.into()));
+        }
         if let (Some(name), Some(last)) = (bind, stmts.last_mut()) {
             // The last value gets this name too.
             match last.target.clone() {
@@ -1038,6 +1107,9 @@ impl CgrmEngine {
             DslExpr::MolarMass { formula } => {
                 let mass_si = compute_molar_mass_kg_per_mol(formula)
                     .map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))?;
+                if let Some(note) = molar_mass_note(formula) {
+                    self.with_notes(|notes| add_note(notes, note));
+                }
                 Ok(EvalValue::Scalar(mass_si, [0, 1, 0, 0, 0, -1, 0]))
             }
             DslExpr::Solve { expr, var, x0 } => self.eval_solve(expr, var, x0, local_vars),
@@ -1378,66 +1450,100 @@ impl CgrmEngine {
         };
         let get = |sums: &PanelSums, key: &str| sums.get(key).copied().unwrap_or((0.0, 0.0));
 
-        let h = (upper.val - lower.val) / (INTEGRATE_PANELS as f64);
-        let mut pending: Vec<(f64, f64, PanelSums)> = Vec::new();
-        let mut scale: BTreeMap<String, f64> = BTreeMap::new();
-        for p in 0..INTEGRATE_PANELS {
-            let lo = lower.val + (p as f64) * h;
-            let hi = if p + 1 == INTEGRATE_PANELS { upper.val } else { lower.val + ((p + 1) as f64) * h };
-            let whole = panel(lo, hi)?;
-            for (key, sums) in &whole {
-                *scale.entry(key.clone()).or_insert(0.0) += sums.1;
-            }
-            pending.push((lo, hi, whole));
-        }
-        pending.reverse();
-
-        // Accepted panels per key: integral, integral of the magnitude, and estimated error.
-        let mut done: BTreeMap<String, (f64, f64, f64)> = BTreeMap::new();
-        let mut accepted = Vec::new();
-        let mut splits = 0usize;
-        while let Some((lo, hi, whole)) = pending.pop() {
-            let mid = 0.5 * (lo + hi);
-            if lo != hi && (mid == lo || mid == hi) {
-                return Err(not_converged());
-            }
-            let (left, right) = (panel(lo, mid)?, panel(mid, hi)?);
-            let keys: BTreeSet<String> = whole.keys().chain(left.keys()).chain(right.keys()).cloned().collect();
-            let halves: Vec<(String, f64, f64, f64)> = keys
-                .into_iter()
-                .map(|key| {
-                    let (l, r) = (get(&left, &key), get(&right, &key));
-                    let total = l.0 + r.0;
-                    let gap = (get(&whole, &key).0 - total).abs();
-                    (key, total, l.1 + r.1, gap)
-                })
-                .collect();
-            let agrees = halves
-                .iter()
-                .all(|(key, _, _, gap)| *gap <= INTEGRATE_PANEL_TOL * scale.get(key).copied().unwrap_or(0.0));
-            if agrees {
-                for (key, total, size, gap) in halves {
-                    let acc = done.entry(key).or_insert((0.0, 0.0, 0.0));
-                    acc.0 += total;
-                    acc.1 += size;
-                    acc.2 += gap;
+        // Integral, integral of the magnitude and estimated error per key, and the panels used.
+        type Refined = (BTreeMap<String, (f64, f64, f64)>, Vec<(f64, f64)>);
+        let refine = |edges: &[f64]| -> Result<Refined, CgrmError> {
+            let mut pending: Vec<(f64, f64, PanelSums)> = Vec::new();
+            let mut scale: BTreeMap<String, f64> = BTreeMap::new();
+            for pair in edges.windows(2) {
+                let whole = panel(pair[0], pair[1])?;
+                for (key, sums) in &whole {
+                    *scale.entry(key.clone()).or_insert(0.0) += sums.1;
                 }
-                accepted.push((lo, hi));
-                continue;
+                pending.push((pair[0], pair[1], whole));
             }
-            splits += 1;
-            if splits > INTEGRATE_MAX_SPLITS {
+            pending.reverse();
+
+            let mut done: BTreeMap<String, (f64, f64, f64)> = BTreeMap::new();
+            let mut accepted = Vec::new();
+            let mut splits = 0usize;
+            while let Some((lo, hi, whole)) = pending.pop() {
+                let mid = 0.5 * (lo + hi);
+                if lo != hi && (mid == lo || mid == hi) {
+                    return Err(not_converged());
+                }
+                let (left, right) = (panel(lo, mid)?, panel(mid, hi)?);
+                let keys: BTreeSet<String> = whole.keys().chain(left.keys()).chain(right.keys()).cloned().collect();
+                let halves: Vec<(String, f64, f64, f64)> = keys
+                    .into_iter()
+                    .map(|key| {
+                        let (l, r) = (get(&left, &key), get(&right, &key));
+                        let total = l.0 + r.0;
+                        let gap = (get(&whole, &key).0 - total).abs();
+                        (key, total, l.1 + r.1, gap)
+                    })
+                    .collect();
+                let agrees = halves
+                    .iter()
+                    .all(|(key, _, _, gap)| *gap <= INTEGRATE_PANEL_TOL * scale.get(key).copied().unwrap_or(0.0));
+                if agrees {
+                    for (key, total, size, gap) in halves {
+                        let acc = done.entry(key).or_insert((0.0, 0.0, 0.0));
+                        acc.0 += total;
+                        acc.1 += size;
+                        acc.2 += gap;
+                    }
+                    accepted.push((lo, hi));
+                    continue;
+                }
+                splits += 1;
+                if splits > INTEGRATE_MAX_SPLITS {
+                    return Err(not_converged());
+                }
+                for (key, _, size, _) in halves {
+                    let old = get(&whole, &key).1;
+                    *scale.entry(key).or_insert(0.0) += size - old;
+                }
+                pending.push((mid, hi, right));
+                pending.push((lo, mid, left));
+            }
+            if done.values().any(|(_, size, err)| *err > INTEGRATE_TOTAL_TOL * size) {
                 return Err(not_converged());
             }
-            for (key, _, size, _) in halves {
-                let old = get(&whole, &key).1;
-                *scale.entry(key).or_insert(0.0) += size - old;
+            Ok((done, accepted))
+        };
+
+        let width = upper.val - lower.val;
+        let mut edges: Vec<f64> =
+            (0..INTEGRATE_PANELS).map(|p| lower.val + p as f64 * (width / INTEGRATE_PANELS as f64)).collect();
+        edges.push(upper.val);
+        let (mut done, mut accepted) = refine(&edges)?;
+        let size_of = |done: &BTreeMap<String, (f64, f64, f64)>| done.get("").map_or(0.0, |sums| sums.1);
+        // The ends of an interval may be singular.
+        let draft_value = |at: f64| self.draft(|| integrand(DualNumber::constant(at))).map_or(f64::NAN, |y| y.val);
+        let unseen = unseen_points(&draft_value, lower.val, upper.val, &accepted, size_of(&done));
+        if let Some(first) = unseen.first() {
+            edges.extend(&unseen);
+            edges.sort_by(f64::total_cmp);
+            edges.dedup();
+            if width < 0.0 {
+                edges.reverse();
             }
-            pending.push((mid, hi, right));
-            pending.push((lo, mid, left));
+            match refine(&edges) {
+                Ok(better) => (done, accepted) = better,
+                Err(e) if e.code == "ERR_LIMIT" => return Err(e),
+                Err(_) => {
+                    let note = format!(
+                        "WARNING: the integrand changes sharply near {var} = {}, and the integral may leave that part out; \
+                         split it there",
+                        short(*first)
+                    );
+                    self.with_notes(|notes| add_note(notes, note));
+                }
+            }
         }
-        if done.values().any(|(_, size, err)| *err > INTEGRATE_TOTAL_TOL * size) {
-            return Err(not_converged());
+        if size_of(&done) == 0.0 && width != 0.0 {
+            self.with_notes(|notes| add_note(notes, ZERO_INTEGRAND_NOTE.into()));
         }
 
         let noise = 4e-16 * done.get("").map_or(0.0, |(_, size, _)| *size);
@@ -1639,6 +1745,9 @@ impl CgrmEngine {
                 EvalValue::Scalar(x, da) => {
                     if x == 0.0 {
                         return Err(CgrmError::new("ERR_DOMAIN", "Division by zero in 'inv(0)'.", Some("Operand must be non-zero.".into())));
+                    }
+                    if !(1.0 / x).is_finite() {
+                        return Err(CgrmError::new("ERR_DOMAIN", "Division overflowed float64.", None));
                     }
                     Ok(EvalValue::Scalar(1.0 / x, dims_neg(da)))
                 }
@@ -1888,7 +1997,8 @@ impl CgrmEngine {
                     let (Some((da, dma)), Some((db, dmb))) = (lift_dual(&a), lift_dual(&b)) else {
                         return Err(CgrmError::new("ERR_DOMAIN", "Operator 'mul' requires scalars or scalar × vector.", None));
                     };
-                    da.mul(&db).map(|v| EvalValue::Dual(v, dims_add(dma, dmb))).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
+                    let dims = dims_add(dma, dmb).map_err(unit_mismatch)?;
+                    da.mul(&db).map(|v| EvalValue::Dual(v, dims)).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
                 } else {
                     match (a, b) {
                         (EvalValue::Scalar(x, dma), EvalValue::Scalar(y, dmb)) => {
@@ -1896,7 +2006,7 @@ impl CgrmEngine {
                             if !res.is_finite() {
                                 return Err(CgrmError::new("ERR_DOMAIN", "Multiplication overflowed float64.", None));
                             }
-                            Ok(EvalValue::Scalar(res, dims_add(dma, dmb)))
+                            Ok(EvalValue::Scalar(res, dims_add(dma, dmb).map_err(unit_mismatch)?))
                         }
                         (EvalValue::Scalar(s, _), EvalValue::Vector(v)) | (EvalValue::Vector(v), EvalValue::Scalar(s, _)) => {
                             path = "clifford_cl128";
@@ -1916,7 +2026,8 @@ impl CgrmEngine {
                     let (Some((da, dma)), Some((db, dmb))) = (lift_dual(&a), lift_dual(&b)) else {
                         return Err(CgrmError::new("ERR_DOMAIN", "Operator 'div' requires two scalars.", None));
                     };
-                    da.div(&db).map(|v| EvalValue::Dual(v, dims_sub(dma, dmb))).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
+                    let dims = dims_sub(dma, dmb).map_err(unit_mismatch)?;
+                    da.div(&db).map(|v| EvalValue::Dual(v, dims)).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
                 } else {
                     match (a, b) {
                         (EvalValue::Scalar(x, dma), EvalValue::Scalar(y, dmb)) => {
@@ -1927,7 +2038,7 @@ impl CgrmEngine {
                             if !res.is_finite() {
                                 return Err(CgrmError::new("ERR_DOMAIN", "Division overflowed float64.", None));
                             }
-                            Ok(EvalValue::Scalar(res, dims_sub(dma, dmb)))
+                            Ok(EvalValue::Scalar(res, dims_sub(dma, dmb).map_err(unit_mismatch)?))
                         }
                         _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'div' requires two scalars.", None)),
                     }

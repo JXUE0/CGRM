@@ -7,6 +7,7 @@ import time
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import Any, Union
 
 import torch
@@ -40,6 +41,7 @@ from cgrm.science import (
     dims_sqrt,
     dims_sub,
     format_dims,
+    molar_mass_note,
 )
 from cgrm.schema import (
     MAX_LIST,
@@ -127,6 +129,64 @@ _INTEGRATE_PANELS = 8
 _INTEGRATE_PANEL_TOL = 1e-11
 _INTEGRATE_TOTAL_TOL = 1e-9
 _INTEGRATE_MAX_SPLITS = 512
+_INTEGRATE_UNSEEN_TOL = 1e-7
+_ZERO_INTEGRAND_NOTE = (
+    "WARNING: the integrand is 0 at every point where it was evaluated; if it has a narrow peak, split the integral around it"
+)
+
+
+def _unseen_points(
+    f: Callable[[float], float], lower: float, upper: float, panels: list[tuple[float, float]], size: float
+) -> list[float]:
+    """Where to split an integral that missed something next to its ends or to 0, as exp(-x**2) up to 1e6 does.
+
+    The polynomial that a panel integrates is compared with the integrand at points closer and closer to each place.
+    ``size`` is the integral of the magnitude.
+    """
+    width = abs(upper - lower)
+    low, high = min(lower, upper), max(lower, upper)
+    places = [(low, 1.0), (high, -1.0)] + ([(0.0, 1.0), (0.0, -1.0)] if low < 0.0 < high else [])
+    known: dict[tuple[float, float], list[float]] = {}
+    out: list[float] = []
+    for place, side in places:
+        near = [width * 10.0**-k for k in range(1, 14)]
+        found = False
+        for distance in near[3:]:
+            at = place + side * distance
+            held = next(((lo, hi) for lo, hi in panels if min(lo, hi) < at < max(lo, hi)), None)
+            if held is None or abs(held[1] - held[0]) < 100.0 * distance:
+                continue
+            mid, half = 0.5 * (held[0] + held[1]), 0.5 * (held[1] - held[0])
+            if held not in known:
+                known[held] = [f(mid + half * x) for x, _ in GAUSS_LEGENDRE_16]
+            t = (at - mid) / half
+            weights = [w / (t - x) if t != x else math.inf for w, (x, _) in zip(_barycentric(), GAUSS_LEGENDRE_16)]
+            expected = sum(w * y for w, y in zip(weights, known[held])) / sum(weights)
+            miss = abs(f(at) - expected) * distance
+            if miss > _INTEGRATE_UNSEEN_TOL * size and math.isfinite(miss):
+                found = True
+        if found:
+            out += [p for p in (place, *(place + side * distance for distance in near)) if low <= p <= high]
+    return out
+
+
+def _plain(exc: Exception) -> str:
+    """The message of an error, in the words of the engine for those that Python raises by itself."""
+    if isinstance(exc, OverflowError) and not str(exc).startswith(("Dual", "Float64", "Rotor")):
+        return "The result is too large for float64."
+    return str(exc)
+
+
+# Code that works with bits, where ^ is surely meant as XOR.
+_OTHER_BITWISE = re.compile(r"[&|~]|0[xX]|rotr32|add_mod32|bit_")
+_XOR_NOTE = "WARNING: ^ is bitwise XOR here, so 3^2 is 1. Write ** for a power"
+
+
+@lru_cache(maxsize=1)
+def _barycentric() -> list[float]:
+    """Weights of the polynomial through the points of a panel."""
+    nodes = [x for x, _ in GAUSS_LEGENDRE_16]
+    return [1.0 / math.prod(x - other for other in nodes if other != x) for x in nodes]
 
 # Functions of one dimensionless number, computed by DualNumber with or without uncertainty.
 _DUAL_FUNCS = frozenset({
@@ -434,7 +494,7 @@ class CGRMEngine:
         except _DomainError as exc:
             return _err_response(CGRMError(code="ERR_DOMAIN", message=exc.message, hint=exc.hint))
         except (ZeroDivisionError, OverflowError, ValueError) as exc:
-            return _err_response(CGRMError(code="ERR_DOMAIN", message=str(exc)))
+            return _err_response(CGRMError(code="ERR_DOMAIN", message=_plain(exc)))
 
         dt_ms = (time.perf_counter() - t0) * 1000.0
         extra: dict[str, Any] = {"trace": trace_log} if trace_log is not None else {}
@@ -555,12 +615,14 @@ class CGRMEngine:
                 )
             )
 
+        if "^" in cmd.code and not _OTHER_BITWISE.search(cmd.code):
+            self._note(_XOR_NOTE)
         if cmd.bind is not None:  # the last value gets this name too
             last = stmts[-1]
             if last.target is None:
                 stmts[-1] = DSLStatement(target=cmd.bind, expr=last.expr)
             elif last.target != cmd.bind:
-                stmts.append(DSLStatement(target=cmd.bind, expr=VarNode(name=last.target)))
+                stmts.append(DSLStatement(target=cmd.bind, expr=VarNode.model_construct(t="var", name=last.target)))
 
         last_val: EvalValue = 0.0
         last_expr: Any = None
@@ -622,7 +684,7 @@ class CGRMEngine:
         except _DomainError as exc:
             return _err_response(CGRMError(code="ERR_DOMAIN", message=exc.message, hint=exc.hint))
         except (ZeroDivisionError, OverflowError, ValueError) as exc:
-            return _err_response(CGRMError(code="ERR_DOMAIN", message=str(exc)))
+            return _err_response(CGRMError(code="ERR_DOMAIN", message=_plain(exc)))
 
         dt_ms = (time.perf_counter() - t0) * 1000.0
         extra: dict[str, Any] = {}
@@ -792,6 +854,8 @@ class CGRMEngine:
             return float(node.v)
         if isinstance(node, MolarMassNode):
             mass_si = compute_molar_mass_kg_per_mol(node.formula)
+            if note := molar_mass_note(node.formula):
+                self._note(note)
             return Quantity(mass_si, (0, 1, 0, 0, 0, -1, 0))
         if isinstance(node, SolveNode):
             return self._eval_solve(node, loop_vars=loop_vars)
@@ -818,7 +882,7 @@ class CGRMEngine:
             res = self._lookup_var(target_name, prefer_vector=prefer_vector, loop_vars=None)
             raw_r, _ = _unwrap_qty(res)
             path = "dual_cl001" if isinstance(raw_r, DualNumber) else ("clifford_cl128" if isinstance(raw_r, torch.Tensor) else "scalar_f64")
-            self._record_trace(trace_log, "var", VarNode(name=target_name), res, path)
+            self._record_trace(trace_log, "var", VarNode.model_construct(t="var", name=target_name), res, path)
             return res
         if isinstance(node, VarNode):
             res = self._lookup_var(node.name, prefer_vector=prefer_vector, loop_vars=loop_vars)
@@ -882,7 +946,7 @@ class CGRMEngine:
             except (ZeroDivisionError, OverflowError, ValueError) as exc:
                 if isinstance(exc, DimensionError):
                     raise
-                raise _DomainError(f"{exc} (value {i} of the list)") from exc
+                raise _DomainError(f"{_plain(exc)} (value {i} of the list)") from exc
             except _DomainError as exc:
                 raise _DomainError(f"{exc.message} (value {i} of the list)", hint=exc.hint) from exc
             if i > 0 and dims != unit:
@@ -921,7 +985,7 @@ class CGRMEngine:
         except DimensionError:
             raise
         except (ValueError, OverflowError) as exc:
-            raise _DomainError(f"{name}(): {exc}") from exc
+            raise _DomainError(f"{name}(): {_plain(exc)}") from exc
 
     def _eval_fit_curve(self, node: FitCurveNode, loop_vars: dict[str, EvalValue] | None) -> Record:
         y = self._eval_node(node.y, prefer_vector=False, trace_log=None, loop_vars=loop_vars)
@@ -956,7 +1020,7 @@ class CGRMEngine:
             message = exc.message if isinstance(exc, _DimensionError) else str(exc)
             raise _DimensionError(f"fit_curve(): {message}", hint=START_UNIT_HINT) from exc
         except (ValueError, OverflowError) as exc:
-            raise _DomainError(f"fit_curve(): {exc}") from exc
+            raise _DomainError(f"fit_curve(): {_plain(exc)}") from exc
 
     @staticmethod
     def _as_dual(raw: EvalValue, what: str) -> DualNumber:
@@ -1023,7 +1087,8 @@ class CGRMEngine:
         """Adaptive 16-point Gauss-Legendre quadrature that keeps the unit and uncertainty of the integrand.
 
         Each panel is compared with its two halves and split until both agree. A divergent integral never
-        agrees and returns ERR_DOMAIN. A feature much narrower than (b - a) / 256 can still go unseen.
+        agrees and returns ERR_DOMAIN. Narrow features at the ends and around 0 are looked for; elsewhere one
+        much narrower than (b - a) / 256 can still go unseen.
         """
         a_val, a_dims = _unwrap_qty(self._eval_node(node.a, prefer_vector=False, trace_log=None, loop_vars=loop_vars))
         b_val, b_dims = _unwrap_qty(self._eval_node(node.b, prefer_vector=False, trace_log=None, loop_vars=loop_vars))
@@ -1060,51 +1125,78 @@ class CGRMEngine:
             return {key: (half * total, abs(half) * size) for key, (total, size) in acc.items()}
 
         zero = (0.0, 0.0)
-        h = (upper.val - lower.val) / _INTEGRATE_PANELS
-        edges = [lower.val + p * h for p in range(_INTEGRATE_PANELS)] + [upper.val]
-        pending = [(lo, hi, panel(lo, hi)) for lo, hi in zip(edges, edges[1:])]
-        scale: dict[str, float] = {}
-        for _, _, whole in pending:
-            for key, (_, size) in whole.items():
-                scale[key] = scale.get(key, 0.0) + size
-        pending.reverse()
-
-        totals: dict[str, float] = {}
-        sizes: dict[str, float] = {}
-        errors: dict[str, float] = {}
-        accepted: list[tuple[float, float]] = []
-        splits = 0
         not_converged = _DomainError(
             f"integrate() did not converge on [{lower.val:g}, {upper.val:g}]; the integral may diverge.",
             hint="Check for a singularity inside the interval, or split the integral around it.",
         )
-        while pending:
-            lo, hi, whole = pending.pop()
-            mid = 0.5 * (lo + hi)
-            if lo != hi and mid in (lo, hi):
-                raise not_converged
-            left, right = panel(lo, mid), panel(mid, hi)
-            keys = sorted({*whole, *left, *right})
-            halves = {
-                k: (left.get(k, zero)[0] + right.get(k, zero)[0], left.get(k, zero)[1] + right.get(k, zero)[1]) for k in keys
-            }
-            gaps = {k: abs(whole.get(k, zero)[0] - halves[k][0]) for k in keys}
-            if all(gaps[k] <= _INTEGRATE_PANEL_TOL * scale.get(k, 0.0) for k in keys):
+
+        def refine(edges: list[float]) -> tuple[dict[str, float], dict[str, float], list[tuple[float, float]]]:
+            """Integrals, integrals of the magnitude, and the panels used."""
+            pending = [(lo, hi, panel(lo, hi)) for lo, hi in zip(edges, edges[1:])]
+            scale: dict[str, float] = {}
+            for _, _, whole in pending:
+                for key, (_, size) in whole.items():
+                    scale[key] = scale.get(key, 0.0) + size
+            pending.reverse()
+
+            totals: dict[str, float] = {}
+            sizes: dict[str, float] = {}
+            errors: dict[str, float] = {}
+            accepted: list[tuple[float, float]] = []
+            splits = 0
+            while pending:
+                lo, hi, whole = pending.pop()
+                mid = 0.5 * (lo + hi)
+                if lo != hi and mid in (lo, hi):
+                    raise not_converged
+                left, right = panel(lo, mid), panel(mid, hi)
+                keys = sorted({*whole, *left, *right})
+                halves = {
+                    k: (left.get(k, zero)[0] + right.get(k, zero)[0], left.get(k, zero)[1] + right.get(k, zero)[1])
+                    for k in keys
+                }
+                gaps = {k: abs(whole.get(k, zero)[0] - halves[k][0]) for k in keys}
+                if all(gaps[k] <= _INTEGRATE_PANEL_TOL * scale.get(k, 0.0) for k in keys):
+                    for k in keys:
+                        totals[k] = totals.get(k, 0.0) + halves[k][0]
+                        sizes[k] = sizes.get(k, 0.0) + halves[k][1]
+                        errors[k] = errors.get(k, 0.0) + gaps[k]
+                    accepted.append((lo, hi))
+                    continue
+                splits += 1
+                if splits > _INTEGRATE_MAX_SPLITS:
+                    raise not_converged
                 for k in keys:
-                    totals[k] = totals.get(k, 0.0) + halves[k][0]
-                    sizes[k] = sizes.get(k, 0.0) + halves[k][1]
-                    errors[k] = errors.get(k, 0.0) + gaps[k]
-                accepted.append((lo, hi))
-                continue
-            splits += 1
-            if splits > _INTEGRATE_MAX_SPLITS:
+                    scale[k] = scale.get(k, 0.0) + halves[k][1] - whole.get(k, zero)[1]
+                pending.append((mid, hi, right))
+                pending.append((lo, mid, left))
+            if any(errors[k] > _INTEGRATE_TOTAL_TOL * sizes[k] for k in totals):
                 raise not_converged
-            for k in keys:
-                scale[k] = scale.get(k, 0.0) + halves[k][1] - whole.get(k, zero)[1]
-            pending.append((mid, hi, right))
-            pending.append((lo, mid, left))
-        if any(errors[k] > _INTEGRATE_TOTAL_TOL * sizes[k] for k in totals):
-            raise not_converged
+            return totals, sizes, accepted
+
+        def draft_value(at: float) -> float:
+            self._drafts += 1
+            try:
+                return integrand(at).val
+            except (_DomainError, ValueError, ArithmeticError):
+                return math.nan  # the ends of an interval may be singular
+            finally:
+                self._drafts -= 1
+
+        width = upper.val - lower.val
+        edges = [lower.val + p * (width / _INTEGRATE_PANELS) for p in range(_INTEGRATE_PANELS)] + [upper.val]
+        totals, sizes, accepted = refine(edges)
+        unseen = _unseen_points(draft_value, lower.val, upper.val, accepted, sizes[""])
+        if unseen:
+            try:
+                totals, sizes, accepted = refine(sorted({*edges, *unseen}, reverse=width < 0.0))
+            except _DomainError:
+                self._note(
+                    f"WARNING: the integrand changes sharply near {node.var} = {unseen[0]:.6g}, and the integral may leave "
+                    "that part out; split it there"
+                )
+        if sizes[""] == 0.0 and width != 0.0:
+            self._note(_ZERO_INTEGRAND_NOTE)
 
         value = totals.pop("")
         partials = totals
@@ -1207,6 +1299,8 @@ class CGRMEngine:
                 if float(a) == 0.0:
                     raise _DomainError("Division by zero in 'inv(0)'.", hint="Operand must be non-zero.")
                 res, out_dims = 1.0 / float(a), dims_neg(da)
+                if not math.isfinite(res):
+                    raise _DomainError("Division overflowed float64.")
             elif isinstance(a, torch.Tensor):
                 norm_sq = float((a @ a).item())
                 if norm_sq == 0.0 or not math.isfinite(norm_sq):

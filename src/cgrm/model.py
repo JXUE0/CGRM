@@ -147,6 +147,20 @@ def extract_spanish_conceptnet_tsv(
     return final_triples
 
 
+def _out_of_range(given: float, stored: float) -> bool:
+    """Whether a number left the range of float64 when it was converted to SI."""
+    return not math.isfinite(stored) or (stored == 0.0 and given != 0.0)
+
+
+def _range_error(name: str) -> dict:
+    return {
+        "ok": False,
+        "code": "ERR_DOMAIN",
+        "message": f"'{name}' is too large or too small for float64 in SI units.",
+        "hint": None,
+    }
+
+
 # =====================================================================
 # 2. HYBRID CRYSTALLIZER: Cl(128,0) GEOMETRY + ROTORS + TENSORS
 # =====================================================================
@@ -596,8 +610,9 @@ class CGRMCompleteModel(nn.Module):
         if name in CODATA_CONSTANTS:
             return self._read_only_error(name)
         errs = [0.0 if err is None else float(e) for e in (err if isinstance(err, list) else [err or 0.0] * len(values))]
+        given = errs
         dims = ZERO_DIMS
-        points = [float(v) for v in values]
+        points = declared = [float(v) for v in values]
         if unit is not None:
             try:
                 spec = parse_unit(unit)
@@ -608,6 +623,7 @@ class CGRMCompleteModel(nn.Module):
                     "message": str(exc),
                     "hint": "Use valid SI units such as 'm', 'kg', 's', 'm/s^2', 'J', 'K', 'degC', 'mol', 'eV'. A plain number takes no unit.",
                 }
+            declared = [v + spec.offset for v in points]
             points = [v * spec.scale + spec.offset for v in points]
             errs = [e * abs(spec.scale) for e in errs]
             dims = spec.dims
@@ -618,8 +634,8 @@ class CGRMCompleteModel(nn.Module):
                     "message": f"Physical bound violation: '{name}' has an absolute temperature of {min(points):.4f} K < 0 K.",
                     "hint": "For temperature differences use unit 'delta_degC' or 'delta_K'.",
                 }
-        if not all(math.isfinite(v) for v in (*points, *errs)):
-            return {"ok": False, "code": "ERR_DOMAIN", "message": f"Non-finite value in '{name}'.", "hint": None}
+        if any(_out_of_range(a, b) for a, b in (*zip(declared, points), *zip(given, errs))):
+            return _range_error(name)
 
         items = [DualNumber(v, {f"{name}[{i}]": 1.0} if e > 0.0 else {}) for i, (v, e) in enumerate(zip(points, errs))]
         sources = {f"{name}[{i}]": e for i, e in enumerate(errs) if e > 0.0}
@@ -757,6 +773,8 @@ class CGRMCompleteModel(nn.Module):
             val_f = val_f * spec.scale + spec.offset
             if err_f is not None:
                 err_f = err_f * abs(spec.scale)
+            if _out_of_range(float(value) + spec.offset, val_f) or _out_of_range(float(err or 0.0), err_f or 0.0):
+                return _range_error(canon_s)
             dims = spec.dims
             if spec.is_temperature_abs and val_f < 0.0:
                 return {

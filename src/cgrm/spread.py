@@ -329,12 +329,32 @@ def _central(ordered: np.ndarray, share: float) -> tuple[float, float]:
 _ONE_SIGMA = 0.6826894921370859
 
 
+def _scale(largest: float) -> float:
+    """What to divide by so that squares fit in float64: 1 unless the numbers are extreme."""
+    return 1.0 if largest == 0.0 or 1e-140 < largest < 1e140 else largest
+
+
+def root_sum_squares(values: Sequence[float]) -> float:
+    scale = _scale(max(map(abs, values), default=0.0))
+    total = 0.0
+    for v in values:
+        total += (v / scale) * (v / scale)
+    return scale * math.sqrt(total)
+
+
+def _average(y: np.ndarray) -> float:
+    scale = _scale(float(np.max(np.abs(y))))
+    return scale * (float((y / scale).sum()) / len(y))
+
+
 def _deviation(y: np.ndarray, line: np.ndarray, first: float) -> tuple[float, bool]:
     """Standard deviation of y, and whether a few extreme values decide it.
 
     ``line`` is the linear part of y, whose deviation ``first`` is known exactly, so the points only have to give how
     much of it y follows and what is left.
     """
+    scale = _scale(max(first, float(np.max(np.abs(y))), float(np.max(np.abs(line)))))
+    y, line, first = y / scale, line / scale, first / scale
     with np.errstate(all="ignore"):
         d = y - float(y.sum()) / len(y)
         along = float((line * line).sum())
@@ -346,7 +366,7 @@ def _deviation(y: np.ndarray, line: np.ndarray, first: float) -> tuple[float, bo
         few = float(total[-max(1, len(total) // 1000) :].sum())
     if not math.isfinite(var) or not math.isfinite(size):
         return math.inf, True
-    return math.sqrt(var), few > 0.5 * size
+    return scale * math.sqrt(var), few > 0.5 * size
 
 
 def measure(
@@ -369,7 +389,7 @@ def measure(
     if not names:
         return None
     slopes = [partials.get(k, 0.0) * sigmas[k] for k in names]
-    first = math.sqrt(math.fsum(g * g for g in slopes))
+    first = root_sum_squares(slopes)
     cost = _cost(curve)
     groups: dict[str, list[int]] = {}
     for i, k in enumerate(names):
@@ -396,7 +416,7 @@ def measure(
     if not pole and bool(np.isfinite(y).all()):
         err, _ = _deviation(y[1:], line[1:], first)
         rounding = max(first, float(np.max(np.abs(y)))) <= 16.0 * noise
-        if rounding or abs(err - first) <= _AGREE_FIRST_LOOK * max(err, first):
+        if rounding or math.isfinite(err) and abs(err - first) <= _AGREE_FIRST_LOOK * max(err, first):
             return None
 
     most = 4093 if len(names) > _LATTICE_INPUTS else _SIZES[0][0]
@@ -426,13 +446,13 @@ def measure(
             raise ValueError(
                 "the err of its inputs reaches values where the result grows without limit, so it has no useful err"
             )
-        err = 0.5 * (high - low)
+        err = 0.5 * high - 0.5 * low
     interval = _central(ordered, 0.95)
 
     near, _ = _run(curve, names, sigmas, _corners(slopes))
     err_max = float(np.max(np.abs(near - near[0]))) if bool(np.isfinite(near).all()) else None
 
-    budget = {name: math.sqrt(math.fsum(slopes[i] ** 2 for i in own)) for name, own in groups.items()}
+    budget = {name: root_sum_squares([slopes[i] for i in own]) for name, own in groups.items()}
     if len(groups) == 1:
         budget = dict.fromkeys(groups, err)
     elif itemized:
@@ -443,8 +463,8 @@ def measure(
             both = ok & np.isfinite(fixed)
             change = y[both] - (fixed[both] - fixed[0])
             low, high = _central(np.sort(change), _ONE_SIGMA)
-            budget[name] = 0.5 * (high - low) if heavy else float(change.std())
-    mean = val + float(y[ok].sum()) / int(ok.sum())
+            budget[name] = 0.5 * high - 0.5 * low if heavy else _deviation(change, np.zeros(len(change)), 0.0)[0]
+    mean = val + _average(y[ok])
     return Spread(
         err=err,
         mean=0.0 if abs(mean) < 1e-12 * err else mean,

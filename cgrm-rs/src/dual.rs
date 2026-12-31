@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
 
-use crate::spread::{measure, rename, Arg, Curve, Effort, NoSpread, Renamed, Spread};
+use crate::spread::{measure, rename, root_sum_squares, Arg, Curve, Effort, NoSpread, Renamed, Spread};
 use crate::{special, stats};
 
 #[derive(Debug, Clone, Default)]
@@ -411,15 +411,15 @@ impl DualNumber {
             });
         }
         let mut error_budget: BTreeMap<String, f64> = BTreeMap::new();
-        let (mut rss_sq, mut err_max) = (0.0, 0.0);
+        let (mut contribs, mut err_max) = (Vec::new(), 0.0);
         for (var, g) in &self.partials {
             let contrib = (g * sigmas.get(var).copied().unwrap_or(0.0)).abs();
             let share = error_budget.entry(source_name(var).to_string());
             share.and_modify(|total| *total = total.hypot(contrib)).or_insert(contrib);
-            rss_sq += contrib * contrib;
+            contribs.push(contrib);
             err_max += contrib;
         }
-        Ok(Uncertainty { err_rss: rss_sq.sqrt(), err_max: Some(err_max), error_budget, spread: None, unchecked })
+        Ok(Uncertainty { err_rss: root_sum_squares(&contribs), err_max: Some(err_max), error_budget, spread: None, unchecked })
     }
 
     /// The points of a list share one entry of the budget and are left out of `partials`.

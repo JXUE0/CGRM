@@ -1,6 +1,7 @@
-"""Lists of data: arithmetic, statistics, fits and tests.
+"""Lists of data: arithmetic, statistics, fits and tests, and other faults that both engines had.
 
-``data_cases.json`` holds the cases. ``cgrm-rs/tests/data.rs`` runs the same file against the native core.
+``data_cases.json`` and ``engine_cases.json`` hold the cases. ``cgrm-rs/tests/data.rs`` runs the same files against the
+native core.
 Expected values come from the source each case names, not from CGRM.
 """
 import json
@@ -12,7 +13,10 @@ import pytest
 from cgrm.engine import CGRMEngine
 from cgrm.model import CGRMCompleteModel
 
-CASES = json.loads((Path(__file__).parent / "data_cases.json").read_text(encoding="utf-8"))
+HERE = Path(__file__).parent
+CASES = [
+    case for name in ("data_cases.json", "engine_cases.json") for case in json.loads((HERE / name).read_text(encoding="utf-8"))
+]
 
 
 @pytest.fixture
@@ -44,7 +48,7 @@ def test_case(eng, case):
     for cmd in case["setup"]:
         res = _run(eng, cmd)
         assert res["ok"], res
-    res = _calc(eng, case["code"])
+    res = _run(eng, case.get("command") or {"op": "eval", "code": case["code"]})
     if "error" in case:
         assert res.get("code") == case["error"], res
         assert case.get("contains", "") in res["error"], res
@@ -115,3 +119,9 @@ def test_a_list_works_in_the_json_expression_format(eng):
     res = _run(eng, {"op": "eval", "expr": double, "bind": "y"})
     assert (res["kind"], res["value"], res["bound"]) == ("list", [2.0, 4.0, 8.0], "y")
     assert _calc(eng, "sum(y)")["value"] == 14.0
+
+
+def test_standard_atomic_weights(eng):
+    """Values of the Commission on Isotopic Abundances and Atomic Weights (ciaaw.org), read in December 2026."""
+    for symbol, weight in json.loads((HERE / "atomic_weights.json").read_text(encoding="utf-8")).items():
+        assert math.isclose(_calc(eng, f"molar_mass({symbol})")["value"], weight * 1e-3, rel_tol=1e-15), symbol

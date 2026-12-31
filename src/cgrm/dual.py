@@ -15,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from cgrm.special import digamma, gamma
-from cgrm.spread import Curve, Spread, leaf, measure, rename, solve_step, step
+from cgrm.spread import Curve, Spread, leaf, measure, rename, root_sum_squares, solve_step, step
 
 _EPS = 2.220446049250313e-16
 
@@ -385,15 +385,15 @@ class DualNumber:
         The points of a list share one entry of the budget and are left out of ``partials``.
         """
         budget: dict[str, float] = {}
-        rss_sq = 0.0
+        contribs: list[float] = []
         err_max: float | None = 0.0
         for var, deriv in sorted(self.partials.items()):
             contrib = abs(deriv * float(sigmas.get(var, 0.0)))
             name = source_name(var)
             budget[name] = math.hypot(budget[name], contrib) if name in budget else contrib
-            rss_sq += contrib * contrib
+            contribs.append(contrib)
             err_max += contrib
-        err_rss = math.sqrt(rss_sq)
+        err_rss = root_sum_squares(contribs)
         out: dict[str, object] = {}
         try:
             found = self.spread(sigmas, results)

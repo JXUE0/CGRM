@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use unicode_normalization::UnicodeNormalization;
 
+use crate::science::MAX_UNIT_CHARS;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CgrmError {
     pub code: String,
@@ -407,6 +409,13 @@ where
                 return Err(CgrmError::new(
                     "ERR_SYNTAX",
                     format!("Weight 'w' must be in [0.0, 1.0], got {w}."),
+                    None,
+                ));
+            }
+            if unit.as_ref().is_some_and(|u| u.chars().count() > MAX_UNIT_CHARS) {
+                return Err(CgrmError::new(
+                    "ERR_SYNTAX",
+                    format!("Field 'unit' has at most {MAX_UNIT_CHARS} characters."),
                     None,
                 ));
             }

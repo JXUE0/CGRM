@@ -9,7 +9,7 @@ on:
     paths: ["cgrm-rs/src/**", "cgrm-rs/Cargo.*", "worker/build.mjs"]
   pull_request:
     branches: [main]
-    paths: ["cgrm-rs/**", "worker/**", "tests/data_cases.json", "wrangler.jsonc", ".github/workflows/website-engine.yml"]
+    paths: ["cgrm-rs/**", "worker/**", "tests/*.json", "wrangler.jsonc", ".github/workflows/website-engine.yml"]
 
 permissions:
   contents: read

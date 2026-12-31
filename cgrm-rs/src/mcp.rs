@@ -104,7 +104,11 @@ pub fn handle_rpc_request(engine: &mut CgrmEngine, req: &Value) -> Option<Value>
         "tools/call" => {
             let params = req.get("params").cloned().unwrap_or(json!({}));
             let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let args = params.get("arguments").cloned().unwrap_or(json!({}));
+            let mut args = params.get("arguments").cloned().unwrap_or(json!({}));
+            // Some clients send null for the arguments they leave out.
+            if let Some(given) = args.as_object_mut() {
+                given.retain(|_, v| !v.is_null());
+            }
 
             let payload = match name {
                 "cgrm_assert" => {

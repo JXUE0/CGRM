@@ -174,7 +174,7 @@ class AssertCmd(BaseModel):
     s: Identifier
     r: Identifier
     o: Union[FiniteFloat, Identifier, Annotated[list[FiniteFloat], Field(min_length=1, max_length=MAX_LIST)]]
-    w: float = Field(default=1.0, ge=0.0, le=1.0, allow_inf_nan=False)
+    w: StrictFloat = Field(default=1.0, ge=0.0, le=1.0, allow_inf_nan=False)
     err: Optional[Union[Uncertainty, Annotated[list[Uncertainty], Field(max_length=MAX_LIST)]]] = None
     unit: Optional[str] = Field(default=None, max_length=64)
 

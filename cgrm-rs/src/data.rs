@@ -85,6 +85,15 @@ fn combine<'a>(val: f64, terms: impl IntoIterator<Item = (f64, &'a DualNumber)>)
     DualNumber::combine(val, terms, "sum").map_err(|_| "the result overflows float64.".into())
 }
 
+/// An error if the squares of the values do not fit in float64.
+fn check_size(values: &[f64]) -> Result<(), String> {
+    let largest = values.iter().fold(0.0, |acc: f64, v| acc.max(v.abs()));
+    if largest > 1e150 || (largest > 0.0 && largest < 1e-150) {
+        return Err("the values are too large or too small to square in float64; multiply them by a constant first.".into());
+    }
+    Ok(())
+}
+
 /// One number from one list.
 pub fn summarize(name: &str, x: &DataList, notes: &mut Notes) -> Result<(DualNumber, Dims), CgrmError> {
     let n = x.items.len();
@@ -124,6 +133,7 @@ pub fn summarize(name: &str, x: &DataList, notes: &mut Notes) -> Result<(DualNum
 
     let population = matches!(name, "pstdev" | "pvariance");
     let ddof = if population { 0 } else { 1 };
+    check_size(&values).map_err(failed)?;
     let var = stats::variance(&values, ddof).map_err(failed)?;
     let which = if population { "population (n)" } else { "sample (n - 1)" };
     add_note(notes, format!("{name}: {which}"));
@@ -278,12 +288,13 @@ pub fn fit_polynomial(
     if x.items.iter().any(|p| has_err(p, sigmas)) {
         return Err(failed(format!("the x values have err, and a fit takes x as exact. {X_ERR}")));
     }
-    let weights = weights(y, sigmas).map_err(failed)?;
     let y_values = y.values();
+    check_size(&x.values()).and_then(|_| check_size(&y_values)).map_err(failed)?;
+    let weights = weights(y, sigmas).map_err(failed)?;
     let mut fit = stats::fit_polynomial(&x.values(), &y_values, weights.as_deref(), degree).map_err(failed)?;
     let mut labels = Vec::new();
     for k in 0..=degree {
-        let dims = dims_sub(y.dims, dims_scale(x.dims, k as f64).map_err(mismatch)?);
+        let dims = dims_sub(y.dims, dims_scale(x.dims, k as f64).map_err(mismatch)?).map_err(mismatch)?;
         labels.push(Labelled { name: format!("c{k}"), dims });
     }
     let r2 = stats::r_squared(&y_values, weights.as_deref(), fit.residual_ss);
@@ -353,6 +364,7 @@ pub fn fit_curve(
             .collect();
         Ok((values, columns))
     };
+    check_size(&y.values()).map_err(failed)?;
     let weights = weights(y, sigmas).map_err(failed)?;
     let first: Vec<f64> = start.iter().map(|(_, value, _)| *value).collect();
     let fit = stats::fit_curve(evaluate, &first, &y.values(), weights.as_deref()).map_err(|e| match e {
@@ -422,6 +434,9 @@ pub fn hypothesis_test(
     let given = lists.iter().flat_map(|x| &x.items).chain(single.map(|(mu, _)| mu));
     if given.into_iter().any(|p| has_err(p, sigmas)) {
         add_note(notes, format!("{name}: uses the scatter of the values, not their err"));
+    }
+    for x in &lists {
+        check_size(&x.values()).map_err(failed)?;
     }
 
     if name == "chi2_test" {

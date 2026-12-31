@@ -103,6 +103,20 @@ fn unit_error(message: &str) -> Value {
     })
 }
 
+/// Whether a number left the range of float64 when it was converted to SI.
+fn out_of_range(from: f64, to: f64) -> bool {
+    !to.is_finite() || (to == 0.0 && from != 0.0)
+}
+
+fn range_error(name: &str) -> Value {
+    json!({
+        "ok": false,
+        "code": "ERR_DOMAIN",
+        "message": format!("'{name}' is too large or too small for float64 in SI units."),
+        "hint": Value::Null
+    })
+}
+
 impl CgrmModel {
     pub fn new(dim: usize) -> Self {
         let mut p_inv = vec![0.0; dim * dim];
@@ -339,7 +353,8 @@ impl CgrmModel {
             Some(Err(msg)) => return unit_error(&msg),
         };
         let points: Vec<f64> = values.iter().map(|v| v * spec.scale + spec.offset).collect();
-        let errs: Vec<f64> = errs.iter().map(|e| e * spec.scale.abs()).collect();
+        let given = errs;
+        let errs: Vec<f64> = given.iter().map(|e| e * spec.scale.abs()).collect();
         let (low, high) = (crate::stats::smallest(&points), crate::stats::largest(&points));
         if spec.is_temperature_abs && low < 0.0 {
             return json!({
@@ -349,13 +364,10 @@ impl CgrmModel {
                 "hint": "For temperature differences use unit 'delta_degC' or 'delta_K'."
             });
         }
-        if !points.iter().chain(&errs).all(|v| v.is_finite()) {
-            return json!({
-                "ok": false,
-                "code": "ERR_DOMAIN",
-                "message": format!("Non-finite value in '{name}'."),
-                "hint": Value::Null
-            });
+        if values.iter().zip(&points).any(|(from, to)| out_of_range(from + spec.offset, *to))
+            || given.iter().zip(&errs).any(|(from, to)| out_of_range(*from, *to))
+        {
+            return range_error(&name);
         }
 
         let mut sources = BTreeMap::new();
@@ -720,6 +732,9 @@ impl CgrmModel {
             val_f = val_f * spec.scale + spec.offset;
             if let Some(ev) = err_f {
                 err_f = Some(ev * spec.scale.abs());
+            }
+            if out_of_range(value + spec.offset, val_f) || out_of_range(err.unwrap_or(0.0), err_f.unwrap_or(0.0)) {
+                return range_error(&canon_s);
             }
             dims = spec.dims;
             if spec.is_temperature_abs && val_f < 0.0 {

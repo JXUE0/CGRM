@@ -428,6 +428,11 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
         }
     };
 
+    if !payload.is_object() {
+        write_http_response(&mut stream, 400, "application/json", b"{\"error\":{\"message\":\"The body must be a JSON object\"}}", cors_origin);
+        return;
+    }
+
     let mode_override = payload
         .as_object_mut()
         .and_then(|obj| obj.remove("cgrm_mode"))

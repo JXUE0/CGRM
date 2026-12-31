@@ -556,8 +556,20 @@ fn central(ordered: &[f64], share: f64) -> (f64, f64) {
     (quantile(0.5 - 0.5 * share), quantile(0.5 + 0.5 * share))
 }
 
+/// What to divide by so that squares fit in float64: 1 unless the numbers are extreme.
+fn scale_of(values: impl Iterator<Item = f64>) -> f64 {
+    let largest = values.fold(0.0, |acc: f64, v| acc.max(v.abs()));
+    if largest == 0.0 || (largest > 1e-140 && largest < 1e140) { 1.0 } else { largest }
+}
+
+pub fn root_sum_squares(values: &[f64]) -> f64 {
+    let scale = scale_of(values.iter().copied());
+    scale * values.iter().map(|v| (v / scale) * (v / scale)).sum::<f64>().sqrt()
+}
+
 fn average(y: &[f64]) -> f64 {
-    y.iter().sum::<f64>() / y.len() as f64
+    let scale = scale_of(y.iter().copied());
+    scale * (y.iter().map(|y| y / scale).sum::<f64>() / y.len() as f64)
 }
 
 /// Standard deviation of y, and whether a few extreme values decide it.
@@ -565,7 +577,10 @@ fn average(y: &[f64]) -> f64 {
 /// `line` is the linear part of y, whose deviation `first` is known exactly, so the points only have to give how
 /// much of it y follows and what is left.
 fn deviation(y: &[f64], line: &[f64], first: f64) -> (f64, bool) {
-    let m = average(y);
+    let scale = scale_of(y.iter().chain(line).copied().chain([first]));
+    let (y, line): (Vec<f64>, Vec<f64>) = y.iter().zip(line).map(|(y, l)| (y / scale, l / scale)).unzip();
+    let first = first / scale;
+    let m = average(&y);
     let d: Vec<f64> = y.iter().map(|y| y - m).collect();
     let along: f64 = line.iter().map(|l| l * l).sum();
     let follow = if along > 0.0 { line.iter().zip(&d).map(|(l, d)| l * d).sum::<f64>() / along } else { 0.0 };
@@ -577,7 +592,7 @@ fn deviation(y: &[f64], line: &[f64], first: f64) -> (f64, bool) {
     if !var.is_finite() || !size.is_finite() {
         return (f64::INFINITY, true);
     }
-    (var.sqrt(), few > 0.5 * size)
+    (scale * var.sqrt(), few > 0.5 * size)
 }
 
 /// Work allowed to measure a result.
@@ -606,7 +621,7 @@ pub fn measure(
     }
     let errs: Vec<f64> = names.iter().map(|k| err_of(k)).collect();
     let slopes: Vec<f64> = names.iter().zip(&errs).map(|(k, e)| partials.get(*k).copied().unwrap_or(0.0) * e).collect();
-    let first = stats::sum(slopes.iter().map(|g| g * g)).sqrt();
+    let first = root_sum_squares(&slopes);
     let steps = cost(curve);
     let mut groups: Vec<(&str, Vec<usize>)> = Vec::new();
     for (i, k) in names.iter().enumerate() {
@@ -647,7 +662,7 @@ pub fn measure(
     if !pole && y.iter().all(|y| y.is_finite()) {
         let (err, _) = deviation(&y[1..], &line[1..], first);
         let rounding = y.iter().fold(first, |acc, y| acc.max(y.abs())) <= 16.0 * noise;
-        if rounding || (err - first).abs() <= AGREE_FIRST_LOOK * err.max(first) {
+        if rounding || err.is_finite() && (err - first).abs() <= AGREE_FIRST_LOOK * err.max(first) {
             return Ok(None);
         }
     }
@@ -689,7 +704,7 @@ pub fn measure(
             let message = "the err of its inputs reaches values where the result grows without limit, so it has no useful err";
             return Err(NoSpread::Useless(message.into()));
         }
-        err = 0.5 * (high - low);
+        err = 0.5 * high - 0.5 * low;
     }
     let interval = central(&ordered, 0.95);
 
@@ -702,7 +717,7 @@ pub fn measure(
         let share = if groups.len() == 1 {
             err
         } else if !itemized {
-            stats::sum(own.iter().map(|i| slopes[*i] * slopes[*i])).sqrt()
+            root_sum_squares(&own.iter().map(|i| slopes[*i]).collect::<Vec<f64>>())
         } else {
             // What changes when this input stays at its value.
             let still: Vec<Values> =
@@ -714,10 +729,9 @@ pub fn measure(
                 .collect();
             if heavy {
                 let (low, high) = central(&sorted(change), ONE_SIGMA);
-                0.5 * (high - low)
+                0.5 * high - 0.5 * low
             } else {
-                let m = average(&change);
-                (change.iter().map(|c| (c - m) * (c - m)).sum::<f64>() / change.len() as f64).sqrt()
+                deviation(&change, &vec![0.0; change.len()], 0.0).0
             }
         };
         budget.insert(name.to_string(), share);

@@ -151,6 +151,10 @@ def _tokenize(src: str) -> list[tuple[str, str]]:
         pos = m.end()
         if kind == "WS":
             continue
+        if kind == "IDENT" and not (val[0].isalpha() or val[0] == "_"):
+            raise DSLSyntaxError(f"Unexpected character near '{val[:20]}'.")
+        if kind == "IDENT" and len(val) > 64:
+            raise DSLSyntaxError(f"The name '{val[:20]}...' is longer than 64 characters.")
         if kind == "IDENT" and val in ("and", "or", "not"):
             tokens.append(("KW", val))
         else:
@@ -358,7 +362,7 @@ class _Parser:
                 idx_expr = self._parse_add()
                 self._eat("OP", "]")
                 return IndexedVarNode(base=name, index=idx_expr)
-            return VarNode(name=name)
+            return VarNode.model_construct(t="var", name=name)  # checked by the tokenizer
         raise DSLSyntaxError(f"Unexpected token {kind} ('{val}').")
 
     def _parse_args(self, closing: str) -> list[Any]:
