@@ -2,6 +2,8 @@
 
 `compare.py` asks the same model the same 48 questions twice: once alone and once with CGRM.
 
+To compare a model with and without each of the six backpacks, with Gemini, Ollama or OpenCode, see [`cloud/`](cloud/README.md).
+
 ## Run it
 
 You need Python 3.10 or later, this package installed (`pip install -e .`), and a model behind any OpenAI-compatible server.
