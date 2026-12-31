@@ -535,7 +535,7 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
         conv_messages.push(json!({
             "role": "user",
             "content": format!(
-                "<res>{res_json}</res>\nIf any command returned ok=false, emit a corrected <cgrm>...</cgrm> block; otherwise write your final answer using the exact verified values and units above."
+                "<res>{res_json}</res>\nIf any command returned ok=false, emit a corrected <cgrm>...</cgrm> block; otherwise write your final answer using the exact verified values and units above, and pass on any WARNING in their notes."
             )
         }));
     }

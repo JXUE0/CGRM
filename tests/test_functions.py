@@ -103,7 +103,7 @@ def test_functions_match_the_reference(eng, name, x, value, slope):
     node = {"t": "un", "op": name, "a": {"t": "num", "v": x}}
     assert _run(eng, {"op": "eval", "expr": node})["value"] == res["value"]
     if slope is not None:
-        _let(eng, "x", x, err=1e-3)
+        _let(eng, "x", x, err=1e-12)
         res = _calc(eng, f"{name}(x)")
         assert math.isclose(res["value"], value, rel_tol=1e-14), res
         assert math.isclose(res["partials"]["x"], slope, rel_tol=1e-12), res
@@ -171,8 +171,9 @@ def test_min_and_max_keep_unit_and_uncertainty(eng):
     assert (high["value"], high["unit"], high["err_rss"]) == (3.0, "m", 0.02)
     assert _calc(eng, "max(4, 7, 5)")["value"] == 7.0
     assert _calc(eng, "min(a, 1)")["code"] == "ERR_DIMENSION_MISMATCH"
-    _let(eng, "c", 2.0, unit="m", err=0.5)
-    assert _calc(eng, "min(a, c)")["code"] == "ERR_DOMAIN"
+    _let(eng, "c", 2.0, unit="m", err=0.1)
+    tie = _calc(eng, "min(a, c)")  # the smaller of two equal readings
+    assert math.isclose(tie["err_rss"], 0.1 * math.sqrt(1 - 1 / math.pi), rel_tol=0.01), tie
 
 
 def test_names_from_other_languages_get_the_right_name(eng):

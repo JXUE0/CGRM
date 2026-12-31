@@ -14,6 +14,7 @@ Zero Python eval() or exec(). Supports:
 """
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -57,7 +58,7 @@ _TOKEN_RX = re.compile(
     | (?P<HEX>0[xX][0-9a-fA-F]+)
     | (?P<NUM>(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)
     | (?P<OP>\*\*|==|<=|>=|[+\-*/^&|~<>()\[\],=])
-    | (?P<IDENT>[A-Za-z_\u00C0-\u024F][A-Za-z0-9_\u00C0-\u024F]*)
+    | (?P<IDENT>[^\W\d]\w*)
     """,
     re.VERBOSE,
 )
@@ -202,7 +203,7 @@ class _Parser:
     def _eat(self, kind: str | None = None, val: str | None = None) -> tuple[str, str]:
         tok = self._peek()
         if kind is not None and tok[0] != kind:
-            raise DSLSyntaxError(f"Expected {kind}, got {tok[0]} ('{tok[1]}').")
+            raise DSLSyntaxError(f"Expected {kind}, got '{tok[1]}'." if tok[1] else f"Expected {kind}, got the end of the code.")
         if val is not None and tok[1] != val:
             raise DSLSyntaxError(f"Expected '{val}', got '{tok[1]}'.")
         self.pos += 1
@@ -325,9 +326,13 @@ class _Parser:
         kind, val = self._peek()
         if kind == "HEX":
             self._eat("HEX")
+            if int(val, 16) >= 1 << 64:
+                raise DSLSyntaxError(f"Hex number '{val}' is longer than 64 bits.")
             return ConstNode(v=float(int(val, 16)))
         if kind == "NUM":
             self._eat("NUM")
+            if math.isinf(float(val)):
+                raise DSLSyntaxError(f"Number '{val}' is too large for float64.")
             return ConstNode(v=float(val))
         if kind == "OP" and val == "(":
             self._eat("OP", "(")

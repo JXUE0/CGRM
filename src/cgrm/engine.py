@@ -5,7 +5,8 @@ import math
 import re
 import time
 import unicodedata
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from typing import Any, Union
 
 import torch
@@ -14,6 +15,7 @@ import torch.nn.functional as F
 from cgrm.data import START_UNIT_HINT, DataList, Record, fit_curve, fit_polynomial, hypothesis_test, summarize
 from cgrm.dsl import (
     DataCallNode,
+    DSLStatement,
     DSLSyntaxError,
     FitCurveNode,
     IndexedVarNode,
@@ -40,6 +42,7 @@ from cgrm.science import (
     format_dims,
 )
 from cgrm.schema import (
+    MAX_LIST,
     ASTExpr,
     AssertCmd,
     BinaryNode,
@@ -54,6 +57,7 @@ from cgrm.schema import (
     undefined_variable_hint,
     validate_command,
 )
+from cgrm.spread import DRAFT, Curve
 from cgrm.stats import BadStep
 
 
@@ -100,6 +104,18 @@ class Multivector:
             "reversed": self.reversed,
         }
 
+
+_NONLINEAR_NOTE = (
+    "The formula bends within the err of its inputs, so err_rss comes from recalculating it over their range (normal, "
+    "independent errors); 'nonlinear' has the mean and the interval that holds 95% of the results"
+)
+_HEAVY_NOTE = (
+    "WARNING: within the err of its inputs the result can be extreme, as when dividing by nearly zero, so a standard "
+    "deviation means little; err_rss is half of the interval that holds 68% of the results"
+)
+_UNCHECKED_NOTE = "This calculation is too long to check its err_rss, which is first-order and can be wrong if the formula bends"
+_NO_ERR_HINT = "Declare the inputs without err to get the value alone, or give smaller errs."
+_CLOSE_CALL_NOTE = "WARNING: the numbers compared differ by less than twice their err, so the measurements do not settle this comparison"
 
 # solve(): stop when the Newton step is this small relative to x.
 _SOLVE_REL_TOL = 1e-13
@@ -152,6 +168,7 @@ class CGRMEngine:
     def __init__(self, model: CGRMCompleteModel):
         self.model = model
         self._notes: list[str] = []  # what the results of the current eval assume
+        self._drafts = 0  # above zero while solve() or integrate() try values that no result keeps
 
     def _note(self, text: str) -> None:
         if text not in self._notes:
@@ -330,22 +347,46 @@ class CGRMEngine:
         sigmas.update(self.model.source_err_store)
         return sigmas
 
-    def _bind(self, name: str, raw: Union[float, DualNumber, DataList, Record], dims: Dims) -> dict[str, Any]:
-        """Store an evaluated result, keeping its derivatives so later expressions stay correlated."""
+    def _uncertainty(self, value: DualNumber, extra: dict[str, float] | None = None, results: int = 1) -> dict[str, Any]:
+        """What ``propagate_uncertainty`` gives, with notes on how far its err can be trusted."""
+        try:
+            prop = value.propagate_uncertainty({**self._merged_sigmas(), **(extra or {})}, results)
+        except ValueError as exc:
+            message = str(exc)
+            raise _DomainError(f"{message[0].upper()}{message[1:]}.", hint=_NO_ERR_HINT) from exc
+        if prop.pop("unchecked", False):
+            self._note(_UNCHECKED_NOTE)
+        found = prop.pop("spread", None)
+        if found is not None:
+            self._note(_HEAVY_NOTE if found.heavy else _NONLINEAR_NOTE)
+            if found.undefined >= 0.001:
+                self._note(
+                    f"WARNING: the formula has no result for {100.0 * found.undefined:.2g}% of the range that the err of its "
+                    "inputs covers; err_rss leaves that part out"
+                )
+        return prop
+
+    def _bind(
+        self, name: str, raw: Union[float, DualNumber, DataList, Record], dims: Dims, err: float | None = None
+    ) -> dict[str, Any]:
+        """Store an evaluated result, keeping what it depends on so later expressions stay correlated."""
         if isinstance(raw, DataList):
             return self.model.bind_list(name, raw.items, raw.dims)
         if isinstance(raw, Record):
             return self.model.bind_record(name, raw.fields, raw.sources)
         if isinstance(raw, DualNumber):
-            err = float(raw.propagate_uncertainty(self._merged_sigmas())["err_rss"])
-            return self.model.assert_scalar(name, "bound", raw.val, err=err, dims_override=dims, partials=raw.partials)
+            bound = raw if raw.uncertain else None
+            return self.model.assert_scalar(name, "bound", raw.val, err=err, dims_override=dims, bound=bound)
         return self.model.assert_scalar(name, "bound", float(raw), dims_override=dims)
 
     def _quantity_json(self, value: Union[float, DualNumber], dims: Dims, sources: dict[str, float]) -> Any:
         """A bare number, or its value with the unit and the uncertainty it has."""
         out: dict[str, Any] = {"value": value.val if isinstance(value, DualNumber) else value}
         if isinstance(value, DualNumber):
-            out["err_rss"] = value.propagate_uncertainty({**self._merged_sigmas(), **sources})["err_rss"]
+            prop = self._uncertainty(value, sources)
+            out["err_rss"] = prop["err_rss"]
+            if "nonlinear" in prop:
+                out["nonlinear"] = prop["nonlinear"]
         if dims != ZERO_DIMS:
             out["unit"] = format_dims(dims)
         return out if len(out) > 1 else out["value"]
@@ -355,16 +396,24 @@ class CGRMEngine:
             fields = {name: self._quantity_json(v, dims, val.sources) for name, v, dims in val.fields}
             return {"kind": val.kind, **fields}
         out: dict[str, Any] = {"kind": "list", "n": len(val.items), "value": val.values}
-        if any(p.partials for p in val.items):
-            sigmas = self._merged_sigmas()
-            out["err_rss"] = [p.propagate_uncertainty(sigmas)["err_rss"] for p in val.items]
+        if any(p.uncertain for p in val.items):
+            errs: list[float] = []
+            for i, p in enumerate(val.items):
+                try:
+                    errs.append(self._uncertainty(p, results=len(val.items))["err_rss"])
+                except _DomainError as exc:
+                    raise _DomainError(f"{exc.message} (value {i} of the list)", hint=exc.hint) from exc
+            out["err_rss"] = errs
         if val.dims != ZERO_DIMS:
             out["unit"] = format_dims(val.dims)
         return out
 
     def _exec_eval(self, cmd: EvalCmd) -> dict[str, Any]:
         self._notes = []
-        res = self._run_eval(cmd)
+        try:
+            res = self._run_eval(cmd)
+        except _DomainError as exc:  # the value exists, but it has no useful err
+            return _err_response(CGRMError(code="ERR_DOMAIN", message=exc.message, hint=exc.hint))
         if res["ok"] and self._notes:
             res["notes"] = self._notes
         return res
@@ -385,7 +434,7 @@ class CGRMEngine:
         except _DomainError as exc:
             return _err_response(CGRMError(code="ERR_DOMAIN", message=exc.message, hint=exc.hint))
         except (ZeroDivisionError, OverflowError, ValueError) as exc:
-            return _err_response(CGRMError(code="ERR_DOMAIN", message=f"Arithmetic domain error: {exc}"))
+            return _err_response(CGRMError(code="ERR_DOMAIN", message=str(exc)))
 
         dt_ms = (time.perf_counter() - t0) * 1000.0
         extra: dict[str, Any] = {"trace": trace_log} if trace_log is not None else {}
@@ -418,9 +467,9 @@ class CGRMEngine:
                 )
             return {"ok": True, "kind": "bool", "value": val, **extra, "latency_ms": round(dt_ms, 4)}
         if isinstance(val, DualNumber):
-            prop = val.propagate_uncertainty(self._merged_sigmas())
+            prop = self._uncertainty(val)
             if cmd.bind is not None:
-                bound_res = self._bind(cmd.bind, val, out_dims)
+                bound_res = self._bind(cmd.bind, val, out_dims, prop["err_rss"])
                 if not bound_res["ok"]:
                     return _err_response(
                         CGRMError(code=bound_res["code"], message=bound_res["message"], hint=bound_res.get("hint"))
@@ -506,6 +555,13 @@ class CGRMEngine:
                 )
             )
 
+        if cmd.bind is not None:  # the last value gets this name too
+            last = stmts[-1]
+            if last.target is None:
+                stmts[-1] = DSLStatement(target=cmd.bind, expr=last.expr)
+            elif last.target != cmd.bind:
+                stmts.append(DSLStatement(target=cmd.bind, expr=VarNode(name=last.target)))
+
         last_val: EvalValue = 0.0
         last_expr: Any = None
         bound_summary: dict[str, Any] = {}
@@ -531,11 +587,18 @@ class CGRMEngine:
                                 if unit is not None:
                                     bound_summary[stmt.target]["unit"] = unit
                         elif isinstance(raw_v, DualNumber):
-                            prop = raw_v.propagate_uncertainty(self._merged_sigmas())
-                            bres = self._bind(stmt.target, raw_v, v_dims)
+                            # Only the last pass of a loop is reported, so only that one needs the full err.
+                            last_pass = iter_idx == cmd.repeat - 1
+                            sigmas = self._merged_sigmas()
+                            prop = self._uncertainty(raw_v) if last_pass else {
+                                "value": raw_v.val, "err_rss": raw_v.first_order(sigmas)
+                            }
+                            bres = self._bind(stmt.target, raw_v, v_dims, prop["err_rss"])
                             if not bres["ok"]:
                                 raise _DomainError(bres["message"], hint=bres.get("hint"))
                             entry: dict[str, Any] = {"value": prop["value"], "err_rss": prop["err_rss"]}
+                            if "nonlinear" in prop:
+                                entry["nonlinear"] = prop["nonlinear"]
                             if unit is not None:
                                 entry["unit"] = unit
                             bound_summary[stmt.target] = entry
@@ -559,7 +622,7 @@ class CGRMEngine:
         except _DomainError as exc:
             return _err_response(CGRMError(code="ERR_DOMAIN", message=exc.message, hint=exc.hint))
         except (ZeroDivisionError, OverflowError, ValueError) as exc:
-            return _err_response(CGRMError(code="ERR_DOMAIN", message=f"Arithmetic domain error: {exc}"))
+            return _err_response(CGRMError(code="ERR_DOMAIN", message=str(exc)))
 
         dt_ms = (time.perf_counter() - t0) * 1000.0
         extra: dict[str, Any] = {}
@@ -584,7 +647,7 @@ class CGRMEngine:
         if isinstance(last_raw, (DataList, Record)):
             return {"ok": True, **self._data_json(last_raw), **extra, "latency_ms": round(dt_ms, 4)}
         if isinstance(last_raw, DualNumber):
-            prop = last_raw.propagate_uncertainty(self._merged_sigmas())
+            prop = self._uncertainty(last_raw)
             return {"ok": True, "kind": "dual", **prop, **extra, "latency_ms": round(dt_ms, 4)}
         if isinstance(last_raw, bool):
             return {"ok": True, "kind": "bool", "value": last_raw, **extra, "latency_ms": round(dt_ms, 4)}
@@ -619,8 +682,8 @@ class CGRMEngine:
         key = self.model._resolve_scalar_key(name)
         if key is not None:
             inner: Union[float, DualNumber] = float(self.model.scalar_store[key][1])
-            if key in self.model.scalar_partials_store:
-                inner = DualNumber(inner, dict(self.model.scalar_partials_store[key]))
+            if key in self.model.scalar_bound_store:
+                inner = self.model.scalar_bound_store[key]
             elif key in self.model.scalar_err_store:
                 inner = DualNumber.variable(key, inner)
             return _wrap_qty(inner, self.model.scalar_dims_store.get(key, ZERO_DIMS))
@@ -694,8 +757,11 @@ class CGRMEngine:
             return
         raw_res, res_dims = _unwrap_qty(result)
         if isinstance(raw_res, DualNumber):
-            prop = raw_res.propagate_uncertainty(self._merged_sigmas())
-            val_repr: Any = {"value": prop["value"], "err_rss": prop["err_rss"], "partials": prop["partials"]}
+            val_repr: Any = {"value": raw_res.val, "partials": {k: g for k, g in sorted(raw_res.partials.items()) if "[" not in k}}
+            try:
+                val_repr["err_rss"] = raw_res.propagate_uncertainty(self._merged_sigmas())["err_rss"]
+            except ValueError:
+                val_repr["err_rss"] = None  # a step without a useful err can still lead to a result with one
         elif isinstance(raw_res, Multivector):
             val_repr = raw_res.to_dict()
         elif isinstance(raw_res, DataList):
@@ -747,7 +813,7 @@ class CGRMEngine:
                 if int(idx_raw) >= len(points):
                     raise _DomainError(f"'{node.base}' has {len(points)} values, numbered from 0; got index {int(idx_raw)}.")
                 point = points[int(idx_raw)]
-                return _wrap_qty(point if point.partials else point.val, dims)
+                return _wrap_qty(point if point.uncertain else point.val, dims)
             target_name = f"{node.base}{int(idx_raw)}"
             res = self._lookup_var(target_name, prefer_vector=prefer_vector, loop_vars=None)
             raw_r, _ = _unwrap_qty(res)
@@ -838,7 +904,7 @@ class CGRMEngine:
         try:
             if len(args) == 1:
                 val, dims = summarize(name, args[0], self._note)
-                return _wrap_qty(val if val.partials else val.val, dims)
+                return _wrap_qty(val if val.uncertain else val.val, dims)
             sigmas = self._merged_sigmas()
             if name in ("fit_line", "fit_poly"):
                 if not isinstance(args[1], DataList):
@@ -918,19 +984,20 @@ class CGRMEngine:
             raw, _ = _unwrap_qty(self._eval_node(node.expr, prefer_vector=False, trace_log=None, loop_vars=local))
             return self._as_dual(raw, "solve() expression")
 
+        def attempt(at: float) -> DualNumber:
+            self._drafts += 1
+            try:
+                return residual(at)
+            finally:
+                self._drafts -= 1
+
         def root(at: float) -> Union[float, DualNumber]:
-            f = residual(at)
-            others = {k: g for k, g in f.partials.items() if k != solve_key}
-            if not others:
-                return at
-            slope = f.partials.get(solve_key, 0.0)
-            if slope == 0.0:
-                raise _DomainError(f"solve() cannot propagate uncertainty: zero derivative at the root {node.var}={at}.")
-            return DualNumber(at, {k: -g / slope for k, g in others.items()})
+            found = DualNumber.root(solve_key, at, residual(at))
+            return found if found.uncertain else at
 
         best_x, best_f = x, math.inf
         for _ in range(_SOLVE_MAX_ITERATIONS):
-            f = residual(x)
+            f = attempt(x)
             if f.val == 0.0:
                 return root(x)
             dfx = f.partials.get(solve_key, 0.0)
@@ -966,22 +1033,30 @@ class CGRMEngine:
         base_vars = dict(loop_vars) if loop_vars else {}
         dims: Dims = ZERO_DIMS
 
-        def integrand(at: float) -> DualNumber:
-            nonlocal dims
+        curved = lower.uncertain or upper.uncertain
+
+        def integrand(at: Union[float, DualNumber]) -> DualNumber:
+            nonlocal dims, curved
             local = dict(base_vars)
             local[node.var] = at
             raw, dims = _unwrap_qty(self._eval_node(node.expr, prefer_vector=False, trace_log=None, loop_vars=local))
-            return self._as_dual(raw, "integrate() integrand")
+            y = self._as_dual(raw, "integrate() integrand")
+            curved = curved or y.curve is not None
+            return y
 
         # Integral and integral of the magnitude, for the value (key "") and for each partial derivative.
         def panel(lo: float, hi: float) -> dict[str, tuple[float, float]]:
             mid, half = 0.5 * (lo + hi), 0.5 * (hi - lo)
             acc: dict[str, tuple[float, float]] = {}
-            for xi, wi in GAUSS_LEGENDRE_16:
-                y = integrand(mid + half * xi)
-                for key, g in (("", y.val), *y.partials.items()):
-                    total, size = acc.get(key, (0.0, 0.0))
-                    acc[key] = (total + wi * g, size + wi * abs(g))
+            self._drafts += 1
+            try:
+                for xi, wi in GAUSS_LEGENDRE_16:
+                    y = integrand(mid + half * xi)
+                    for key, g in (("", y.val), *y.partials.items()):
+                        total, size = acc.get(key, (0.0, 0.0))
+                        acc[key] = (total + wi * g, size + wi * abs(g))
+            finally:
+                self._drafts -= 1
             return {key: (half * total, abs(half) * size) for key, (total, size) in acc.items()}
 
         zero = (0.0, 0.0)
@@ -997,6 +1072,7 @@ class CGRMEngine:
         totals: dict[str, float] = {}
         sizes: dict[str, float] = {}
         errors: dict[str, float] = {}
+        accepted: list[tuple[float, float]] = []
         splits = 0
         not_converged = _DomainError(
             f"integrate() did not converge on [{lower.val:g}, {upper.val:g}]; the integral may diverge.",
@@ -1018,6 +1094,7 @@ class CGRMEngine:
                     totals[k] = totals.get(k, 0.0) + halves[k][0]
                     sizes[k] = sizes.get(k, 0.0) + halves[k][1]
                     errors[k] = errors.get(k, 0.0) + gaps[k]
+                accepted.append((lo, hi))
                 continue
             splits += 1
             if splits > _INTEGRATE_MAX_SPLITS:
@@ -1039,7 +1116,33 @@ class CGRMEngine:
         partials = {k: g for k, g in partials.items() if g != 0.0}
         if not math.isfinite(value) or not all(math.isfinite(g) for g in partials.values()):
             raise _DomainError("integrate() produced a non-finite result.")
-        return _wrap_qty(DualNumber(value, partials) if partials else value, dims)
+        result = DualNumber(value, partials, None, 4e-16 * sizes[""])
+        if curved:
+            curve = DRAFT if self._drafts else self._integral_curve(integrand, lower, upper, accepted)
+            result = replace(result, curve=curve)
+        return _wrap_qty(result if result.uncertain else value, dims)
+
+    @staticmethod
+    def _integral_curve(
+        integrand: Callable[[Union[float, DualNumber]], DualNumber],
+        lower: DualNumber,
+        upper: DualNumber,
+        panels: list[tuple[float, float]],
+    ) -> Curve | None:
+        """The integral as a weighted sum of the integrand, at points that move with uncertain bounds."""
+        width = upper.val - lower.val
+        moving = lower.uncertain or upper.uncertain
+        reach = upper.sub(lower)
+        if moving:  # panels of 0 to 1
+            panels = [((lo - lower.val) / width, (hi - lower.val) / width) for lo, hi in panels] if width else [(0.0, 1.0)]
+        weights, values = [], []
+        for lo, hi in panels:
+            for xi, wi in GAUSS_LEGENDRE_16:
+                at = 0.5 * (lo + hi) + 0.5 * (hi - lo) * xi
+                weights.append(0.5 * (hi - lo) * wi)
+                values.append(integrand(lower.add(reach.scale(at, reach.val * at, "integrate")) if moving else at))
+        mean = DualNumber.combine(math.fsum(w * y.val for w, y in zip(weights, values)), weights, values)
+        return (reach.mul(mean) if moving else mean).curve
 
     def _eval_unary(
         self,
@@ -1302,7 +1405,7 @@ class CGRMEngine:
                     raise _DimensionError(f"Exponent in 'pow' must be dimensionless, got [{format_dims(db)}].")
                 exp_val = b.val if isinstance(b, DualNumber) else float(b)
                 if da != ZERO_DIMS:
-                    if isinstance(b, DualNumber) and b.partials:
+                    if isinstance(b, DualNumber) and b.uncertain:
                         raise _DimensionError("Uncertain exponent cannot be applied to a dimensional quantity.")
                     out_dims = dims_scale(da, exp_val)
                 if isinstance(a, DualNumber) or isinstance(b, DualNumber):
@@ -1311,8 +1414,8 @@ class CGRMEngine:
                 else:
                     try:
                         res_p = float(a) ** float(b)
-                    except (ValueError, OverflowError, ZeroDivisionError) as exc:
-                        raise _DomainError(f"Invalid power operation: {exc}") from exc
+                    except (ValueError, OverflowError, ZeroDivisionError):
+                        res_p = math.inf
                     if isinstance(res_p, complex) or not math.isfinite(res_p):
                         raise _DomainError("Power operation produced a complex or non-finite value.")
                     res = float(res_p)
@@ -1370,6 +1473,7 @@ class CGRMEngine:
                 fb = b.val if isinstance(b, DualNumber) else float(b)
                 if not (math.isfinite(fa) and math.isfinite(fb)):
                     raise _DomainError(f"Operator '{op}' received a non-finite scalar.")
+                self._note_close_call(DualNumber.lift(a), DualNumber.lift(b))
                 if op == "eq":
                     res = math.isclose(fa, fb, rel_tol=1e-9)
                 else:
@@ -1380,6 +1484,18 @@ class CGRMEngine:
             raise _DomainError(f"Unknown binary operator '{op}'.")
 
         return (_wrap_qty(res, out_dims) if isinstance(res, (float, DualNumber)) else res), path
+
+    def _note_close_call(self, a: DualNumber, b: DualNumber) -> None:
+        """Say when a comparison is decided by less than the uncertainty of the numbers compared."""
+        gap = a.sub(b)
+        if not gap.uncertain:
+            return
+        try:
+            err = gap.propagate_uncertainty(self._merged_sigmas(), results=MAX_LIST)["err_rss"]
+        except ValueError:
+            err = math.inf
+        if abs(gap.val) < 2.0 * err:
+            self._note(_CLOSE_CALL_NOTE)
 
     # -----------------------------------------------------------------
     # 4. STATE

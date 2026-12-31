@@ -176,6 +176,11 @@ pub const BINARY_OPS: &[&str] = &[
 ];
 pub const STATE_ACTIONS: &[&str] = &["list_entities", "clear", "stats", "verify"];
 
+/// Names as the Python engine writes them: ['a', 'b'].
+fn quoted(names: &[String]) -> String {
+    format!("[{}]", names.iter().map(|n| format!("'{n}'")).collect::<Vec<_>>().join(", "))
+}
+
 fn close_matches<'a, I>(token: &str, candidates: I, n: usize) -> Vec<String>
 where
     I: IntoIterator<Item = &'a String>,
@@ -226,7 +231,7 @@ where
     if close.is_empty() {
         "Declare it first with assert.".into()
     } else {
-        format!("Similar: {close:?}")
+        format!("Similar: {}", quoted(&close))
     }
 }
 
@@ -514,7 +519,7 @@ where
                     let hint = if close.is_empty() {
                         "Run state(list_entities) or declare it with assert.".into()
                     } else {
-                        format!("Similar in memory: {close:?}")
+                        format!("Similar in memory: {}", quoted(&close))
                     };
                     return Err(CgrmError::new(
                         "ERR_UNKNOWN_ENTITY",

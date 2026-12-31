@@ -1,27 +1,29 @@
 //! Transport-agnostic execution engine for CGRM's 4-primitive contract in pure f64.
 
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 
 use crate::clock::Instant;
 use crate::data::{self, add_note, DataList, Notes, Record, TestArg};
-use crate::dsl::{parse_dsl_program, DslExpr};
-use crate::dual::DualNumber;
+use crate::dsl::{parse_dsl_program, DslExpr, DslStatement};
+use crate::dual::{DualNumber, Uncertainty as Uncertain};
 use crate::model::{
     dot_slice, mat_t_vec_mul, mat_vec_mul, normalize_vec, round4, round6, vec_norm, wedge_norm,
     CgrmModel,
 };
 use crate::schema::{
     normalize_identifier, strip_accents, undefined_variable_hint, validate_command, AssertObject,
-    AstExpr, CgrmCommand, CgrmError, Uncertainty,
+    AstExpr, CgrmCommand, CgrmError, Uncertainty, MAX_LIST,
 };
 use crate::science::{
     codata_sigmas, compute_molar_mass_kg_per_mol, dims_add, dims_neg, dims_scale, dims_sqrt,
     dims_sub, format_dims, lookup_codata, Dims, GAUSS_LEGENDRE_16, ZERO_DIMS,
 };
+use crate::spread::{Curve, Effort};
 
 /// `solve`: stop when the Newton step is this small relative to x.
 const SOLVE_REL_TOL: f64 = 1e-13;
@@ -33,6 +35,24 @@ const INTEGRATE_PANELS: usize = 8;
 const INTEGRATE_PANEL_TOL: f64 = 1e-11;
 const INTEGRATE_TOTAL_TOL: f64 = 1e-9;
 const INTEGRATE_MAX_SPLITS: usize = 512;
+
+const DIMENSIONLESS_HINT: &str =
+    "Divide by a matching reference unit or convert angles to rad/deg before applying transcendental functions.";
+const SAME_DIMENSIONS_HINT: &str =
+    "Convert both operands to matching SI dimensions before adding or subtracting.";
+
+/// Node evaluations of an uncertainty that take as long as one step.
+const WORK_PER_STEP: usize = 20;
+
+const NONLINEAR_NOTE: &str = "The formula bends within the err of its inputs, so err_rss comes from recalculating it over \
+     their range (normal, independent errors); 'nonlinear' has the mean and the interval that holds 95% of the results";
+const HEAVY_NOTE: &str = "WARNING: within the err of its inputs the result can be extreme, as when dividing by nearly zero, \
+     so a standard deviation means little; err_rss is half of the interval that holds 68% of the results";
+const UNCHECKED_NOTE: &str =
+    "This calculation is too long to check its err_rss, which is first-order and can be wrong if the formula bends";
+const NO_ERR_HINT: &str = "Declare the inputs without err to get the value alone, or give smaller errs.";
+const CLOSE_CALL_NOTE: &str =
+    "WARNING: the numbers compared differ by less than twice their err, so the measurements do not settle this comparison";
 
 #[derive(Debug, Clone)]
 struct Multivector {
@@ -117,10 +137,10 @@ fn number(v: &EvalValue, what: &str) -> Result<(DualNumber, Dims), CgrmError> {
 }
 
 fn from_dual(d: DualNumber, dims: Dims) -> EvalValue {
-    if d.partials.is_empty() {
-        EvalValue::Scalar(d.val, dims)
-    } else {
+    if d.uncertain() {
         EvalValue::Dual(d, dims)
+    } else {
+        EvalValue::Scalar(d.val, dims)
     }
 }
 
@@ -133,6 +153,46 @@ fn reject_record(operands: &[&EvalValue]) -> Result<(), CgrmError> {
         ));
     }
     Ok(())
+}
+
+/// At most two significant digits, for a percentage from 0.1 to 5.
+fn two_digits(x: f64) -> String {
+    let decimals = if x < 0.995 { 2 } else { 1 };
+    format!("{x:.decimals$}").trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// The integral as a weighted sum of the integrand, at points that move with uncertain bounds.
+fn integral_curve(
+    integrand: &dyn Fn(DualNumber) -> Result<DualNumber, CgrmError>,
+    lower: &DualNumber,
+    upper: &DualNumber,
+    panels: &[(f64, f64)],
+) -> Result<Option<Arc<Curve>>, CgrmError> {
+    let failed = |m: String| CgrmError::new("ERR_DOMAIN", m, None);
+    let width = upper.val - lower.val;
+    let moving = lower.uncertain() || upper.uncertain();
+    let reach = upper.sub(lower).map_err(failed)?;
+    // Panels of the interval, or of 0 to 1 if the bounds move.
+    let panels: Vec<(f64, f64)> = match moving {
+        false => panels.to_vec(),
+        true if width == 0.0 => vec![(0.0, 1.0)],
+        true => panels.iter().map(|(lo, hi)| ((lo - lower.val) / width, (hi - lower.val) / width)).collect(),
+    };
+    let (mut weights, mut values) = (Vec::new(), Vec::new());
+    for (lo, hi) in panels {
+        for (xi, wi) in GAUSS_LEGENDRE_16 {
+            let at = 0.5 * (lo + hi) + 0.5 * (hi - lo) * xi;
+            weights.push(0.5 * (hi - lo) * wi);
+            values.push(integrand(if moving {
+                reach.scale(at, reach.val * at, "integrate").and_then(|d| lower.add(&d)).map_err(failed)?
+            } else {
+                DualNumber::constant(at)
+            })?);
+        }
+    }
+    let mean = crate::stats::sum(weights.iter().zip(&values).map(|(w, y)| w * y.val));
+    let mean = DualNumber::combine(mean, weights.into_iter().zip(&values), "integrate").map_err(failed)?;
+    Ok(if moving { reach.mul(&mean).map_err(failed)?.curve } else { mean.curve })
 }
 
 fn is_bitwise_op(op: &str) -> bool {
@@ -215,13 +275,15 @@ pub struct CgrmEngine {
     pub model: CgrmModel,
     /// What the results of the current eval assume.
     notes: Mutex<Notes>,
+    /// Above zero while `solve` or `integrate` try values that no result keeps.
+    drafts: AtomicU64,
     /// Steps left before `ERR_LIMIT`; unlimited unless `limit_steps` is called.
     steps_left: AtomicU64,
 }
 
 impl CgrmEngine {
     pub fn new(model: CgrmModel) -> Self {
-        Self { model, notes: Mutex::new(Notes::new()), steps_left: AtomicU64::new(u64::MAX) }
+        Self { model, notes: Mutex::new(Notes::new()), drafts: AtomicU64::new(0), steps_left: AtomicU64::new(u64::MAX) }
     }
 
     /// Bound the work of all later commands together, for input from strangers.
@@ -229,6 +291,13 @@ impl CgrmEngine {
     /// Each nested `integrate` multiplies the work by at least 384, so a short line can run for years.
     pub fn limit_steps(&mut self, steps: u64) {
         self.steps_left.store(steps, Relaxed);
+    }
+
+    /// Take the steps for this many node evaluations of an uncertainty if they are left. Without them it stays
+    /// first-order, which a note says, so the calculation itself goes on.
+    fn has_steps_for(&self, work: usize) -> bool {
+        let left = self.steps_left.load(Relaxed).checked_sub((work / WORK_PER_STEP) as u64);
+        left.map(|left| self.steps_left.store(left, Relaxed)).is_some()
     }
 
     fn spend_steps(&self, steps: usize) -> Result<(), CgrmError> {
@@ -508,43 +577,109 @@ impl CgrmEngine {
         sigmas
     }
 
+    /// The uncertainty of a result, with notes on how far it can be trusted.
+    /// `results` is how many results share the work allowed.
+    fn uncertainty(
+        &self,
+        value: &DualNumber,
+        sigmas: &HashMap<String, f64>,
+        results: usize,
+    ) -> Result<Uncertain, CgrmError> {
+        let allow = |work: usize| self.has_steps_for(work);
+        let found = value.uncertainty(sigmas, &Effort { results, allow: &allow }).map_err(|m| {
+            let message = format!("{}{}.", m[..1].to_uppercase(), &m[1..]);
+            CgrmError::new("ERR_DOMAIN", message, Some(NO_ERR_HINT.into()))
+        })?;
+        self.with_notes(|notes| {
+            if found.unchecked {
+                add_note(notes, UNCHECKED_NOTE.into());
+            }
+            if let Some(spread) = &found.spread {
+                add_note(notes, if spread.heavy { HEAVY_NOTE } else { NONLINEAR_NOTE }.into());
+                if spread.undefined >= 0.001 {
+                    let share = two_digits(100.0 * spread.undefined);
+                    let note = format!(
+                        "WARNING: the formula has no result for {share}% of the range that the err of its inputs covers; \
+                         err_rss leaves that part out"
+                    );
+                    add_note(notes, note);
+                }
+            }
+        });
+        Ok(found)
+    }
+
+    /// A value with its err, and the fields that say what kind of err it is.
+    fn quantity_json(&self, value: &DualNumber, sigmas: &HashMap<String, f64>) -> Result<Value, CgrmError> {
+        let found = self.uncertainty(value, sigmas, 1)?;
+        let mut out = json!({ "value": value.val, "err_rss": found.err_rss });
+        if let Some(spread) = &found.spread {
+            out["nonlinear"] = spread.to_json();
+        }
+        Ok(out)
+    }
+
     /// The fields of a fit or test under the names given: a bare number, or its value with unit and uncertainty.
-    fn fields_json(&self, record: &Record, names: &[String]) -> serde_json::Map<String, Value> {
+    fn fields_json(&self, record: &Record, names: &[String]) -> Result<serde_json::Map<String, Value>, CgrmError> {
         let mut sigmas = self.merged_sigmas();
         sigmas.extend(record.sources.iter().map(|(k, e)| (k.clone(), *e)));
         let mut out = serde_json::Map::new();
         for (field, name) in record.fields.iter().zip(names) {
-            let mut entry = json!({ "value": field.value.val });
-            if field.measured {
-                entry["err_rss"] = json!(field.value.err_rss(&sigmas));
-            }
+            let mut entry = if field.measured {
+                self.quantity_json(&field.value, &sigmas)?
+            } else {
+                json!({ "value": field.value.val })
+            };
             if field.dims != ZERO_DIMS {
                 entry["unit"] = json!(format_dims(field.dims));
             }
             let bare = !field.measured && field.dims == ZERO_DIMS;
             out.insert(name.clone(), if bare { json!(field.value.val) } else { entry });
         }
-        out
+        Ok(out)
     }
 
-    fn record_json(&self, record: &Record) -> Value {
+    fn record_json(&self, record: &Record) -> Result<Value, CgrmError> {
         let names: Vec<String> = record.fields.iter().map(|f| f.name.clone()).collect();
-        let mut out = Value::Object(self.fields_json(record, &names));
+        let mut out = Value::Object(self.fields_json(record, &names)?);
         out["ok"] = json!(true);
         out["kind"] = json!(record.kind);
-        out
+        Ok(out)
     }
 
-    fn list_json(&self, list: &DataList, op: Option<&str>) -> Value {
+    fn list_json(&self, list: &DataList, op: Option<&str>) -> Result<Value, CgrmError> {
         let mut out = json!({ "ok": true, "kind": "list", "n": list.items.len(), "value": list.values() });
-        if list.items.iter().any(|p| !p.partials.is_empty()) {
+        if list.items.iter().any(|p| p.uncertain()) {
             let sigmas = self.merged_sigmas();
-            out["err_rss"] = json!(list.items.iter().map(|p| p.err_rss(&sigmas)).collect::<Vec<f64>>());
+            let mut errs = Vec::with_capacity(list.items.len());
+            for (i, p) in list.items.iter().enumerate() {
+                let found = self.uncertainty(p, &sigmas, list.items.len()).map_err(|mut e| {
+                    e.message.push_str(&format!(" (value {i} of the list)"));
+                    e
+                })?;
+                errs.push(found.err_rss);
+            }
+            out["err_rss"] = json!(errs);
         }
         if let Some(unit) = unit_label(op, list.dims) {
             out["unit"] = json!(unit);
         }
-        out
+        Ok(out)
+    }
+
+    /// Say when a comparison is decided by less than the uncertainty of the numbers compared.
+    fn note_close_call(&self, a: &EvalValue, b: &EvalValue) {
+        let (Some((a, _)), Some((b, _))) = (lift_dual(a), lift_dual(b)) else { return };
+        let Ok(gap) = a.sub(&b) else { return };
+        if !gap.uncertain() {
+            return;
+        }
+        let allow = |work: usize| self.has_steps_for(work);
+        let effort = Effort { results: MAX_LIST, allow: &allow };
+        let err = gap.uncertainty(&self.merged_sigmas(), &effort).map_or(f64::INFINITY, |found| found.err_rss);
+        if gap.val.abs() < 2.0 * err {
+            self.with_notes(|notes| add_note(notes, CLOSE_CALL_NOTE.into()));
+        }
     }
 
     fn with_notes<T>(&self, action: impl FnOnce(&mut Notes) -> T) -> T {
@@ -579,7 +714,7 @@ impl CgrmEngine {
         let t0 = Instant::now();
         let mut trace_log: Option<Vec<Value>> = if trace { Some(Vec::new()) } else { None };
         if let Some(src) = code {
-            return self.exec_eval_dsl(src, repeat, t0, trace_log.as_mut());
+            return self.exec_eval_dsl(src, bind, repeat, t0, trace_log.as_mut());
         }
         let expr = expr.expect("validated either expr or code");
         let val = match self.eval_node(expr, false, trace_log.as_mut(), None) {
@@ -590,7 +725,10 @@ impl CgrmEngine {
 
         let mut out = match val {
             EvalValue::List(list) => {
-                let mut obj = self.list_json(&list, ast_op(expr));
+                let mut obj = match self.list_json(&list, ast_op(expr)) {
+                    Ok(obj) => obj,
+                    Err(e) => return err_resp(&e),
+                };
                 if let Some(bname) = bind {
                     match check_stored(self.model.bind_list(bname, list)) {
                         Ok(bres) => obj["bound"] = bres["entity"].clone(),
@@ -601,7 +739,7 @@ impl CgrmEngine {
                 obj
             }
             // Fits and tests exist only in the compact DSL.
-            EvalValue::Record(record) => self.record_json(&record),
+            EvalValue::Record(record) => self.record_json(&record).unwrap_or_else(|e| err_resp(&e)),
             EvalValue::Bool(b) => {
                 if bind.is_some() {
                     return err_resp(&CgrmError::new(
@@ -613,12 +751,13 @@ impl CgrmEngine {
                 json!({ "ok": true, "kind": "bool", "value": b, "latency_ms": dt_ms })
             }
             EvalValue::Dual(d, dims) => {
-                let sigmas = self.merged_sigmas();
-                let mut prop = d.propagate_json(&sigmas);
+                let found = match self.uncertainty(&d, &self.merged_sigmas(), 1) {
+                    Ok(found) => found,
+                    Err(e) => return err_resp(&e),
+                };
+                let mut prop = d.to_json(&found);
                 if let Some(bname) = bind {
-                    let v = prop["value"].as_f64().unwrap_or(0.0);
-                    let e = prop["err_rss"].as_f64().unwrap_or(0.0);
-                    match check_stored(self.model.bind_scalar(bname, v, Some(e), dims, d.partials)) {
+                    match check_stored(self.model.bind_scalar(bname, d, Some(found.err_rss), dims)) {
                         Ok(bres) => prop["bound"] = bres["entity"].clone(),
                         Err(e) => return err_resp(&e),
                     }
@@ -644,7 +783,7 @@ impl CgrmEngine {
                     obj["unit"] = json!(unit);
                 }
                 if let Some(bname) = bind {
-                    match check_stored(self.model.bind_scalar(bname, x, None, dims, BTreeMap::new())) {
+                    match check_stored(self.model.bind_scalar(bname, DualNumber::constant(x), None, dims)) {
                         Ok(bres) => obj["bound"] = bres["entity"].clone(),
                         Err(e) => return err_resp(&e),
                     }
@@ -705,20 +844,32 @@ impl CgrmEngine {
     fn exec_eval_dsl(
         &mut self,
         src: &str,
+        bind: Option<&str>,
         repeat: usize,
         t0: Instant,
         mut trace_log: Option<&mut Vec<Value>>,
     ) -> Value {
-        let stmts = match parse_dsl_program(src) {
+        let mut stmts = match parse_dsl_program(src) {
             Ok(s) => s,
             Err(e) => {
                 return err_resp(&CgrmError::new(
                     "ERR_SYNTAX",
                     format!("DSL syntax error: {e}"),
-                    Some("Use infix math/bitwise syntax with ';' or newlines.".into()),
+                    Some("Use infix math/bitwise syntax (**, *, /, +, -, &, ^, |, ~, rotr32, add_mod32, sqrt, sin, cos, exp, log) with ';' or newlines.".into()),
                 ));
             }
         };
+        if let (Some(name), Some(last)) = (bind, stmts.last_mut()) {
+            // The last value gets this name too.
+            match last.target.clone() {
+                None => last.target = Some(name.to_string()),
+                Some(target) if target != name => stmts.push(DslStatement {
+                    target: Some(name.to_string()),
+                    expr: DslExpr::Ast(AstExpr::Var { name: target }),
+                }),
+                Some(_) => {}
+            }
+        }
         let mut last_val = EvalValue::Scalar(0.0, ZERO_DIMS);
         let mut last_is_bit = false;
         let mut last_op: Option<&str> = None;
@@ -759,24 +910,32 @@ impl CgrmEngine {
                             };
                             let names: Vec<String> =
                                 parts.iter().map(|p| p.as_str().unwrap_or_default().to_string()).collect();
-                            bound_map.extend(self.fields_json(record, &names));
+                            match self.fields_json(record, &names) {
+                                Ok(fields) => bound_map.extend(fields),
+                                Err(e) => return err_resp(&e),
+                            }
                         }
                         EvalValue::Dual(d, dims) => {
+                            // Only the last pass of a loop is reported, so only that one needs the full err.
                             let sigmas = self.merged_sigmas();
-                            let prop = d.propagate_json(&sigmas);
-                            let v = prop["value"].as_f64().unwrap_or(0.0);
-                            let e = prop["err_rss"].as_f64().unwrap_or(0.0);
-                            if let Err(e) = check_stored(self.model.bind_scalar(target, v, Some(e), *dims, d.partials.clone())) {
-                                return err_resp(&e);
+                            let mut err = d.first_order(&sigmas);
+                            if iter_idx + 1 == repeat {
+                                let mut entry = match self.quantity_json(d, &sigmas) {
+                                    Ok(entry) => entry,
+                                    Err(e) => return err_resp(&e),
+                                };
+                                err = entry["err_rss"].as_f64().unwrap_or(err);
+                                if let Some(unit) = unit_label(last_op, *dims) {
+                                    entry["unit"] = json!(unit);
+                                }
+                                bound_map.insert(target.clone(), entry);
                             }
-                            if let Some(unit) = unit_label(last_op, *dims) {
-                                bound_map.insert(target.clone(), json!({"value": v, "err_rss": e, "unit": unit}));
-                            } else {
-                                bound_map.insert(target.clone(), json!({"value": v, "err_rss": e}));
+                            if let Err(e) = check_stored(self.model.bind_scalar(target, d.clone(), Some(err), *dims)) {
+                                return err_resp(&e);
                             }
                         }
                         EvalValue::Scalar(x, dims) => {
-                            if let Err(e) = check_stored(self.model.bind_scalar(target, *x, None, *dims, BTreeMap::new())) {
+                            if let Err(e) = check_stored(self.model.bind_scalar(target, DualNumber::constant(*x), None, *dims)) {
                                 return err_resp(&e);
                             }
                             if last_is_bit {
@@ -805,7 +964,10 @@ impl CgrmEngine {
             // The fields are in bound_vars, under the names that later expressions use.
             EvalValue::Record(record) if last_is_bound => json!({ "ok": true, "kind": record.kind, "latency_ms": dt_ms }),
             EvalValue::Record(record) => {
-                let mut obj = self.record_json(&record);
+                let mut obj = match self.record_json(&record) {
+                    Ok(obj) => obj,
+                    Err(e) => return err_resp(&e),
+                };
                 obj["latency_ms"] = json!(dt_ms);
                 obj
             }
@@ -815,7 +977,10 @@ impl CgrmEngine {
                     let (low, high) = (crate::stats::smallest(&values), crate::stats::largest(&values));
                     json!({ "ok": true, "kind": "list", "n": values.len(), "min": low, "max": high })
                 } else {
-                    self.list_json(&list, last_op)
+                    match self.list_json(&list, last_op) {
+                        Ok(obj) => obj,
+                        Err(e) => return err_resp(&e),
+                    }
                 };
                 if let Some(unit) = unit_label(last_op, list.dims) {
                     obj["unit"] = json!(unit);
@@ -824,8 +989,10 @@ impl CgrmEngine {
                 obj
             }
             EvalValue::Dual(d, dims) => {
-                let sigmas = self.merged_sigmas();
-                let mut prop = d.propagate_json(&sigmas);
+                let mut prop = match self.uncertainty(&d, &self.merged_sigmas(), 1) {
+                    Ok(found) => d.to_json(&found),
+                    Err(e) => return err_resp(&e),
+                };
                 prop["ok"] = json!(true);
                 prop["kind"] = json!("dual");
                 if let Some(unit) = unit_label(last_op, dims) {
@@ -1104,28 +1271,16 @@ impl CgrmEngine {
                 .map(|(f, _)| f)
                 .ok_or_else(|| CgrmError::new("ERR_DOMAIN", "solve() expression must evaluate to a scalar.", None))
         };
+        let attempt = |at: f64| self.draft(|| residual(at));
         let root = |at: f64| -> Result<EvalValue, CgrmError> {
-            let mut partials = residual(at)?.partials;
-            let slope = partials.remove(&solve_key).unwrap_or(0.0);
-            if partials.is_empty() {
-                return Ok(EvalValue::Scalar(at, ZERO_DIMS));
-            }
-            if slope == 0.0 {
-                return Err(CgrmError::new(
-                    "ERR_DOMAIN",
-                    format!("solve() cannot propagate uncertainty: zero derivative at the root {var}={at}."),
-                    None,
-                ));
-            }
-            for g in partials.values_mut() {
-                *g = -*g / slope;
-            }
-            Ok(EvalValue::Dual(DualNumber { val: at, partials }, ZERO_DIMS))
+            DualNumber::root(&solve_key, at, &residual(at)?)
+                .map(|found| from_dual(found, ZERO_DIMS))
+                .map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
         };
 
         let (mut best_x, mut best_f) = (x, f64::INFINITY);
         for _ in 0..SOLVE_MAX_ITERATIONS {
-            let f = residual(x)?;
+            let f = attempt(x)?;
             if f.val == 0.0 {
                 return root(x);
             }
@@ -1183,23 +1338,25 @@ impl CgrmEngine {
         let lower = bound(a_expr)?;
         let upper = bound(b_expr)?;
 
-        let mut vars = local_vars.cloned().unwrap_or_default();
-        let mut dims = ZERO_DIMS;
-        let mut integrand = |at: f64| -> Result<DualNumber, CgrmError> {
-            vars.insert(var.to_string(), EvalValue::Scalar(at, ZERO_DIMS));
-            let (y, y_dims) = lift_dual(&self.eval_dsl(expr, false, None, Some(&vars))?)
+        let vars = RefCell::new(local_vars.cloned().unwrap_or_default());
+        let dims = Cell::new(ZERO_DIMS);
+        let curved = Cell::new(lower.uncertain() || upper.uncertain());
+        let integrand = |at: DualNumber| -> Result<DualNumber, CgrmError> {
+            vars.borrow_mut().insert(var.to_string(), from_dual(at, ZERO_DIMS));
+            let (y, y_dims) = lift_dual(&self.eval_dsl(expr, false, None, Some(&vars.borrow()))?)
                 .ok_or_else(|| CgrmError::new("ERR_DOMAIN", "integrate() integrand must evaluate to a scalar.", None))?;
-            dims = y_dims;
+            dims.set(y_dims);
+            curved.set(curved.get() || y.curve.is_some());
             Ok(y)
         };
 
         // Integral and integral of the magnitude, for the value (key "") and for each partial derivative.
         type PanelSums = BTreeMap<String, (f64, f64)>;
-        let mut panel = |lo: f64, hi: f64| -> Result<PanelSums, CgrmError> {
+        let panel = |lo: f64, hi: f64| -> Result<PanelSums, CgrmError> {
             let (mid, half) = (0.5 * (lo + hi), 0.5 * (hi - lo));
             let mut acc = PanelSums::new();
             for (xi, wi) in GAUSS_LEGENDRE_16 {
-                let y = integrand(mid + half * xi)?;
+                let y = self.draft(|| integrand(DualNumber::constant(mid + half * xi)))?;
                 let value = std::iter::once((String::new(), y.val));
                 for (key, g) in value.chain(y.partials) {
                     let sums = acc.entry(key).or_insert((0.0, 0.0));
@@ -1237,6 +1394,7 @@ impl CgrmEngine {
 
         // Accepted panels per key: integral, integral of the magnitude, and estimated error.
         let mut done: BTreeMap<String, (f64, f64, f64)> = BTreeMap::new();
+        let mut accepted = Vec::new();
         let mut splits = 0usize;
         while let Some((lo, hi, whole)) = pending.pop() {
             let mid = 0.5 * (lo + hi);
@@ -1264,6 +1422,7 @@ impl CgrmEngine {
                     acc.1 += size;
                     acc.2 += gap;
                 }
+                accepted.push((lo, hi));
                 continue;
             }
             splits += 1;
@@ -1281,11 +1440,12 @@ impl CgrmEngine {
             return Err(not_converged());
         }
 
+        let noise = 4e-16 * done.get("").map_or(0.0, |(_, size, _)| *size);
         let mut partials: BTreeMap<String, f64> = done.into_iter().map(|(key, acc)| (key, acc.0)).collect();
         let value = partials.remove("").unwrap_or(0.0);
         for (edge, sign) in [(&upper, 1.0), (&lower, -1.0)] {
             if !edge.partials.is_empty() {
-                let y = sign * integrand(edge.val)?.val;
+                let y = sign * integrand(DualNumber::constant(edge.val))?.val;
                 for (key, g) in &edge.partials {
                     *partials.entry(key.clone()).or_insert(0.0) += y * g;
                 }
@@ -1295,10 +1455,23 @@ impl CgrmEngine {
         if !value.is_finite() || partials.values().any(|g| !g.is_finite()) {
             return Err(CgrmError::new("ERR_DOMAIN", "integrate() produced a non-finite result.", None));
         }
-        if partials.is_empty() {
-            return Ok(EvalValue::Scalar(value, dims));
+        let mut result = DualNumber { val: value, partials, curve: None, noise };
+        if curved.get() {
+            result.curve = if self.drafts.load(Relaxed) > 0 {
+                Some(Curve::draft())
+            } else {
+                integral_curve(&integrand, &lower, &upper, &accepted)?
+            };
         }
-        Ok(EvalValue::Dual(DualNumber { val: value, partials }, dims))
+        Ok(from_dual(result, dims.get()))
+    }
+
+    /// Evaluate something that only the search for a result needs.
+    fn draft<T>(&self, action: impl FnOnce() -> T) -> T {
+        self.drafts.fetch_add(1, Relaxed);
+        let out = action();
+        self.drafts.fetch_sub(1, Relaxed);
+        out
     }
 
     fn lookup_var(
@@ -1332,9 +1505,8 @@ impl CgrmEngine {
         if let Some(key) = self.model.resolve_scalar_key(name) {
             let val = self.model.scalar_store[&key].1;
             let dims = self.model.scalar_dims_store.get(&key).copied().unwrap_or(ZERO_DIMS);
-            if let Some(partials) = self.model.scalar_partials_store.get(&key) {
-                let partials = partials.clone();
-                return Ok(EvalValue::Dual(DualNumber { val, partials }, dims));
+            if let Some(bound) = self.model.scalar_bound_store.get(&key) {
+                return Ok(EvalValue::Dual(bound.clone(), dims));
             }
             if self.model.scalar_err_store.contains_key(&key) {
                 return Ok(EvalValue::Dual(DualNumber::variable(&key, val), dims));
@@ -1435,16 +1607,16 @@ impl CgrmEngine {
                 self.listwise(op, &[&a], |args| self.apply_unary(op, args[0].clone(), None))
             }
             "neg" => match a {
-                EvalValue::Dual(d, da) => Ok(EvalValue::Dual(d.neg(), da)),
+                EvalValue::Dual(d, da) => d.neg().map(|r| EvalValue::Dual(r, da)).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None)),
                 EvalValue::Scalar(x, da) => Ok(EvalValue::Scalar(-x, da)),
                 EvalValue::Vector(v) => Ok(EvalValue::Vector(v.into_iter().map(|x| -x).collect())),
-                _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'neg' requires scalar or vector.", None)),
+                _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'neg' requires a scalar or vector.", None)),
             },
             "abs" => match a {
                 EvalValue::Dual(d, da) => d.abs().map(|r| EvalValue::Dual(r, da)).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None)),
                 EvalValue::Scalar(x, da) => Ok(EvalValue::Scalar(x.abs(), da)),
                 EvalValue::Vector(v) => Ok(EvalValue::Scalar(vec_norm(&v), ZERO_DIMS)),
-                _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'abs' requires scalar or vector.", None)),
+                _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'abs' requires a scalar or vector.", None)),
             },
             "not" => match a {
                 EvalValue::Bool(b) => Ok(EvalValue::Bool(!b)),
@@ -1477,7 +1649,7 @@ impl CgrmEngine {
                     }
                     Ok(EvalValue::Vector(v.into_iter().map(|x| x / n2).collect()))
                 }
-                _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'inv' requires scalar or vector.", None)),
+                _ => Err(CgrmError::new("ERR_DOMAIN", "Operator 'inv' requires a scalar or vector.", None)),
             },
             "rev" => match a {
                 EvalValue::Multivector(mut mv) => {
@@ -1497,20 +1669,12 @@ impl CgrmEngine {
                             return Err(CgrmError::new(
                                 "ERR_DIMENSION_MISMATCH",
                                 format!("Transcendental '{op}()' requires a dimensionless operand, got [{}].", format_dims(da)),
-                                None,
+                                Some(DIMENSIONLESS_HINT.into()),
                             ));
                         }
                         ZERO_DIMS
                     };
-                    let r = match op {
-                        "sqrt" => d.sqrt(),
-                        "sin" => d.sin(),
-                        "cos" => d.cos(),
-                        "tan" => d.tan(),
-                        "exp" => d.exp(),
-                        "log10" => d.log10(),
-                        _ => d.log(),
-                    };
+                    let r = d.function(op).unwrap_or_else(|| Err(format!("Unknown function '{op}'.")));
                     r.map(|v| EvalValue::Dual(v, out_d)).map_err(|m| CgrmError::new("ERR_DOMAIN", m, None))
                 }
                 EvalValue::Scalar(x, da) => {
@@ -1521,7 +1685,7 @@ impl CgrmEngine {
                             return Err(CgrmError::new(
                                 "ERR_DIMENSION_MISMATCH",
                                 format!("Transcendental '{op}()' requires a dimensionless operand, got [{}].", format_dims(da)),
-                                None,
+                                Some(DIMENSIONLESS_HINT.into()),
                             ));
                         }
                         ZERO_DIMS
@@ -1562,7 +1726,7 @@ impl CgrmEngine {
                     return Err(CgrmError::new(
                         "ERR_DIMENSION_MISMATCH",
                         format!("Transcendental '{op}()' requires a dimensionless operand, got [{}].", format_dims(da)),
-                        None,
+                        Some(DIMENSIONLESS_HINT.into()),
                     ));
                 }
                 let r = d
@@ -1678,13 +1842,13 @@ impl CgrmEngine {
                 if matches!(a, EvalValue::Dual(_, _)) || matches!(b, EvalValue::Dual(_, _)) {
                     path = "dual_cl001";
                     let (Some((da, dma)), Some((db, dmb))) = (lift_dual(&a), lift_dual(&b)) else {
-                        return Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires matching operands."), None));
+                        return Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires matching scalar or vector operands."), None));
                     };
                     if dma != dmb {
                         return Err(CgrmError::new(
                             "ERR_DIMENSION_MISMATCH",
                             format!("Cannot {op} incompatible SI dimensions [{}] and [{}].", format_dims(dma), format_dims(dmb)),
-                            None,
+                            Some(SAME_DIMENSIONS_HINT.into()),
                         ));
                     }
                     let r = if op == "sub" { da.sub(&db) } else { da.add(&db) };
@@ -1696,7 +1860,7 @@ impl CgrmEngine {
                                 return Err(CgrmError::new(
                                     "ERR_DIMENSION_MISMATCH",
                                     format!("Cannot {op} incompatible SI dimensions [{}] and [{}].", format_dims(dma), format_dims(dmb)),
-                                    None,
+                                    Some(SAME_DIMENSIONS_HINT.into()),
                                 ));
                             }
                             let res = if op == "sub" { x - y } else { x + y };
@@ -1779,7 +1943,7 @@ impl CgrmEngine {
                         return Err(CgrmError::new("ERR_DIMENSION_MISMATCH", format!("Exponent in 'pow' must be dimensionless, got [{}].", format_dims(dmb)), None));
                     }
                     let out_d = if dma != ZERO_DIMS {
-                        if !db.partials.is_empty() {
+                        if db.uncertain() {
                             return Err(CgrmError::new("ERR_DIMENSION_MISMATCH", "Uncertain exponent cannot be applied to a dimensional quantity.", None));
                         }
                         dims_scale(dma, db.val).map_err(|m| CgrmError::new("ERR_DIMENSION_MISMATCH", m, None))?
@@ -1796,7 +1960,7 @@ impl CgrmEngine {
                             let out_d = dims_scale(dma, y).map_err(|m| CgrmError::new("ERR_DIMENSION_MISMATCH", m, None))?;
                             let res = x.powf(y);
                             if !res.is_finite() {
-                                return Err(CgrmError::new("ERR_DOMAIN", "Power operation produced complex or non-finite value.", None));
+                                return Err(CgrmError::new("ERR_DOMAIN", "Power operation produced a complex or non-finite value.", None));
                             }
                             Ok(EvalValue::Scalar(res, out_d))
                         }
@@ -1832,7 +1996,7 @@ impl CgrmEngine {
                     }
                 };
                 let (Some((x, dma)), Some((y, dmb))) = (to_f(&a), to_f(&b)) else {
-                    return Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires two finite scalars."), None));
+                    return Err(CgrmError::new("ERR_DOMAIN", format!("Operator '{op}' requires two scalars."), None));
                 };
                 if dma != dmb {
                     return Err(CgrmError::new(
@@ -1841,6 +2005,7 @@ impl CgrmEngine {
                         None,
                     ));
                 }
+                self.note_close_call(&a, &b);
                 let res = match op {
                     "eq" => (x - y).abs() <= 1e-9 * x.abs().max(y.abs()),
                     "lt" => x < y,
