@@ -12,7 +12,7 @@ use crate::engine::CgrmEngine;
 use crate::guide;
 use crate::model::CgrmModel;
 
-/// Work allowed to one visitor's question: enough for a double integral, and about a second in the worst case.
+/// Work allowed to one visitor's question: enough for a double integral, and one or two seconds in the worst case.
 const MAX_STEPS: u64 = 4_000_000;
 
 thread_local! {

@@ -51,10 +51,18 @@ cases["shared: standard atomic weights"] = Object.keys(read("atomic_weights.json
   op: "eval", code: `molar_mass(${symbol})`,
 }));
 
+// The website has a limit of work, so it may answer without checking the err of a long formula. It must say so.
+const unchecked = (result) => (result.notes ?? []).some((note) => note.includes("too long to check"));
+const longCases = new Set(["shared: A double integral with an uncertain bound"]);
+
 for (const [name, commands] of Object.entries(cases)) {
   test(`same as the program: ${name}`, () => {
     const [web, native] = [inWeb(commands), inProgram(commands)];
-    commands.forEach((command, i) => agree(web[i], native[i], JSON.stringify(command).slice(0, 160)));
+    commands.forEach((command, i) => {
+      const path = JSON.stringify(command).slice(0, 160);
+      if (longCases.has(name) && unchecked(web[i])) agree(web[i].value, native[i].value, path);
+      else agree(web[i], native[i], path);
+    });
   });
 }
 
