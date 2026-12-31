@@ -15,6 +15,7 @@ part that is not linear is estimated from them.
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
@@ -164,9 +165,17 @@ class _Run:
 
     def result(self, root: Curve) -> np.ndarray:
         """The result at each point; a point without a result is not finite."""
-        for node in _in_order(root):
+        order = _in_order(root)
+        uses = Counter(id(a) for node in order for a in node.args if isinstance(a, Curve))
+        for node in order:
             if id(node) not in self.known:
                 self.known[id(node)] = self._apply(node)
+            # A double integral has thousands of steps, so the values that no step needs any more are dropped.
+            for a in node.args:
+                if isinstance(a, Curve):
+                    uses[id(a)] -= 1
+                    if uses[id(a)] == 0:
+                        self.known.pop(id(a), None)
         return self.known[id(root)]
 
     def _line(self, offset: float, terms: Sequence[tuple[float, np.ndarray]]) -> np.ndarray:
@@ -299,7 +308,7 @@ def _corners(slopes: list[float]) -> list[np.ndarray]:
 def _run(curve: Curve, names: list[str], sigmas: Mapping[str, float], z: list[np.ndarray]) -> tuple[np.ndarray, bool]:
     """Result at each point, and whether there are points on both sides of a pole."""
     n = len(z[0])
-    block = max(64, min(n, 5_000_000 // max(1, len(_in_order(curve)))))
+    block = max(64, min(n, 2_000_000 // max(1, len(_in_order(curve)))))
     parts, pole = [], False
     with np.errstate(all="ignore"):
         for lo in range(0, n, block):

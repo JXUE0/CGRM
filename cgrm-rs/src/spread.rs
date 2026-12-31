@@ -218,8 +218,21 @@ impl Run {
 
     /// The result at each point; a point without a result is not finite.
     fn result(&mut self, root: &Arc<Curve>) -> Values {
-        for node in in_order(root) {
+        let order = in_order(root);
+        let mut uses: HashMap<*const Curve, usize> = HashMap::new();
+        for used in order.iter().flat_map(|node| node.children()) {
+            *uses.entry(Arc::as_ptr(used)).or_insert(0) += 1;
+        }
+        for node in order {
             self.compute(node);
+            // A double integral has thousands of steps, so the values that no step needs any more are dropped.
+            for used in node.children() {
+                let left = uses.entry(Arc::as_ptr(used)).or_insert(1);
+                *left -= 1;
+                if *left == 0 {
+                    self.known.remove(&Arc::as_ptr(used));
+                }
+            }
         }
         self.known[&Arc::as_ptr(root)].clone()
     }
@@ -494,7 +507,7 @@ fn corners(slopes: &[f64]) -> Vec<Values> {
 /// Result at each point, and whether there are points on both sides of a pole.
 fn run(curve: &Arc<Curve>, names: &[&String], sigmas: &[f64], z: &[Values]) -> (Vec<f64>, bool) {
     let n = z[0].len();
-    let block = (5_000_000 / in_order(curve).len().max(1)).clamp(64, n.max(64));
+    let block = (2_000_000 / in_order(curve).len().max(1)).clamp(64, n.max(64));
     let (mut y, mut pole) = (Vec::with_capacity(n), false);
     for lo in (0..n).step_by(block) {
         let hi = n.min(lo + block);
