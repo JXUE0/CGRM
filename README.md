@@ -53,12 +53,21 @@ Ask the same model twice, alone and with CGRM, at **[cgrm.xuestudios.com/#arena]
 | Capability | Example | What CGRM Guarantees |
 | :--- | :--- | :--- |
 | **SI Dimensional Analysis** | `L = 145 cm`, `2*pi*sqrt(L/g_0)` → **`s`** | Converts prefixes/units (`cm`, `nm`, `degC → K`, `eV → J`) and blocks `m + s` or `exp(m)` with `ERR_DIMENSION_MISMATCH`. |
-| **Exact Error Propagation** | `L = 145 ± 0.4 cm` | Single-pass `Cl(0,0,1)` dual automatic differentiation returns exact `partials`, `err_rss`, `err_max`, and `error_budget`. |
+| **Error Propagation** | `L = 145 ± 0.4 cm` | Exact derivatives (`Cl(0,0,1)` dual numbers) give `partials`, `err_rss`, `err_max` and `error_budget`. Where the formula bends within the `err`, CGRM recalculates it over that range and says so. [How far to trust `err`](#how-far-to-trust-err). |
 | **CODATA 2022 Constants** | `h_planck * c_0 / lam` | 17 built-in SI constants (`c_0`, `h_planck`, `R_gas`, `k_B`, `G_grav`, `g_0`, `N_A`, `e_charge`, ...) with official uncertainties. |
 | **IUPAC Periodic Table** | `sqrt(3 * R_gas * T / molar_mass(N2))` | All 118 elements built-in; parses nested formulas like `molar_mass("Ca(OH)2")` into SI `kg/mol`. |
 | **Physical Guardrails** | `T = -300 degC` | Rejects impossible states (`T < 0 K`) with `ERR_PHYSICAL_BOUND` before computation. |
-| **Dual Solvers & Calculus** | `solve(x - 0.2*sin(x) - 1, x, 1)` | Exact-derivative Newton-Raphson `solve()` and 16-point composite Gauss-Legendre `integrate()` (`< 1e-13` error). |
+| **Dual Solvers & Calculus** | `solve(x - 0.2*sin(x) - 1, x, 1)` | Exact-derivative Newton-Raphson `solve()` and 16-point composite Gauss-Legendre `integrate()`, which refines until about 10 digits hold and refuses if they never do. A peak in the middle that is narrower than about 1/250 of the interval can go unseen, so split the interval there. |
 | **32-Bit Bitwise & Loops** | `rotr32`, `add_mod32`, `repeat: 64` | Executes full 64-round FIPS 180-4 `SHA-256("abc")` bit-for-bit in `11.1 ms` with $O(1)$ LLM tokens. |
+
+### How far to trust `err`
+
+`err` is a standard uncertainty: one standard deviation, with inputs that are normal and independent of each other.
+
+- **Sums, and any formula that is nearly straight within the `err`:** `err_rss` comes from the derivatives, as in the [GUM](https://www.bipm.org/en/committees/jc/jcgm/publications). It is exact for sums and differences.
+- **A formula that bends within the `err`,** such as `x**2` at `0 ± 0.5`: the derivatives would say ±0. CGRM recalculates the formula at up to 16381 fixed points of the range, so the same question always gives the same answer. `err_rss` is then within about 2% of the true standard deviation, a note says how it was calculated, and `nonlinear` adds the mean and the interval that holds 95% of the results.
+- **A result that can be extreme,** such as `1/x` when `x` may be near zero: a `WARNING` note says that a standard deviation means little, and `err_rss` is half of the interval that holds 68% of the results.
+- **No useful `err`:** the answer is `ERR_DOMAIN` if the formula has no result for more than 5% of the range, or if its value is outside that 68% interval.
 
 ---
 

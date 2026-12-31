@@ -1,6 +1,7 @@
-//! Lists of data: arithmetic, statistics, fits and tests.
+//! Lists of data: arithmetic, statistics, fits and tests, and other faults that both engines had.
 //!
-//! `tests/data_cases.json` holds the cases; the Python package runs the same file in `tests/test_data.py`.
+//! `tests/data_cases.json` and `tests/engine_cases.json` hold the cases; the Python package runs the same files in
+//! `tests/test_data.py`.
 //! Expected values come from the source each case names, not from CGRM.
 
 use cgrm::engine::CgrmEngine;
@@ -8,6 +9,8 @@ use cgrm::model::CgrmModel;
 use serde_json::{json, Value};
 
 const CASES: &str = include_str!("../../tests/data_cases.json");
+const ENGINE_CASES: &str = include_str!("../../tests/engine_cases.json");
+const ATOMIC_WEIGHTS: &str = include_str!("../../tests/atomic_weights.json");
 
 fn engine() -> CgrmEngine {
     CgrmEngine::new(CgrmModel::new(16))
@@ -34,7 +37,10 @@ fn check(case: &Value) -> Result<(), String> {
             return Err(res.to_string());
         }
     }
-    let res = calc(&mut eng, case["code"].as_str().unwrap());
+    let res = match case.get("command") {
+        Some(command) => run(&mut eng, command.clone()),
+        None => calc(&mut eng, case["code"].as_str().unwrap()),
+    };
     if let Some(code) = case.get("error") {
         let text = res["error"].as_str().unwrap_or_default();
         let contains = case.get("contains").and_then(|c| c.as_str()).unwrap_or_default();
@@ -75,9 +81,10 @@ fn check(case: &Value) -> Result<(), String> {
 
 #[test]
 fn shared_cases() {
-    let cases: Value = serde_json::from_str(CASES).unwrap();
-    let cases = cases.as_array().unwrap();
-    assert!(cases.len() >= 80);
+    let read = |text: &str| -> Value { serde_json::from_str(text).unwrap() };
+    let (data, engine) = (read(CASES), read(ENGINE_CASES));
+    let cases: Vec<&Value> = data.as_array().unwrap().iter().chain(engine.as_array().unwrap()).collect();
+    assert!(cases.len() >= 105);
     let failures: Vec<String> = cases
         .iter()
         .filter_map(|case| check(case).err().map(|why| format!("{}: {why}", case["name"])))
@@ -152,4 +159,16 @@ fn a_list_works_in_the_json_expression_format() {
     assert_eq!((&res["kind"], &res["bound"]), (&json!("list"), &json!("y")), "{res}");
     assert_eq!(res["value"], json!([2.0, 4.0, 8.0]));
     assert_eq!(calc(&mut eng, "sum(y)")["value"], 14.0);
+}
+
+/// Values of the Commission on Isotopic Abundances and Atomic Weights (ciaaw.org), read in December 2026.
+#[test]
+fn standard_atomic_weights() {
+    let weights: Value = serde_json::from_str(ATOMIC_WEIGHTS).unwrap();
+    let mut eng = engine();
+    for (symbol, weight) in weights.as_object().unwrap() {
+        let got = calc(&mut eng, &format!("molar_mass({symbol})"))["value"].as_f64().unwrap();
+        let want = weight.as_f64().unwrap() * 1e-3;
+        assert!((got - want).abs() <= 1e-15 * want, "{symbol}: {got}, expected {want}");
+    }
 }

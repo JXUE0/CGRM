@@ -8,6 +8,7 @@ use crate::dual::DualNumber;
 use crate::schema::CgrmError;
 use crate::science::{dims_scale, dims_sub, format_dims, Dims, ZERO_DIMS};
 use crate::special::chi2_upper;
+use crate::spread::Effort;
 use crate::stats::{self, Fit, ModelError, TestResult};
 
 pub const START_UNIT_HINT: &str =
@@ -64,7 +65,7 @@ fn plain(name: &str, value: f64, dims: Dims) -> Field {
 }
 
 fn measured(name: &str, value: DualNumber, dims: Dims) -> Field {
-    let has_err = !value.partials.is_empty();
+    let has_err = value.uncertain();
     Field { name: name.into(), value, dims, measured: has_err }
 }
 
@@ -76,34 +77,28 @@ fn mismatch(message: impl Into<String>) -> CgrmError {
     CgrmError::new("ERR_DIMENSION_MISMATCH", message, None)
 }
 
-fn sigma(x: &DualNumber, sigmas: &Sigmas) -> f64 {
-    x.partials.iter().fold(0.0, |acc: f64, (k, g)| acc.hypot(g * sigmas.get(k).copied().unwrap_or(0.0)))
+fn has_err(x: &DualNumber, sigmas: &Sigmas) -> bool {
+    x.sources().iter().any(|k| sigmas.get(*k).is_some_and(|e| *e > 0.0))
 }
 
-/// Result whose derivative with respect to each point is given.
 fn combine<'a>(val: f64, terms: impl IntoIterator<Item = (f64, &'a DualNumber)>) -> Result<DualNumber, String> {
-    let mut by_source: BTreeMap<&String, Vec<f64>> = BTreeMap::new();
-    for (c, x) in terms {
-        for (k, g) in &x.partials {
-            by_source.entry(k).or_default().push(c * g);
-        }
+    DualNumber::combine(val, terms, "sum").map_err(|_| "the result overflows float64.".into())
+}
+
+/// An error if the squares of the values do not fit in float64.
+fn check_size(values: &[f64]) -> Result<(), String> {
+    let largest = values.iter().fold(0.0, |acc: f64, v| acc.max(v.abs()));
+    if largest > 1e150 || (largest > 0.0 && largest < 1e-150) {
+        return Err("the values are too large or too small to square in float64; multiply them by a constant first.".into());
     }
-    let partials: BTreeMap<String, f64> = by_source
-        .into_iter()
-        .map(|(k, t)| (k.clone(), stats::sum(t)))
-        .filter(|(_, g)| *g != 0.0)
-        .collect();
-    if !val.is_finite() || partials.values().any(|g| !g.is_finite()) {
-        return Err("the result overflows float64.".into());
-    }
-    Ok(DualNumber { val, partials })
+    Ok(())
 }
 
 /// One number from one list.
 pub fn summarize(name: &str, x: &DataList, notes: &mut Notes) -> Result<(DualNumber, Dims), CgrmError> {
     let n = x.items.len();
     let values = x.values();
-    let uncertain = x.items.iter().any(|p| !p.partials.is_empty());
+    let uncertain = x.items.iter().any(|p| p.uncertain());
     let failed = |m: String| domain(format!("{name}(): {m}"));
     let same = |c: f64| x.items.iter().map(move |p| (c, p));
     match name {
@@ -119,6 +114,7 @@ pub fn summarize(name: &str, x: &DataList, notes: &mut Notes) -> Result<(DualNum
             return Ok((combine(stats::mean(&values), same(1.0 / n as f64)).map_err(failed)?, x.dims));
         }
         "median" | "min" | "max" => {
+            let op = if name == "median" { "median" } else if name == "min" { "min" } else { "max" };
             let mut order: Vec<usize> = (0..n).collect();
             order.sort_by(|a, b| values[*a].total_cmp(&values[*b]));
             let picked = match name {
@@ -129,30 +125,31 @@ pub fn summarize(name: &str, x: &DataList, notes: &mut Notes) -> Result<(DualNum
             };
             let share = 1.0 / picked.len() as f64;
             let val = stats::sum(picked.iter().map(|i| share * values[*i]));
-            let val = combine(val, picked.iter().map(|i| (share, &x.items[*i]))).map_err(failed)?;
-            return Ok((val, x.dims));
+            let slopes: Vec<f64> = (0..n).map(|i| if picked.contains(&i) { share } else { 0.0 }).collect();
+            return Ok((DualNumber::of_list(op, val, &slopes, &x.items, 0.0).map_err(failed)?, x.dims));
         }
         _ => {}
     }
 
     let population = matches!(name, "pstdev" | "pvariance");
     let ddof = if population { 0 } else { 1 };
+    check_size(&values).map_err(failed)?;
     let var = stats::variance(&values, ddof).map_err(failed)?;
     let which = if population { "population (n)" } else { "sample (n - 1)" };
     add_note(notes, format!("{name}: {which}"));
     let m = stats::mean(&values);
-    let slopes = values.iter().map(|v| 2.0 * (v - m) / (n - ddof) as f64);
+    let divisor = (n - ddof) as f64;
+    let slopes: Vec<f64> = values.iter().map(|v| 2.0 * (v - m) / divisor).collect();
+    let spread = DualNumber::of_list("variance", var, &slopes, &x.items, divisor).map_err(failed)?;
     if matches!(name, "variance" | "pvariance") {
-        let dims = dims_scale(x.dims, 2.0).map_err(mismatch)?;
-        return Ok((combine(var, slopes.zip(&x.items)).map_err(failed)?, dims));
+        return Ok((spread, dims_scale(x.dims, 2.0).map_err(mismatch)?));
     }
-    let sd = var.sqrt();
-    if sd == 0.0 && uncertain {
-        return Err(failed("the values have err but no scatter, so the err of the deviation is not defined.".into()));
+    let sd = spread.function("sqrt").unwrap_or(Ok(spread)).map_err(failed)?;
+    if name != "sem" {
+        return Ok((sd, x.dims));
     }
-    let share = if name == "sem" { 1.0 / (n as f64).sqrt() } else { 1.0 };
-    let slopes = slopes.map(|s| if sd == 0.0 { 0.0 } else { share * s / (2.0 * sd) });
-    Ok((combine(share * sd, slopes.zip(&x.items)).map_err(failed)?, x.dims))
+    let share = 1.0 / (n as f64).sqrt();
+    Ok((sd.scale(share, share * sd.val, name).map_err(failed)?, x.dims))
 }
 
 // --- Fits ---
@@ -163,6 +160,11 @@ pub fn summarize(name: &str, x: &DataList, notes: &mut Notes) -> Result<(DualNum
 /// nothing about which point to trust more, so it does not count here; it reaches the results through the
 /// derivatives.
 fn weights(y: &DataList, sigmas: &Sigmas) -> Result<Option<Vec<f64>>, String> {
+    if let Some(i) = y.items.iter().position(|p| !matches!(p.spread(sigmas, &Effort { results: y.items.len(), allow: &|_| true }), Ok(None))) {
+        return Err(format!(
+            "the err of value {i} of y is too large for the formula that gives it; declare y with its own err."
+        ));
+    }
     let share = |k: &String, g: f64| (g * sigmas.get(k).copied().unwrap_or(0.0)).powi(2);
     let mut total: HashMap<&String, f64> = HashMap::new();
     for (k, g) in y.items.iter().flat_map(|p| &p.partials) {
@@ -180,7 +182,7 @@ fn weights(y: &DataList, sigmas: &Sigmas) -> Result<Option<Vec<f64>>, String> {
         return Ok(None);
     }
     if own.contains(&0.0) {
-        return Err(if y.items.iter().all(|p| sigma(p, sigmas) > 0.0) {
+        return Err(if y.items.iter().all(|p| has_err(p, sigmas)) {
             "the y values share their err unevenly; fit them without it and apply it to the result.".into()
         } else {
             "some y values have err and some do not; give err for all of them or for none.".into()
@@ -223,7 +225,7 @@ fn fit_record(
         }
         add_note(notes, format!("{name}: points weigh 1/err**2; err_rss comes only from the err of y"));
         fields.extend(extra);
-        let mut seen: Vec<&String> = y.items.iter().flat_map(|p| p.partials.keys()).collect();
+        let mut seen: Vec<&String> = y.items.iter().flat_map(|p| p.sources()).collect();
         let count = seen.len();
         seen.sort();
         seen.dedup();
@@ -249,13 +251,12 @@ fn fit_record(
             sources = (0..labels.len()).map(|k| (format!("[{k}]"), scatter)).collect();
         }
         for ((label, value), (spread, gain)) in params {
-            let mut value = combine(*value, gain.iter().copied().zip(&y.items))?;
-            for (key, g) in sources.keys().zip(spread).filter(|(_, g)| **g != 0.0) {
-                value.partials.insert(key.clone(), *g);
-            }
+            let own = sources.keys().zip(spread).filter(|(_, g)| **g != 0.0).map(|(k, g)| (k.clone(), *g)).collect();
+            let own = DualNumber::linear(0.0, own);
+            let value = combine(*value, gain.iter().copied().zip(&y.items).chain([(1.0, &own)]))?;
             fields.push(measured(&label.name, value, label.dims));
         }
-        let shared = y.items.iter().any(|p| !p.partials.is_empty());
+        let shared = y.items.iter().any(|p| p.uncertain());
         let plus = if shared { ", plus the err that the points share" } else { "" };
         add_note(
             notes,
@@ -284,15 +285,16 @@ pub fn fit_polynomial(
         let (a, b) = (x.items.len(), y.items.len());
         return Err(failed(format!("needs two lists of the same length, got {a} and {b}.")));
     }
-    if x.items.iter().any(|p| sigma(p, sigmas) > 0.0) {
+    if x.items.iter().any(|p| has_err(p, sigmas)) {
         return Err(failed(format!("the x values have err, and a fit takes x as exact. {X_ERR}")));
     }
-    let weights = weights(y, sigmas).map_err(failed)?;
     let y_values = y.values();
+    check_size(&x.values()).and_then(|_| check_size(&y_values)).map_err(failed)?;
+    let weights = weights(y, sigmas).map_err(failed)?;
     let mut fit = stats::fit_polynomial(&x.values(), &y_values, weights.as_deref(), degree).map_err(failed)?;
     let mut labels = Vec::new();
     for k in 0..=degree {
-        let dims = dims_sub(y.dims, dims_scale(x.dims, k as f64).map_err(mismatch)?);
+        let dims = dims_sub(y.dims, dims_scale(x.dims, k as f64).map_err(mismatch)?).map_err(mismatch)?;
         labels.push(Labelled { name: format!("c{k}"), dims });
     }
     let r2 = stats::r_squared(&y_values, weights.as_deref(), fit.residual_ss);
@@ -350,7 +352,7 @@ pub fn fit_curve(
             return Err(ModelError::Fatal(domain(format!("the model gives {got} values and y has {n}."))));
         }
         let foreign = |k: &String| !keys.contains(k) && sigmas.get(k).is_some_and(|s| *s > 0.0);
-        if out.items.iter().flat_map(|p| p.partials.keys()).any(foreign) {
+        if out.items.iter().flat_map(|p| p.sources()).any(foreign) {
             let message = format!("the model uses values with err, and a fit takes them as exact. {X_ERR}");
             return Err(ModelError::Fatal(domain(message)));
         }
@@ -362,6 +364,7 @@ pub fn fit_curve(
             .collect();
         Ok((values, columns))
     };
+    check_size(&y.values()).map_err(failed)?;
     let weights = weights(y, sigmas).map_err(failed)?;
     let first: Vec<f64> = start.iter().map(|(_, value, _)| *value).collect();
     let fit = stats::fit_curve(evaluate, &first, &y.values(), weights.as_deref()).map_err(|e| match e {
@@ -387,7 +390,7 @@ pub enum TestArg {
 }
 
 fn t_record(result: TestResult, dims: Dims) -> Record {
-    let difference = DualNumber { val: result.difference, partials: BTreeMap::from([("[0]".to_string(), 1.0)]) };
+    let difference = DualNumber::variable("[0]", result.difference);
     Record {
         kind: "test",
         fields: vec![
@@ -428,9 +431,12 @@ pub fn hypothesis_test(
             return Err(mismatch(format!("{name}: values must have the same unit, got [{a}] and [{b}].")));
         }
     }
-    let has_err = lists.iter().any(|x| x.items.iter().any(|p| sigma(p, sigmas) > 0.0));
-    if has_err || single.is_some_and(|(mu, _)| sigma(mu, sigmas) > 0.0) {
+    let given = lists.iter().flat_map(|x| &x.items).chain(single.map(|(mu, _)| mu));
+    if given.into_iter().any(|p| has_err(p, sigmas)) {
         add_note(notes, format!("{name}: uses the scatter of the values, not their err"));
+    }
+    for x in &lists {
+        check_size(&x.values()).map_err(failed)?;
     }
 
     if name == "chi2_test" {

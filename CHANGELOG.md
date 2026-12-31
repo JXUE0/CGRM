@@ -7,7 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Fixed
-The first eight returned `ok: true` with a wrong value, in both the Python and the Rust engine.
+The first eighteen returned `ok: true` with a wrong value, or with no warning, in at least one of the two engines.
+
+- **The margin of a formula that bends within the `err` is no longer too small, or zero.** `x**2` with `x = 0 ± 0.5` said ±0 and now says ±0.35. The engines recalculate such a formula at up to 16381 fixed points and report the standard deviation, the mean and the interval that holds 95% of the results. Exact cases and sums give the same numbers as before. Statistics, fits, `solve` and `integrate` follow the same rule. See [How far to trust `err`](README.md#how-far-to-trust-err).
+- **`integrate` sees a narrow peak at the ends of a long interval, or at 0.** `integrate(exp(-x**2), x, 0, 1e6)` was `0`. If every point it calculates is zero, a note warns that a peak may be hidden between them.
+- **`bind` works with `code`.** It was ignored without a word, and later formulas used the old value of the name.
+- **`1/s` is not labelled `Hz`.** `sqrt(k/m)` said `10 Hz`, but it is an angular frequency: 10 rad/s, or 1.59 Hz. `Hz` is still accepted in `unit`.
+- **15 atomic weights follow the current table of the [CIAAW](https://www.ciaaw.org/atomic-weights.htm):** F, Al, Ar, Sc, Mn, Y, Zr, Rh, Gd, Tb, Ho, Tm, Lu, Hf and Au. The largest change is in Ar, 0.005%. A note says when an element has no standard weight, such as Tc.
+- **A value that does not fit in float64 is an error,** as a number (`1e400`), after its unit is converted, and in `inv(1e-310)`. It was stored as infinity or `null`.
+- **Very large or very small numbers keep their margin.** The `err` of a result near `1e-300` was 0, and the `stdev` of values near `1e-200` was 0. The margin is now right, and statistics refuse values whose squares do not fit in float64.
+- **The exponent of a unit goes up to 99.** Beyond 2 billion, Rust gave a wrong unit.
+- **`3^2` carries a warning.** `^` is exclusive or, as in SHA-256, so the result is 1. The power is `3**2`.
+- **`molar_mass("()")` is an error** instead of 0.
 
 - **Variable names are case-sensitive.** `M` and `m` no longer overwrite each other. A name with the wrong case is an error that suggests the declared one. Concept names in the vault stay case-insensitive.
 - **`i` is the loop counter only when `repeat > 1`.** Otherwise it is an ordinary variable.
@@ -20,6 +31,13 @@ The first eight returned `ok: true` with a wrong value, in both the Python and t
 - **Constants match the 2022 CODATA adjustment.** `m_e`, `m_p`, `eps_0`, `mu_0` and the units `Da` and `amu` still had the 2018 values.
 - **Built-in constants are read-only,** as documented. `c_0 = 1` is now an error instead of changing later results.
 - **Very nested or long expressions return `ERR_SYNTAX`** instead of ending the process. The limits are 64 nested levels and 256 chained operations per statement.
+- **A very long unit no longer ends the Rust process.** The limit is 64 characters, as in Python.
+- **Names with any letter (`λ`) or a first `_`** work in Python, as they did in Rust. A name over 64 characters is `ERR_SYNTAX` in both.
+- **Units are read as people write them:** `J/(kg K)`, `N·m`, `m/s²`, `kΩ`. A product after a division, as in `J/kg K`, can mean two things, so it is an error that asks for parentheses.
+- **`d^2` with a unit or a decimal is an error that says how to write a power.**
+- **The proxy recognises more questions with units,** such as `47 uF` or `20 metros`.
+- **The MCP server of the Windows program accepts `null`** for an argument that is left out, and **the proxy answers 400** when the body is not a JSON object, instead of closing the connection.
+- **`w: true` is `ERR_SYNTAX` in Python,** as it already was in Rust.
 - **`unit` on a relational triple is an error in Python,** as it already was in Rust.
 
 ### Added
@@ -28,9 +46,11 @@ The first eight returned `ok: true` with a wrong value, in both the Python and t
 - **Statistics:** `len`, `sum`, `mean`, `median`, `stdev`, `variance`, `pstdev`, `pvariance` and `sem`.
 - **Fits:** `fit_line`, `fit_poly` (degree 1 to 5) and `fit_curve` (up to 10 parameters), with the unit and standard error of each parameter. `f = fit_line(x, y)` creates `f_slope` and `f_intercept`, which stay correlated in later calculations.
 - **Tests:** `t_test`, `t_test_pooled`, `t_test_paired`, `chi2_test` and `anova`, with a two-sided or upper-tail `p`.
+- **`nonlinear` in the result of `eval`,** with `mean` and `interval_95`, when the formula bends within the `err`. `err_max` is `null` when the formula has no limit in that range.
+- **A note when a comparison is too close,** as in `a < b` with values that differ by less than twice their `err`.
 - **`notes` in the result of `eval`** says what a statistical result assumes.
 - **`unit` in the MCP tool `cgrm_assert`,** in both servers.
-- **Counting words as units:** `count`, `particles`, `atoms`, `nuclei`, `molecules`, `ions`, `electrons`, `photons`, `events` and `decays`, in singular or plural, are plain numbers. `1200 counts / 60 s` is `20 Hz`. Times also accept `d`, `days`, `hours` and `minutes`.
+- **Counting words as units:** `count`, `particles`, `atoms`, `nuclei`, `molecules`, `ions`, `electrons`, `photons`, `events` and `decays`, in singular or plural, are plain numbers. `1200 counts / 60 s` is `20 1/s`. Times also accept `d`, `days`, `hours` and `minutes`.
 - **Instructions for the model:** the MCP tools, the proxy and the compiler prompt explain case-sensitive names and temperature differences.
 - **Temperature differences:** the units `delta_degC` and `delta_K` have no 273.15 offset and accept negative values.
 - **The grammar `cgrm.gbnf` covers `code`, `repeat`, `unit`,** lists, `tan` and `log10`, which the engines already accepted or accept now.

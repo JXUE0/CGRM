@@ -89,8 +89,23 @@ pub fn needs_cgrm_backpack(text: &str) -> bool {
         " m/s", " km", " cm", " mm", " nm", " kg", " mol", " ev", " hz", " pa", " atm",
         " k ", " j ", " w ", " n ", " v ", " ohm", " rad", " deg",
     ];
+    /// Whole words after a number. Units that are also words, such as "a" or "pm", are left out.
+    const UNITS: &[&str] = &[
+        "v", "kv", "mv", "ma", "ua", "µa", "w", "kw", "mw", "j", "kj", "mj", "n", "kn", "uf", "µf", "nf", "pf",
+        "uc", "µc", "nc", "ohm", "ohms", "kohm", "mohm", "ω", "kω", "mω", "kpa", "mpa", "bar", "khz", "mhz", "ghz",
+        "mh", "uh", "µh", "mol", "mmol", "metros", "meters", "metres", "kelvin", "voltios", "volts", "amperios", "amps",
+        "ohmios", "newton", "newtons", "julios", "joules", "vatios", "watts", "faradios", "farads",
+    ];
     let padded = format!(" {low} ");
-    UNIT_MARKERS.iter().any(|u| padded.contains(u))
+    if UNIT_MARKERS.iter().any(|u| padded.contains(u)) {
+        return true;
+    }
+    let letters: Vec<char> = low.replace('μ', "µ").chars().collect();
+    (1..letters.len()).filter(|i| letters[i - 1].is_ascii_digit() && !letters[*i].is_ascii_digit()).any(|i| {
+        let start = if letters[i] == ' ' { i + 1 } else { i };
+        let word: String = letters[start..].iter().take_while(|c| c.is_alphabetic()).collect();
+        UNITS.contains(&word.as_str())
+    })
 }
 
 /// Extract all `<cgrm>...</cgrm>` inner blocks from an assistant message (also tolerates unclosed `<cgrm>[...]` if cut by stop token).
@@ -428,6 +443,11 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
         }
     };
 
+    if !payload.is_object() {
+        write_http_response(&mut stream, 400, "application/json", b"{\"error\":{\"message\":\"The body must be a JSON object\"}}", cors_origin);
+        return;
+    }
+
     let mode_override = payload
         .as_object_mut()
         .and_then(|obj| obj.remove("cgrm_mode"))
@@ -535,7 +555,7 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<ProxyConfig>, agent: Arc<ureq::
         conv_messages.push(json!({
             "role": "user",
             "content": format!(
-                "<res>{res_json}</res>\nIf any command returned ok=false, emit a corrected <cgrm>...</cgrm> block; otherwise write your final answer using the exact verified values and units above."
+                "<res>{res_json}</res>\nIf any command returned ok=false, emit a corrected <cgrm>...</cgrm> block; otherwise write your final answer using the exact verified values and units above, and pass on any WARNING in their notes."
             )
         }));
     }

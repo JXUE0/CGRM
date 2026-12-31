@@ -41,20 +41,8 @@ class Record:
 Note = Callable[[str], None]
 
 
-def _sigma(x: DualNumber, sigmas: Sigmas) -> float:
-    return math.hypot(*(g * sigmas.get(k, 0.0) for k, g in x.partials.items())) if x.partials else 0.0
-
-
-def _combine(val: float, coeffs: Sequence[float], items: Sequence[DualNumber]) -> DualNumber:
-    """Result whose derivative with respect to each point is given."""
-    terms: dict[str, list[float]] = {}
-    for c, x in zip(coeffs, items):
-        for k, g in x.partials.items():
-            terms.setdefault(k, []).append(c * g)
-    partials = {k: total for k, t in terms.items() if (total := math.fsum(t)) != 0.0}
-    if not math.isfinite(val) or not all(math.isfinite(g) for g in partials.values()):
-        raise ValueError("the result overflows float64.")
-    return DualNumber(val, partials)
+def _has_err(x: DualNumber, sigmas: Sigmas) -> bool:
+    return any(sigmas.get(k, 0.0) > 0.0 for k in x.sources)
 
 
 # =====================================================================
@@ -62,16 +50,24 @@ def _combine(val: float, coeffs: Sequence[float], items: Sequence[DualNumber]) -
 # =====================================================================
 
 
+def _check_size(*lists: Sequence[float]) -> None:
+    """Raise ValueError if the squares of the values do not fit in float64."""
+    for values in lists:
+        largest = max(map(abs, values), default=0.0)
+        if largest > 1e150 or 0.0 < largest < 1e-150:
+            raise ValueError("the values are too large or too small to square in float64; multiply them by a constant first.")
+
+
 def summarize(name: str, x: DataList, note: Note) -> tuple[DualNumber, Dims]:
     n, values = len(x.items), x.values
     if name == "len":
         return DualNumber.const(n), ZERO_DIMS
     if name == "sum":
-        return _combine(math.fsum(values), [1.0] * n, x.items), x.dims
+        return DualNumber.combine(math.fsum(values), [1.0] * n, x.items), x.dims
     if name == "mean":
-        if any(p.partials for p in x.items):
+        if any(p.uncertain for p in x.items):
             note("mean: err_rss comes from the err of the points, not from their scatter; sem(x) gives that")
-        return _combine(stats.mean(values), [1.0 / n] * n, x.items), x.dims
+        return DualNumber.combine(stats.mean(values), [1.0 / n] * n, x.items), x.dims
     if name in ("median", "min", "max"):
         order = sorted(range(n), key=lambda i: values[i])
         if name == "median":
@@ -80,21 +76,22 @@ def summarize(name: str, x: DataList, note: Note) -> tuple[DualNumber, Dims]:
             picked = [order[0] if name == "min" else order[-1]]
         points = [x.items[i] for i in picked]
         share = 1.0 / len(points)
-        return _combine(math.fsum(share * p.val for p in points), [share] * len(points), points), x.dims
+        slopes = [share if i in picked else 0.0 for i in range(n)]
+        return DualNumber.of_list(name, math.fsum(share * p.val for p in points), slopes, x.items), x.dims
 
     population = name in ("pstdev", "pvariance")
     ddof = 0 if population else 1
+    _check_size(values)
     var = stats.variance(values, ddof)
     note(f"{name}: {'population (n)' if population else 'sample (n - 1)'}")
     m = stats.mean(values)
     slopes = [2.0 * (v - m) / (n - ddof) for v in values]
+    spread = DualNumber.of_list("variance", var, slopes, x.items, float(n - ddof))
     if name in ("variance", "pvariance"):
-        return _combine(var, slopes, x.items), dims_scale(x.dims, 2.0)
-    sd = math.sqrt(var)
-    if sd == 0.0 and any(p.partials for p in x.items):
-        raise ValueError("the values have err but no scatter, so the err of the deviation is not defined.")
-    share = 1.0 / math.sqrt(n) if name == "sem" else 1.0
-    return _combine(share * sd, [share * s / (2.0 * sd) if sd else 0.0 for s in slopes], x.items), x.dims
+        return spread, dims_scale(x.dims, 2.0)
+    sd = spread.sqrt()
+    share = 1.0 / math.sqrt(n)
+    return sd.scale(share, share * sd.val, name) if name == "sem" else sd, x.dims
 
 
 # =====================================================================
@@ -108,6 +105,13 @@ def _weights(y: DataList, sigmas: Sigmas) -> list[float] | None:
     An err that many points share, such as that of a calibration constant, moves them together. It says nothing
     about which point to trust more, so it does not count here; it reaches the results through the derivatives.
     """
+    for i, p in enumerate(y.items):
+        try:
+            straight = p.spread(sigmas, len(y.items)) is None
+        except (ValueError, OverflowError):
+            straight = False
+        if not straight:
+            raise ValueError(f"the err of value {i} of y is too large for the formula that gives it; declare y with its own err.")
     total: dict[str, float] = {}
     for p in y.items:
         for k, g in p.partials.items():
@@ -119,7 +123,7 @@ def _weights(y: DataList, sigmas: Sigmas) -> list[float] | None:
     if not any(own):
         return None
     if not all(own):
-        if all(_sigma(p, sigmas) for p in y.items):
+        if all(_has_err(p, sigmas) for p in y.items):
             raise ValueError("the y values share their err unevenly; fit them without it and apply it to the result.")
         raise ValueError("some y values have err and some do not; give err for all of them or for none.")
     return [1.0 / e for e in own]
@@ -146,19 +150,19 @@ def _fit_record(
         if scatter > 0.0:
             sources = {f"[{k}]": scatter for k in range(len(labels))}
         for label, value, spread, gain, d in zip(labels, fit.params, fit.spread, fit.gain, dims):
-            shared = _combine(value, gain, y.items).partials
             own = {f"[{k}]": g for k, g in enumerate(spread) if g != 0.0 and scatter > 0.0}
-            fields.append((label, DualNumber(value, {**shared, **own}) if shared or own else value, d))
-        plus = ", plus the err that the points share" if any(p.partials for p in y.items) else ""
+            total = DualNumber.combine(value, [*gain, 1.0], [*y.items, DualNumber(0.0, own)])
+            fields.append((label, total if total.uncertain else value, d))
+        plus = ", plus the err that the points share" if any(p.uncertain for p in y.items) else ""
         note(f"{name}: every point weighs the same; err_rss is the standard error from the scatter (df = {fit.df}){plus}")
         fields += extra
         fields.append(("residual_stdev", scatter, y.dims))
     else:
         for label, value, gain, d in zip(labels, fit.params, fit.gain, dims):
-            fields.append((label, _combine(value, gain, y.items), d))
+            fields.append((label, DualNumber.combine(value, gain, y.items), d))
         note(f"{name}: points weigh 1/err**2; err_rss comes only from the err of y")
         fields += extra
-        sources_seen = [k for p in y.items for k in p.partials]
+        sources_seen = [k for p in y.items for k in p.sources]
         if len(sources_seen) != len(set(sources_seen)):
             note(f"{name}: the points share part of their err, so chi2_red is not given")
         elif fit.df > 0:
@@ -180,8 +184,9 @@ _X_ERR = "Declare x without err and include its effect in the err of y: sqrt(err
 def fit_polynomial(name: str, x: DataList, y: DataList, degree: int, sigmas: Sigmas, note: Note) -> Record:
     if len(x.items) != len(y.items):
         raise ValueError(f"needs two lists of the same length, got {len(x.items)} and {len(y.items)}.")
-    if any(_sigma(p, sigmas) for p in x.items):
+    if any(_has_err(p, sigmas) for p in x.items):
         raise ValueError(f"the x values have err, and a fit takes x as exact. {_X_ERR}")
+    _check_size(x.values, y.values)
     weights = _weights(y, sigmas)
     fit = stats.fit_polynomial(x.values, y.values, weights, degree)
     dims = [dims_sub(y.dims, dims_scale(x.dims, float(k))) for k in range(degree + 1)]
@@ -222,10 +227,11 @@ def fit_curve(
         if len(out.items) not in (1, len(y.items)):
             raise ValueError(f"the model gives {len(out.items)} values and y has {len(y.items)}.")
         items = out.items * (len(y.items) // len(out.items))
-        if any(sigmas.get(k, 0.0) for p in out.items for k in p.partials if k not in keys):
+        if any(sigmas.get(k, 0.0) for p in out.items for k in p.sources if k not in keys):
             raise ValueError(f"the model uses values with err, and a fit takes them as exact. {_X_ERR}")
         return [p.val for p in items], [[p.partials.get(k, 0.0) for p in items] for k in keys]
 
+    _check_size(y.values)
     weights = _weights(y, sigmas)
     fit = stats.fit_curve(evaluate, [v for _, v, _ in start], y.values, weights)
     record = _fit_record("fit_curve", fit, labels, [d for _, _, d in start], y, weights, [], note)
@@ -264,8 +270,9 @@ def hypothesis_test(name: str, args: Sequence[DataList | tuple[DualNumber, Dims]
     for d in all_dims:
         if d != first.dims:
             raise DimensionError(f"{name}: values must have the same unit, got [{format_dims(first.dims)}] and [{format_dims(d)}].")
-    if any(_sigma(p, sigmas) for x in lists for p in x.items) or (single is not None and _sigma(single[0], sigmas)):
+    if any(_has_err(p, sigmas) for x in lists for p in x.items) or (single is not None and _has_err(single[0], sigmas)):
         note(f"{name}: uses the scatter of the values, not their err")
+    _check_size(*(x.values for x in lists))
 
     if name == "chi2_test":
         if first.dims != ZERO_DIMS:

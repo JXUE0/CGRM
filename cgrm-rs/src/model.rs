@@ -15,6 +15,7 @@ use crate::data::{DataList, Record};
 use crate::dual::{source_name, DualNumber};
 use crate::schema::{normalize_identifier, strip_accents};
 use crate::science::ZERO_DIMS;
+use crate::spread::Renamed;
 
 pub const OPERATORS: &[&str] = &[
     "IsA",
@@ -65,8 +66,8 @@ pub struct CgrmModel {
     pub scalar_store: HashMap<String, (String, f64)>,
     pub scalar_err_store: HashMap<String, f64>,
     pub scalar_dims_store: HashMap<String, crate::science::Dims>,
-    /// Bound results: derivatives with respect to the measured variables they came from.
-    pub scalar_partials_store: HashMap<String, BTreeMap<String, f64>>,
+    /// Bound results, with what ties them to the measured variables they came from.
+    pub scalar_bound_store: HashMap<String, DualNumber>,
     /// Uncertainty of measurements that were replaced while a bound result still depends on them.
     pub retired_err_store: HashMap<String, f64>,
     /// Lists of data: name -> (relation, points). Point i with an err is the source `name[i]`.
@@ -102,6 +103,20 @@ fn unit_error(message: &str) -> Value {
     })
 }
 
+/// Whether a number left the range of float64 when it was converted to SI.
+fn out_of_range(from: f64, to: f64) -> bool {
+    !to.is_finite() || (to == 0.0 && from != 0.0)
+}
+
+fn range_error(name: &str) -> Value {
+    json!({
+        "ok": false,
+        "code": "ERR_DOMAIN",
+        "message": format!("'{name}' is too large or too small for float64 in SI units."),
+        "hint": Value::Null
+    })
+}
+
 impl CgrmModel {
     pub fn new(dim: usize) -> Self {
         let mut p_inv = vec![0.0; dim * dim];
@@ -121,7 +136,7 @@ impl CgrmModel {
             scalar_store: HashMap::new(),
             scalar_err_store: HashMap::new(),
             scalar_dims_store: HashMap::new(),
-            scalar_partials_store: HashMap::new(),
+            scalar_bound_store: HashMap::new(),
             retired_err_store: HashMap::new(),
             list_store: HashMap::new(),
             source_err_store: HashMap::new(),
@@ -256,38 +271,33 @@ impl CgrmModel {
     /// Detach results that depend on `name` before `name` takes a new value.
     ///
     /// They keep the old measurement under the id `name@N` (`name@N[i]` for a point of a list), so it stays
-    /// correlated among them and independent of the new one. `new_partials` gets the same renaming.
-    fn retire_sources(&mut self, name: &str, new_partials: &mut [&mut BTreeMap<String, f64>]) {
+    /// correlated among them and independent of the new one. The `new` results get the same renaming.
+    fn retire_sources(&mut self, name: &str, new: &mut [&mut DualNumber]) {
         let mut errs: BTreeMap<String, f64> =
             self.source_err_store.iter().filter(|(k, _)| source_name(k) == name).map(|(k, e)| (k.clone(), *e)).collect();
         self.source_err_store.retain(|k, _| source_name(k) != name);
         errs.insert(name.to_string(), self.scalar_err_store.get(name).copied().unwrap_or(0.0));
 
         let points = self.list_store.iter_mut().filter(|(k, _)| *k != name).flat_map(|(_, list)| &mut list.1.items);
-        let mut holders: Vec<&mut BTreeMap<String, f64>> =
-            self.scalar_partials_store.iter_mut().filter(|(k, _)| *k != name).map(|(_, p)| p).collect();
-        holders.extend(points.map(|x| &mut x.partials));
-        holders.extend(new_partials.iter_mut().map(|p| &mut **p));
+        let mut holders: Vec<&mut DualNumber> =
+            self.scalar_bound_store.iter_mut().filter(|(k, _)| *k != name).map(|(_, x)| x).collect();
+        holders.extend(points);
+        holders.extend(new.iter_mut().map(|x| &mut **x));
         let used: BTreeSet<String> =
-            holders.iter().flat_map(|p| p.keys()).filter(|k| errs.contains_key(*k)).cloned().collect();
+            holders.iter().flat_map(|x| x.sources()).filter(|k| errs.contains_key(*k)).cloned().collect();
         if used.is_empty() {
             return;
         }
         let taken: HashSet<&str> = self.retired_err_store.keys().map(|k| source_name(k)).collect();
         let n = (1..).find(|n| !taken.contains(format!("{name}@{n}").as_str())).unwrap_or(1);
-        let renamed: Vec<(String, String)> =
+        let renamed: BTreeMap<String, String> =
             used.into_iter().map(|old| (old.clone(), format!("{name}@{n}{}", &old[name.len()..]))).collect();
         for (old, new) in &renamed {
             self.retired_err_store.insert(new.clone(), errs[old]);
         }
-        for partials in holders {
-            if partials.keys().any(|k| errs.contains_key(k)) {
-                for (old, new) in &renamed {
-                    if let Some(g) = partials.remove(old) {
-                        partials.insert(new.clone(), g);
-                    }
-                }
-            }
+        let mut done = Renamed::new();
+        for x in holders {
+            x.rename(&renamed, &mut done);
         }
     }
 
@@ -296,12 +306,7 @@ impl CgrmModel {
             return;
         }
         let points = self.list_store.values().flat_map(|(_, list)| &list.items);
-        let in_use: HashSet<&String> = self
-            .scalar_partials_store
-            .values()
-            .chain(points.map(|x| &x.partials))
-            .flat_map(|p| p.keys())
-            .collect();
+        let in_use: HashSet<&String> = self.scalar_bound_store.values().chain(points).flat_map(|x| x.sources()).collect();
         self.retired_err_store.retain(|id, _| in_use.contains(id));
     }
 
@@ -309,7 +314,7 @@ impl CgrmModel {
         self.scalar_store.remove(name);
         self.scalar_err_store.remove(name);
         self.scalar_dims_store.remove(name);
-        self.scalar_partials_store.remove(name);
+        self.scalar_bound_store.remove(name);
     }
 
     /// Drop the list, or the results of the fit or test, that `name` stood for.
@@ -348,7 +353,8 @@ impl CgrmModel {
             Some(Err(msg)) => return unit_error(&msg),
         };
         let points: Vec<f64> = values.iter().map(|v| v * spec.scale + spec.offset).collect();
-        let errs: Vec<f64> = errs.iter().map(|e| e * spec.scale.abs()).collect();
+        let given = errs;
+        let errs: Vec<f64> = given.iter().map(|e| e * spec.scale.abs()).collect();
         let (low, high) = (crate::stats::smallest(&points), crate::stats::largest(&points));
         if spec.is_temperature_abs && low < 0.0 {
             return json!({
@@ -358,13 +364,10 @@ impl CgrmModel {
                 "hint": "For temperature differences use unit 'delta_degC' or 'delta_K'."
             });
         }
-        if !points.iter().chain(&errs).all(|v| v.is_finite()) {
-            return json!({
-                "ok": false,
-                "code": "ERR_DOMAIN",
-                "message": format!("Non-finite value in '{name}'."),
-                "hint": Value::Null
-            });
+        if values.iter().zip(&points).any(|(from, to)| out_of_range(from + spec.offset, *to))
+            || given.iter().zip(&errs).any(|(from, to)| out_of_range(*from, *to))
+        {
+            return range_error(&name);
         }
 
         let mut sources = BTreeMap::new();
@@ -417,8 +420,7 @@ impl CgrmModel {
         if crate::science::lookup_codata(&name).is_some() {
             return read_only_error(&name);
         }
-        let mut partials: Vec<&mut BTreeMap<String, f64>> = list.items.iter_mut().map(|x| &mut x.partials).collect();
-        self.retire_sources(&name, &mut partials);
+        self.retire_sources(&name, &mut list.items.iter_mut().collect::<Vec<_>>());
         self.store_list(&name, "bound", list, BTreeMap::new());
         json!({ "ok": true, "kind": "list", "entity": name })
     }
@@ -440,7 +442,7 @@ impl CgrmModel {
                 });
             }
         }
-        let mut values: Vec<BTreeMap<String, f64>> = record.fields.iter().map(|f| f.value.partials.clone()).collect();
+        let mut values: Vec<DualNumber> = record.fields.iter().map(|f| f.value.clone()).collect();
         self.retire_sources(&name, &mut values.iter_mut().collect::<Vec<_>>());
         self.release_name(&name);
         self.forget_scalar(&name);
@@ -448,20 +450,19 @@ impl CgrmModel {
             self.source_err_store.insert(format!("{name}{key}"), *err);
         }
         let retired = self.retired_err_store.clone();
-        for ((field, target), partials) in record.fields.iter().zip(&parts).zip(values) {
+        let own: BTreeMap<String, String> = record.sources.keys().map(|k| (k.clone(), format!("{name}{k}"))).collect();
+        let mut done = Renamed::new();
+        for ((field, target), mut value) in record.fields.iter().zip(&parts).zip(values) {
             // Still needed by the fields that are not stored yet.
             self.retired_err_store.extend(retired.clone());
-            let own: BTreeMap<String, f64> = partials
-                .into_iter()
-                .map(|(k, g)| if k.starts_with('[') { (format!("{name}{k}"), g) } else { (k, g) })
-                .collect();
+            value.rename(&own, &mut done);
             let err = field.measured.then(|| {
                 let mut sigmas = self.scalar_err_store.clone();
                 sigmas.extend(self.retired_err_store.clone());
                 sigmas.extend(self.source_err_store.clone());
-                DualNumber { val: field.value.val, partials: own.clone() }.err_rss(&sigmas)
+                value.first_order(&sigmas)
             });
-            let res = self.bind_scalar(target, field.value.val, err, field.dims, own);
+            let res = self.bind_scalar(target, value, err, field.dims);
             if res["ok"] != true {
                 return res;
             }
@@ -675,31 +676,22 @@ impl CgrmModel {
         unit: Option<&str>,
         dims_override: Option<crate::science::Dims>,
     ) -> Value {
-        self.store_scalar(s, r, value, err, unit, dims_override, BTreeMap::new())
+        self.store_scalar(s, r, DualNumber::constant(value), err, unit, dims_override)
     }
 
-    /// Store an evaluated result, keeping its derivatives so later expressions stay correlated.
-    pub fn bind_scalar(
-        &mut self,
-        s: &str,
-        value: f64,
-        err: Option<f64>,
-        dims: crate::science::Dims,
-        partials: BTreeMap<String, f64>,
-    ) -> Value {
-        self.store_scalar(s, "bound", value, err, None, Some(dims), partials)
+    /// Store an evaluated result, keeping what it depends on so later expressions stay correlated.
+    pub fn bind_scalar(&mut self, s: &str, value: DualNumber, err: Option<f64>, dims: crate::science::Dims) -> Value {
+        self.store_scalar(s, "bound", value, err, None, Some(dims))
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn store_scalar(
         &mut self,
         s: &str,
         r: &str,
-        value: f64,
+        mut bound: DualNumber,
         err: Option<f64>,
         unit: Option<&str>,
         dims_override: Option<crate::science::Dims>,
-        mut new_partials: BTreeMap<String, f64>,
     ) -> Value {
         use crate::science::{format_dims, parse_unit};
 
@@ -708,6 +700,7 @@ impl CgrmModel {
         if crate::science::lookup_codata(&canon_s).is_some() {
             return read_only_error(&canon_s);
         }
+        let value = bound.val;
         if !value.is_finite() {
             return json!({
                 "ok": false,
@@ -740,6 +733,9 @@ impl CgrmModel {
             if let Some(ev) = err_f {
                 err_f = Some(ev * spec.scale.abs());
             }
+            if out_of_range(value + spec.offset, val_f) || out_of_range(err.unwrap_or(0.0), err_f.unwrap_or(0.0)) {
+                return range_error(&canon_s);
+            }
             dims = spec.dims;
             if spec.is_temperature_abs && val_f < 0.0 {
                 return json!({
@@ -751,19 +747,19 @@ impl CgrmModel {
             }
         }
 
-        let same_measurement = new_partials.is_empty()
-            && !self.scalar_partials_store.contains_key(&canon_s)
+        let same_measurement = !bound.uncertain()
+            && !self.scalar_bound_store.contains_key(&canon_s)
             && self.scalar_store.get(&canon_s).map(|(_, v)| *v) == Some(val_f)
             && self.scalar_err_store.get(&canon_s).copied().unwrap_or(0.0) == err_f.unwrap_or(0.0)
             && self.scalar_dims_store.get(&canon_s).copied().unwrap_or(ZERO_DIMS) == dims;
         if !same_measurement {
-            self.retire_sources(&canon_s, &mut [&mut new_partials]);
+            self.retire_sources(&canon_s, &mut [&mut bound]);
             self.release_name(&canon_s);
         }
-        if new_partials.is_empty() {
-            self.scalar_partials_store.remove(&canon_s);
+        if bound.uncertain() {
+            self.scalar_bound_store.insert(canon_s.clone(), bound);
         } else {
-            self.scalar_partials_store.insert(canon_s.clone(), new_partials);
+            self.scalar_bound_store.remove(&canon_s);
         }
         self.drop_unused_sources();
 
@@ -983,7 +979,7 @@ impl CgrmModel {
         self.scalar_store.clear();
         self.scalar_err_store.clear();
         self.scalar_dims_store.clear();
-        self.scalar_partials_store.clear();
+        self.scalar_bound_store.clear();
         self.retired_err_store.clear();
         self.list_store.clear();
         self.source_err_store.clear();

@@ -25,14 +25,15 @@ const inWeb = (commands) => {
 const NUMBER = /-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/g;
 let widest = 0;
 
-function agree(web, native, path) {
+// `size` is the err_rss of a result that was recalculated at many points: next to it, a mean near zero is only rounding.
+function agree(web, native, path, size = 0) {
   if (typeof web === "number" && typeof native === "number") {
-    const gap = web === native ? 0 : Math.abs(web - native) / Math.max(Math.abs(web), Math.abs(native));
+    const gap = web === native ? 0 : Math.abs(web - native) / Math.max(Math.abs(web), Math.abs(native), size);
     widest = Math.max(widest, gap);
     assert.ok(gap <= 1e-12, `${path}: ${web} on the web, ${native} in the program`);
   } else if (web && native && typeof web === "object" && typeof native === "object") {
     assert.deepEqual(Object.keys(web).sort(), Object.keys(native).sort(), path);
-    for (const key of Object.keys(web)) agree(web[key], native[key], `${path}.${key}`);
+    for (const key of Object.keys(web)) agree(web[key], native[key], `${path}.${key}`, key === "nonlinear" ? native.err_rss : size);
   } else if (typeof web === "string" && typeof native === "string" && web !== native) {
     assert.equal(web.replace(NUMBER, "#"), native.replace(NUMBER, "#"), path);
   } else {
@@ -40,16 +41,28 @@ function agree(web, native, path) {
   }
 }
 
-// The cases that the Python and Rust tests already share: published datasets, fits, tests and functions.
-const shared = JSON.parse(readFileSync(new URL("../../tests/data_cases.json", import.meta.url), "utf8"));
-for (const { name, setup = [], code, repeat } of shared) {
-  cases[`shared: ${name}`] = [...setup, { op: "eval", code, ...(repeat ? { repeat } : {}) }];
+// The cases that the Python and Rust tests already share: published datasets, fits, tests, functions and past faults.
+const read = (file) => JSON.parse(readFileSync(new URL(`../../tests/${file}`, import.meta.url), "utf8"));
+const files = ["data_cases.json", "engine_cases.json", "uncertainty_cases.json"];
+for (const { name, setup = [], code, command, repeat } of files.flatMap(read)) {
+  cases[`shared: ${name}`] = [...setup, command ?? { op: "eval", code, ...(repeat ? { repeat } : {}) }];
 }
+cases["shared: standard atomic weights"] = Object.keys(read("atomic_weights.json")).map((symbol) => ({
+  op: "eval", code: `molar_mass(${symbol})`,
+}));
+
+// The website has a limit of work, so it may answer without checking the err of a long formula. It must say so.
+const unchecked = (result) => (result.notes ?? []).some((note) => note.includes("too long to check"));
+const longCases = new Set(["shared: A double integral with an uncertain bound"]);
 
 for (const [name, commands] of Object.entries(cases)) {
   test(`same as the program: ${name}`, () => {
     const [web, native] = [inWeb(commands), inProgram(commands)];
-    commands.forEach((command, i) => agree(web[i], native[i], JSON.stringify(command).slice(0, 160)));
+    commands.forEach((command, i) => {
+      const path = JSON.stringify(command).slice(0, 160);
+      if (longCases.has(name) && unchecked(web[i])) agree(web[i].value, native[i].value, path);
+      else agree(web[i], native[i], path);
+    });
   });
 }
 
