@@ -33,6 +33,9 @@ The first eighteen returned `ok: true` with a wrong value, or with no warning, i
 - **Very nested or long expressions return `ERR_SYNTAX`** instead of ending the process. The limits are 64 nested levels and 256 chained operations per statement.
 - **A very long unit no longer ends the Rust process.** The limit is 64 characters, as in Python.
 - **Names with any letter (`λ`) or a first `_`** work in Python, as they did in Rust. A name over 64 characters is `ERR_SYNTAX` in both.
+- **Units are read as people write them:** `J/(kg K)`, `N·m`, `m/s²`, `kΩ`. A product after a division, as in `J/kg K`, can mean two things, so it is an error that asks for parentheses.
+- **`d^2` with a unit or a decimal is an error that says how to write a power.**
+- **The proxy recognises more questions with units,** such as `47 uF` or `20 metros`.
 - **The MCP server of the Windows program accepts `null`** for an argument that is left out, and **the proxy answers 400** when the body is not a JSON object, instead of closing the connection.
 - **`w: true` is `ERR_SYNTAX` in Python,** as it already was in Rust.
 - **`unit` on a relational triple is an error in Python,** as it already was in Rust.

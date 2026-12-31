@@ -44,6 +44,7 @@ const DIMENSIONLESS_HINT: &str =
 const SAME_DIMENSIONS_HINT: &str =
     "Convert both operands to matching SI dimensions before adding or subtracting.";
 
+const POWER_HINT: &str = "^ is bitwise XOR. Write ** for a power, as in x**2.";
 const XOR_NOTE: &str = "WARNING: ^ is bitwise XOR here, so 3^2 is 1. Write ** for a power";
 
 /// Node evaluations of an uncertainty that take as long as one step.
@@ -112,25 +113,26 @@ const LISTWISE_UNARY: &[&str] = &["neg", "abs", "inv", "sqrt", "sin", "cos", "ta
 const LISTWISE_BINARY: &[&str] = &["add", "sub", "mul", "div", "pow", "atan2"];
 
 fn to_u32(val: &EvalValue, op: &str) -> Result<u32, CgrmError> {
+    let power = (op == "bit_xor").then(|| POWER_HINT.to_string());
     let EvalValue::Scalar(x, dims) = val else {
         return Err(CgrmError::new(
             "ERR_DOMAIN",
             format!("Bitwise operator '{op}' requires an unsigned 32-bit integer operand."),
-            None,
+            power,
         ));
     };
     if *dims != ZERO_DIMS {
         return Err(CgrmError::new(
             "ERR_DIMENSION_MISMATCH",
             format!("Bitwise operator '{op}' requires a dimensionless u32 operand, got [{}].", format_dims(*dims)),
-            None,
+            power,
         ));
     }
     if !x.is_finite() || x.trunc() != *x || *x < 0.0 || *x > (u32::MAX as f64) {
         return Err(CgrmError::new(
             "ERR_DOMAIN",
             format!("Bitwise operator '{op}' requires an integer in [0, 4294967295], got {x}."),
-            Some("Pass exact unsigned 32-bit integers.".into()),
+            power.or(Some("Pass exact unsigned 32-bit integers.".into())),
         ));
     }
     Ok(*x as u32)

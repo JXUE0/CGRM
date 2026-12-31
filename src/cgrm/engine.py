@@ -179,6 +179,7 @@ def _plain(exc: Exception) -> str:
 
 # Code that works with bits, where ^ is surely meant as XOR.
 _OTHER_BITWISE = re.compile(r"[&|~]|0[xX]|rotr32|add_mod32|bit_")
+_POWER_HINT = "^ is bitwise XOR. Write ** for a power, as in x**2."
 _XOR_NOTE = "WARNING: ^ is bitwise XOR here, so 3^2 is 1. Write ** for a power"
 
 
@@ -780,12 +781,15 @@ class CGRMEngine:
     @staticmethod
     def _to_u32(val: EvalValue, op: str) -> int:
         if not (isinstance(val, (int, float)) and not isinstance(val, bool)):
-            raise _DomainError(f"Bitwise operator '{op}' requires an unsigned 32-bit integer operand.")
+            raise _DomainError(
+                f"Bitwise operator '{op}' requires an unsigned 32-bit integer operand.",
+                hint=_POWER_HINT if op == "bit_xor" else None,
+            )
         fv = float(val)
         if not math.isfinite(fv) or fv != math.trunc(fv) or fv < 0 or fv > 0xFFFFFFFF:
             raise _DomainError(
                 f"Bitwise operator '{op}' requires an integer in [0, 4294967295], got {val}.",
-                hint="Pass exact unsigned 32-bit integers (0..4294967295).",
+                hint=_POWER_HINT if op == "bit_xor" else "Pass exact unsigned 32-bit integers (0..4294967295).",
             )
         return int(fv)
 
@@ -1531,7 +1535,9 @@ class CGRMEngine:
                 res = picked.val
         elif op in ("bit_xor", "bit_and", "bit_or", "rotr32", "add_mod32"):
             if da != ZERO_DIMS or db != ZERO_DIMS:
-                raise _DimensionError(f"Bitwise operator '{op}' requires dimensionless u32 operands.")
+                raise _DimensionError(
+                    f"Bitwise operator '{op}' requires dimensionless u32 operands.", hint=_POWER_HINT if op == "bit_xor" else None
+                )
             ua = self._to_u32(a, op)
             ub = self._to_u32(b, op)
             path = "bitwise_u32"

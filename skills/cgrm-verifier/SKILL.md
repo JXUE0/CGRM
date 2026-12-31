@@ -29,7 +29,7 @@ cgrm exec '[{"op":"assert","s":"L","r":"len","o":145,"err":0.4,"unit":"cm"},{"op
 
 ### Supported Scientific Capabilities
 - **Variable names are case-sensitive:** `M` and `m` are two variables. Write each name in an expression exactly as you declared it.
-- **SI Dimensional Analysis (`[m, kg, s, A, K, mol, cd]`):** pass `"unit"` on `assert` (`cm`, `km`, `nm`, `degC`, `K`, `eV`, `atm`, `L`, `m/s^2`, `J/(mol*K)`, `g/mol`, etc.). Rejects invalid operations (`m + s`, `exp(m)`, `sqrt(m)`) with `ERR_DIMENSION_MISMATCH` and `T < 0 K` with `ERR_PHYSICAL_BOUND`. The unit `1/s` can be hertz, becquerels or radians per second: name the one that the formula gives.
+- **SI Dimensional Analysis (`[m, kg, s, A, K, mol, cd]`):** pass `"unit"` on `assert` (`cm`, `km`, `nm`, `degC`, `K`, `eV`, `atm`, `L`, `m/s^2`, `J/(mol*K)` or `J/(mol K)`, `g/mol`, etc.). Rejects invalid operations (`m + s`, `exp(m)`, `sqrt(m)`) with `ERR_DIMENSION_MISMATCH` and `T < 0 K` with `ERR_PHYSICAL_BOUND`. The unit `1/s` can be hertz, becquerels or radians per second: name the one that the formula gives.
 - **Temperature differences:** `degC` and `K` are absolute temperatures. For a change in temperature (`ΔT` in `m*c*ΔT`), use `delta_degC` or `delta_K`.
 - **Comparisons:** `==` is relative to the size of the values. Write `a == b`, not `a - b == 0`.
 - **Uncertainty:** pass `"err"` (one standard deviation) on `assert` to get `partials` (exact derivatives), `err_rss`, `err_max`, `rel_err` and `error_budget`. Inputs are taken as independent.

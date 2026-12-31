@@ -34,5 +34,16 @@
  {"name": "stdev(x) is an error if the squares do not fit in float64, 1e-200", "setup": [{"op": "assert", "s": "x", "r": "value", "o": [1e-200, 2e-200, 4e-200]}], "code": "stdev(x)", "error": "ERR_DOMAIN", "contains": "to square in float64"},
  {"name": "stdev(x) is an error if the squares do not fit in float64, 1e+200", "setup": [{"op": "assert", "s": "x", "r": "value", "o": [1e+200, 2e+200, 4e+200]}], "code": "stdev(x)", "error": "ERR_DOMAIN", "contains": "to square in float64"},
  {"name": "t_test(x, 1) is an error if the squares do not fit in float64, 1e-200", "setup": [{"op": "assert", "s": "x", "r": "value", "o": [1e-200, 2e-200, 4e-200]}], "code": "t_test(x, 1)", "error": "ERR_DOMAIN", "contains": "to square in float64"},
- {"name": "fit_line(x, x) is an error if the squares do not fit in float64, 1e+200", "setup": [{"op": "assert", "s": "x", "r": "value", "o": [1e+200, 2e+200, 4e+200]}], "code": "fit_line(x, x)", "error": "ERR_DOMAIN", "contains": "to square in float64"}
+ {"name": "fit_line(x, x) is an error if the squares do not fit in float64, 1e+200", "setup": [{"op": "assert", "s": "x", "r": "value", "o": [1e+200, 2e+200, 4e+200]}], "code": "fit_line(x, x)", "error": "ERR_DOMAIN", "contains": "to square in float64"},
+ {"name": "A space or a dot in a unit is a product: J/(kg K)", "setup": [], "command": {"op": "assert", "s": "q", "r": "value", "o": 2, "unit": "J/(kg K)"}, "rel": 1e-12, "expect": {"value": 2.0}},
+ {"name": "A space or a dot in a unit is a product: J kg^-1 K^-1", "setup": [], "command": {"op": "assert", "s": "q", "r": "value", "o": 2, "unit": "J kg^-1 K^-1"}, "rel": 1e-12, "expect": {"value": 2.0}},
+ {"name": "A space or a dot in a unit is a product: N·m", "setup": [], "command": {"op": "assert", "s": "q", "r": "value", "o": 2, "unit": "N·m"}, "rel": 1e-12, "expect": {"value": 2.0}},
+ {"name": "A space or a dot in a unit is a product: kg m²/s²", "setup": [], "command": {"op": "assert", "s": "q", "r": "value", "o": 2, "unit": "kg m²/s²"}, "rel": 1e-12, "expect": {"value": 2.0}},
+ {"name": "A space or a dot in a unit is a product: W/(m² K)", "setup": [], "command": {"op": "assert", "s": "q", "r": "value", "o": 2, "unit": "W/(m² K)"}, "rel": 1e-12, "expect": {"value": 2.0}},
+ {"name": "A space or a dot in a unit is a product: m s⁻¹", "setup": [], "command": {"op": "assert", "s": "q", "r": "value", "o": 2, "unit": "m s⁻¹"}, "rel": 1e-12, "expect": {"value": 2.0}},
+ {"name": "Greek letters in a unit", "setup": [], "command": {"op": "assert", "s": "q", "r": "value", "o": 2, "unit": "kΩ μF"}, "rel": 1e-12, "expect": {"value": 0.002, "unit": "s"}},
+ {"name": "A product after a division is ambiguous: J/kg K", "setup": [], "command": {"op": "assert", "s": "q", "r": "value", "o": 2, "unit": "J/kg K"}, "error": "ERR_DIMENSION_MISMATCH", "contains": "two ways"},
+ {"name": "A product after a division is ambiguous: J/kg·K", "setup": [], "command": {"op": "assert", "s": "q", "r": "value", "o": 2, "unit": "J/kg·K"}, "error": "ERR_DIMENSION_MISMATCH", "contains": "two ways"},
+ {"name": "d^2 with a unit says how to write a power", "setup": [{"op": "assert", "s": "d", "r": "value", "o": 3, "unit": "mm"}], "code": "pi*d^2/4", "error": "ERR_DIMENSION_MISMATCH", "contains": "Write ** for a power"},
+ {"name": "x^2 with a decimal says how to write a power", "setup": [], "code": "2.5^2", "error": "ERR_DOMAIN", "contains": "Write ** for a power"}
 ]

@@ -269,8 +269,36 @@ fn tokenize_unit(s: &str) -> Result<Vec<String>, String> {
     Ok(toks)
 }
 
+/// Signs that people write in units. A dot or a space between units is a product, as in SI.
+fn plain_signs(s: &str) -> String {
+    let mut out = String::new();
+    let mut raised = false;
+    for c in s.chars() {
+        let power = "⁰¹²³⁴⁵⁶⁷⁸⁹".chars().position(|d| d == c).map(|d| d.to_string());
+        let power = if c == '⁻' { Some("-".to_string()) } else { power };
+        if let Some(power) = power {
+            if !raised {
+                out.push('^');
+            }
+            out.push_str(&power);
+            raised = true;
+            continue;
+        }
+        raised = false;
+        match c {
+            '·' | '⋅' | '×' => out.push(' '),
+            'μ' => out.push('µ'),
+            'Ω' | '\u{2126}' => out.push_str("ohm"),
+            _ => out.push(c),
+        }
+    }
+    out.trim().to_string()
+}
+
 /// The parser is recursive, so the text is bounded.
 pub const MAX_UNIT_CHARS: usize = 64;
+
+const AMBIGUOUS: &str = "can be read in two ways; put the units after '/' in parentheses, as in 'J/(kg*K)'.";
 
 /// Parse an SI unit expression. `degC` and `K` alone are absolute temperatures; `delta_degC` and
 /// `delta_K` are differences.
@@ -304,14 +332,25 @@ pub fn parse_unit(unit_str: &str) -> Result<UnitSpec, String> {
         });
     }
 
-    let toks = tokenize_unit(s)?;
+    let toks = tokenize_unit(&plain_signs(s))?;
     let mut idx = 0usize;
 
     fn parse_expr(toks: &[String], idx: &mut usize) -> Result<(f64, Dims), String> {
         let (mut scale, mut dims) = parse_factor(toks, idx)?;
-        while *idx < toks.len() && (toks[*idx] == "*" || toks[*idx] == "/") {
-            let op = toks[*idx].as_str();
-            *idx += 1;
+        let mut divided = false;
+        while *idx < toks.len() {
+            let mut op = toks[*idx].as_str();
+            if op == "*" || op == "/" {
+                divided |= op == "/";
+                *idx += 1;
+            } else if op == "(" || op.starts_with(char::is_alphabetic) {
+                if divided {
+                    return Err(AMBIGUOUS.into());
+                }
+                op = "*";
+            } else {
+                break;
+            }
             let (rs, rd) = parse_factor(toks, idx)?;
             if op == "*" {
                 scale *= rs;
@@ -366,7 +405,9 @@ pub fn parse_unit(unit_str: &str) -> Result<UnitSpec, String> {
         lookup_unit_atom(tok)
     }
 
-    let (scale, dims) = parse_expr(&toks, &mut idx)?;
+    let (scale, dims) = parse_expr(&toks, &mut idx).map_err(|m| {
+        if m == AMBIGUOUS { format!("'{unit_str}' {m}") } else { m }
+    })?;
     if idx != toks.len() {
         return Err(format!("Unexpected token '{}' in unit '{unit_str}'.", toks[idx]));
     }

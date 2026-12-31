@@ -200,6 +200,11 @@ _SI_PREFIXES: dict[str, float] = {
     "T": 1e12,
 }
 
+# A dot or a space between units is a product, as in SI.
+_UNIT_SIGNS = str.maketrans({"·": " ", "⋅": " ", "×": " ", "μ": "µ", "Ω": "ohm", "\u2126": "ohm"})
+_SUPERSCRIPTS = str.maketrans("⁻⁰¹²³⁴⁵⁶⁷⁸⁹", "-0123456789")
+_SUPERSCRIPT_RX = re.compile("⁻?[⁰¹²³⁴⁵⁶⁷⁸⁹]+")
+
 _UNIT_TOK_RX = re.compile(r"\s*(\*\*|[*/^()]|-?\d+|[A-Za-zµ][A-Za-zµ_]*)\s*")
 
 
@@ -235,6 +240,7 @@ def parse_unit(unit_str: str) -> UnitSpec:
     if s == "K":
         return UnitSpec(scale=1.0, dims=(0, 0, 0, 0, 1, 0, 0), offset=0.0, is_temperature_abs=True)
 
+    s = _SUPERSCRIPT_RX.sub(lambda m: "^" + m.group().translate(_SUPERSCRIPTS), s.translate(_UNIT_SIGNS)).strip()
     tokens: list[str] = []
     pos = 0
     while pos < len(s):
@@ -249,9 +255,20 @@ def parse_unit(unit_str: str) -> UnitSpec:
     def parse_expr() -> tuple[float, Dims]:
         nonlocal idx
         scale, dims = parse_factor()
-        while idx < len(tokens) and tokens[idx] in ("*", "/"):
+        divided = False
+        while idx < len(tokens):
             op = tokens[idx]
-            idx += 1
+            if op in ("*", "/"):
+                divided = divided or op == "/"
+                idx += 1
+            elif op == "(" or op[0].isalpha():
+                if divided:
+                    raise DimensionError(
+                        f"'{unit_str}' can be read in two ways; put the units after '/' in parentheses, as in 'J/(kg*K)'."
+                    )
+                op = "*"
+            else:
+                break
             rs, rd = parse_factor()
             if op == "*":
                 scale *= rs
