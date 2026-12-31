@@ -203,7 +203,7 @@ _SI_PREFIXES: dict[str, float] = {
 # A dot or a space between units is a product, as in SI.
 _UNIT_SIGNS = str.maketrans({"·": " ", "⋅": " ", "×": " ", "μ": "µ", "Ω": "ohm", "\u2126": "ohm"})
 _SUPERSCRIPTS = str.maketrans("⁻⁰¹²³⁴⁵⁶⁷⁸⁹", "-0123456789")
-_SUPERSCRIPT_RX = re.compile("⁻?[⁰¹²³⁴⁵⁶⁷⁸⁹]+")
+_SUPERSCRIPT_RX = re.compile("[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+")
 
 _UNIT_TOK_RX = re.compile(r"\s*(\*\*|[*/^()]|-?\d+|[A-Za-zµ][A-Za-zµ_]*)\s*")
 
