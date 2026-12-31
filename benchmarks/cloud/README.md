@@ -1,6 +1,6 @@
 # With and without the backpacks
 
-`run.py` asks one model the same 78 questions twice: alone, and with the CGRM backpack that fits each question. It works with Gemini, with the models of Ollama on your computer, with the ones that OpenCode reaches, and with any OpenAI-style server.
+`run.py` asks one model the same 78 questions twice: alone, and with the CGRM backpack that fits each question. It works with Gemini, with the models of Ollama on your computer, with the ones that OpenCode reaches, and with any OpenAI-style server, such as the ones of Atomic Chat and LM Studio.
 
 ## Run it
 
@@ -58,6 +58,7 @@ A Gemini key of the free tier costs nothing, but [Google may use what it is sent
 ## Limits of each way
 
 - **Ollama** runs with a memory of 32,768 tokens, a temperature of 0 and a fixed seed. On a small graphics card that memory can make a model slow.
+- **Atomic Chat, LM Studio and others** decide the memory and the temperature of the model themselves. Give it at least 16,000 tokens of memory, better 32,000. An answer that doesn't fit is counted as cut off.
 - **OpenCode** is a program for agents, and here all its tools are denied. It adds a few lines of its own on both sides and version 2 doesn't take a limit of tokens for each question. A reply over the limit is counted as cut off. Compare its results only with others of OpenCode.
 - Several free models of OpenCode keep or use what they are asked. Its [page of models](https://opencode.ai/docs/zen/) says which.
 

@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -208,14 +209,23 @@ class Ollama(Provider):
 
 
 class OpenAIStyle(Provider):
-    """LM Studio, Foundry Local, llama.cpp, OpenCode Zen with a key, and others."""
+    """Atomic Chat, LM Studio, llama.cpp, OpenCode Zen with a key, and others."""
     name, pays = "url", True
+    here = "http://127.0.0.1:1337/v1"
 
     def __init__(self, model: str, url: str, key: str = "", sees: bool = False) -> None:
         super().__init__(model, details={"url": url, "sees_pictures": sees})
         self.url, self.key, self.sees = url.rstrip("/"), key, sees
         if not self.url.endswith("/chat/completions"):
             self.url += "/chat/completions"
+        # A model on this computer is free, and it can take long.
+        self.local = urllib.parse.urlsplit(self.url).hostname in ("127.0.0.1", "localhost", "::1")
+        self.pays = not self.local or bool(key)
+
+    @classmethod
+    def models(cls, url: str) -> list[str]:
+        found = http(url.rstrip("/").removesuffix("/chat/completions") + "/models", timeout=10)
+        return [m["id"] for m in found.get("data") or []]
 
     def ask(self, system, messages, room, code=False):
         turns: list[dict] = [{"role": "system", "content": system}]
@@ -225,12 +235,20 @@ class OpenAIStyle(Provider):
                 content = [{"type": "text", "text": m.text}, {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{encoded(m.picture)}"}}]
             turns.append({"role": "assistant" if m.role == "model" else "user", "content": content})
         head = {"Authorization": f"Bearer {self.key}"} if self.key else {}
-        data = http(self.url, {"model": self.model, "messages": turns, "max_tokens": room}, head)
+        try:
+            data = http(self.url, {"model": self.model, "messages": turns, "max_tokens": room}, head, timeout=3600 if self.local else 600)
+        except Stop as e:
+            # The conversation no longer fits in the memory that the server gave the model.
+            if re.search(r"HTTP 400.*(context|n_ctx|too long)", str(e), re.I | re.S):
+                return Reply("", 0, 0, cut=True)
+            raise
         choice = (data.get("choices") or [{}])[0]
-        text = (choice.get("message") or {}).get("content") or ""
+        said = choice.get("message") or {}
+        text = said.get("content") or ""
         use = data.get("usage") or {}
         return Reply(re.sub(r"<think>.*?</think>", "", text, flags=re.S), int(use.get("prompt_tokens") or 0),
-                     int(use.get("completion_tokens") or max(1, len(text) // 4)), cut=choice.get("finish_reason") == "length")
+                     int(use.get("completion_tokens") or max(1, len(text) // 4)), cut=choice.get("finish_reason") == "length",
+                     thinking=said.get("reasoning_content") or said.get("reasoning") or "")
 
 
 class OpenCode(Provider):

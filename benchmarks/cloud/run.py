@@ -375,11 +375,17 @@ def gemini_key() -> str:
 
 def make_provider(args: argparse.Namespace) -> Provider:
     if not args.provider:
-        names = ["ollama", "gemini", "opencode"]
+        names = ["ollama", "gemini", "opencode", "url"]
         args.provider = names[choose(tr("Where is the model?", "¿Dónde está el modelo?"), [
             tr("Ollama, on this computer (free)", "Ollama, en este ordenador (gratis)"),
             tr("Gemini, with your key (costs money unless your key is a free one)", "Gemini, con tu clave (cuesta dinero, salvo que la clave sea gratuita)"),
-            tr("OpenCode (some models are free)", "OpenCode (algunos modelos son gratis)")])]
+            tr("OpenCode (some models are free)", "OpenCode (algunos modelos son gratis)"),
+            tr("Atomic Chat, LM Studio or another program with a local server (free)", "Atomic Chat, LM Studio u otro programa con servidor local (gratis)")])]
+        if args.provider == "url" and not args.url:
+            args.url = ask_line(tr(f"Address of the server [{OpenAIStyle.here}]: ", f"Dirección del servidor [{OpenAIStyle.here}]: ")) or OpenAIStyle.here
+            args.model = args.model or pick_model(OpenAIStyle.models(args.url))
+            args.sees = args.sees or ask_line(tr("Can this model see pictures? If you don't know, press Enter. [y/N] ",
+                                                 "¿Este modelo ve imágenes? Si no lo sabes, pulsa Enter. [s/N] ")).lower() in ("y", "yes", "s", "si", "sí")
     if args.provider == "gemini":
         key = gemini_key()
         models = Gemini.models(key)

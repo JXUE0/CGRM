@@ -121,6 +121,8 @@ class Server(BaseHTTPRequestHandler):
             if self.key_is_good():
                 self.send(200, {"models": [{"name": f"models/{n}", "supportedGenerationMethods": ["generateContent"]}
                                            for n in (MODEL, "gemini-3.5-flash-lite", "gemini-3.8-flash-image", "gemini-not-priced")]})
+        elif self.path == "/v1/models":
+            self.send(200, {"object": "list", "data": [{"id": "small", "object": "model"}]})
         elif self.path == "/api/tags":
             self.send(200, {"models": [{"name": "small:1b"}, {"name": "far:cloud", "remote_host": "https://ollama.com"}]})
         else:
@@ -320,7 +322,7 @@ class Rehearsal:
     def address_of_your_own(self) -> None:
         print("An OpenAI-style server")
         brain = Server.brain = Brain()
-        done = self.run("url", "--provider", "url", "--url", self.address + "/v1", "--model", "small", "--sees", "--yes", "--limit", "1", "--lang", "en")
+        done = self.run("url", "--lang", "es", typed=f"4\n{self.address}/v1\n1\ns\ns\ns\n")
         self.check("it ends", done.returncode == 0, done.stdout[-900:] + done.stderr[-900:])
         self.grades("url", brain, ["alone", "with"])
 

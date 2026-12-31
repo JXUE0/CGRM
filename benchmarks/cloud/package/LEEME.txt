@@ -7,6 +7,7 @@ PRUEBA DE UN MODELO CON Y SIN LAS MOCHILAS CGRM
    1  Ollama    gratis, en este PC. Ollama tiene que estar abierto.
    2  Gemini    con tu clave. Cuesta dinero, salvo que la clave sea gratuita.
    3  OpenCode  usa los modelos que ya tienes en él. Algunos son gratis.
+   4  Atomic Chat, LM Studio u otro programa con servidor local. Gratis, en este PC. Tiene que estar en marcha.
 4. Te dice el coste probable y el máximo, y te pregunta cuánto permites gastar. No empieza hasta que escribes s.
 5. Hace primero una prueba corta, te dice lo que ha costado y lo que tardaría el resto, y vuelve a preguntar.
 6. Al terminar crea un ZIP en benchmarks\cloud\results. Ese es el archivo que hay que enviar.
