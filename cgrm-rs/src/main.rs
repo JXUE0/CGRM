@@ -151,6 +151,17 @@ fn run_bench(dir: &Path) {
     );
 }
 
+/// Whether the program was opened from inside a ZIP, which leaves it in a folder that is soon deleted.
+///
+/// File Explorer, WinRAR and 7-Zip extract the file that is opened to the temporary folder.
+fn in_temporary_folder() -> bool {
+    let real = |path: PathBuf| path.canonicalize().ok(); // the same folder can have a short name, as in `JOHNSM~1`
+    match (env::current_exe().ok().and_then(real), real(env::temp_dir())) {
+        (Some(exe), Some(temp)) => cfg!(windows) && exe.starts_with(temp),
+        _ => false,
+    }
+}
+
 fn print_mcp_init(client: &str) {
     let exe = env::current_exe()
         .ok()
@@ -172,6 +183,11 @@ fn print_mcp_init(client: &str) {
     println!("# CGRM v{} MCP configuration ({client})", env!("CARGO_PKG_VERSION"));
     println!("# Paste into your {client} MCP config file:");
     println!("{}", serde_json::to_string_pretty(&snippet).unwrap());
+    if in_temporary_folder() {
+        eprintln!();
+        eprintln!("WARNING: do not use this configuration. cgrm.exe is in a temporary folder that will be deleted.");
+        eprintln!("Extract the ZIP to a folder that stays, such as Documents\\CGRM, and run `cgrm init` from there.");
+    }
 }
 
 fn print_usage() {
@@ -209,6 +225,21 @@ fn opened_with_double_click() -> bool {
 }
 
 fn explain_double_click() {
+    if in_temporary_folder() {
+        println!("CGRM v{} works, but first extract it from the ZIP.", env!("CARGO_PKG_VERSION"));
+        println!("It is now in a temporary folder, which is deleted when you close the ZIP.");
+        println!();
+        println!("  1. Extract all the files of the ZIP to a folder that stays, such as Documents\\CGRM.");
+        println!("  2. Open cgrm.exe from that folder. It then shows how to use it.");
+    } else {
+        explain_use();
+    }
+    println!();
+    println!("Press Enter to close this window.");
+    let _ = std::io::stdin().read_line(&mut String::new());
+}
+
+fn explain_use() {
     let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("cgrm.exe"));
     let folder = exe.parent().unwrap_or(Path::new(".")).display();
     println!("CGRM v{} works, but it has no window of its own.", env!("CARGO_PKG_VERSION"));
@@ -225,9 +256,6 @@ fn explain_double_click() {
     println!();
     println!("For a program with windows and buttons, get CGRM-Lab:");
     println!("  https://github.com/Xue-Studios/CGRM-Lab");
-    println!();
-    println!("Press Enter to close this window.");
-    let _ = std::io::stdin().read_line(&mut String::new());
 }
 
 fn main() {

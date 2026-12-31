@@ -14,9 +14,11 @@ import json
 import math
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -424,24 +426,45 @@ sys.stdout.buffer.write(text.value.encode("utf-8"))
 """
 
 
-def double_click(p):
-    """A double click must leave time to read. A terminal, a script and an agent must never wait for a key."""
-    if os.name != "nt":
-        return "not Windows, skipped"
-    clicked = subprocess.Popen([p.path], creationflags=subprocess.CREATE_NEW_CONSOLE)
+def click(path):
+    """Open the program in its own window, read it, press Enter and return the text."""
+    clicked = subprocess.Popen([path], creationflags=subprocess.CREATE_NEW_CONSOLE)
     try:
         time.sleep(2)
         need(clicked.poll() is None, "the window closed by itself")
         reader = subprocess.run([sys.executable, "-c", CONSOLE_READER, str(clicked.pid)], capture_output=True, timeout=30)
         text = reader.stdout.decode("utf-8")
-        need("no window of its own" in text and "CGRM-Lab" in text and "Press Enter" in text, text + reader.stderr.decode("utf-8", "replace"))
+        need("Press Enter" in text, text + reader.stderr.decode("utf-8", "replace"))
         need(clicked.wait(timeout=10) == 0, "Enter did not close it")
-        line = re.search(r"cgrm (exec .+?)\s{2,}", text).group(1)
-        shown = subprocess.run(f'"{p.path}" {line}', capture_output=True, timeout=60, shell=False)
-        need(json.loads(shown.stdout)["value"] == 1234 * 5678, f"the example shown fails: {line}")
+        return text
     finally:
         if clicked.poll() is None:
             clicked.kill()
+
+
+def opened_inside_the_zip(p):
+    """WinRAR, 7-Zip and File Explorer run it from a temporary folder, so a path to it stops working."""
+    if os.name != "nt":
+        return "not Windows, skipped"
+    with tempfile.TemporaryDirectory(prefix="Rar$EXa") as folder:
+        copy = shutil.copy(p.path, folder)
+        text = click(copy)
+        need("extract it from the ZIP" in text and "cd /d" not in text and "Rar$" not in text, text)
+        warned = subprocess.run([copy, "init", "claude"], capture_output=True, timeout=60)
+        need(b"WARNING" in warned.stderr and b"Extract the ZIP" in warned.stderr, warned)
+    plain = subprocess.run([p.path, "init", "claude"], capture_output=True, timeout=60)
+    need(plain.stderr == b"", plain)
+
+
+def double_click(p):
+    """A double click must leave time to read. A terminal, a script and an agent must never wait for a key."""
+    if os.name != "nt":
+        return "not Windows, skipped"
+    text = click(p.path)
+    need("no window of its own" in text and "CGRM-Lab" in text, text)
+    line = re.search(r"cgrm (exec .+?)\s{2,}", text).group(1)
+    shown = subprocess.run(f'"{p.path}" {line}', capture_output=True, timeout=60)
+    need(json.loads(shown.stdout)["value"] == 1234 * 5678, f"the example shown fails: {line}")
     others = {
         "a terminal": (["cmd", "/d", "/c", p.path], {"creationflags": subprocess.CREATE_NEW_CONSOLE}),
         "a hidden console": ([p.path], {"creationflags": subprocess.CREATE_NO_WINDOW}),
@@ -458,12 +481,12 @@ def double_click(p):
 
 
 CHECKS = [
-    version_shown, needs_nothing_installed, described_to_windows, double_click, pendulum, counting_words,
-    mixed_units_are_refused, case_sensitive_names, i_is_a_variable, correlated_results, solve_at_small_scale,
-    small_values_differ, integral_keeps_unit, divergent_integral, temperature_difference, exact_addition,
-    constants_2022, constants_are_read_only, deep_nesting, margin_of_a_curved_formula, fit_of_a_logarithm,
-    units_as_people_write_them, bind_with_code, peak_at_the_end_of_an_interval, atomic_weights, shared_cases,
-    shared_uncertainty_cases, mcp_server, mcp_config, proxy_server,
+    version_shown, needs_nothing_installed, described_to_windows, double_click, opened_inside_the_zip, pendulum,
+    counting_words, mixed_units_are_refused, case_sensitive_names, i_is_a_variable, correlated_results,
+    solve_at_small_scale, small_values_differ, integral_keeps_unit, divergent_integral, temperature_difference,
+    exact_addition, constants_2022, constants_are_read_only, deep_nesting, margin_of_a_curved_formula,
+    fit_of_a_logarithm, units_as_people_write_them, bind_with_code, peak_at_the_end_of_an_interval, atomic_weights,
+    shared_cases, shared_uncertainty_cases, mcp_server, mcp_config, proxy_server,
 ]
 
 

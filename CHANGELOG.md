@@ -74,7 +74,7 @@ The first eighteen returned `ok: true` with a wrong value, or with no warning, i
 - **`cgrm-rs` is also a Rust library,** `cgrm`, besides the program.
 
 ### Removed
-- **`cgrm ui`, the workbench inside the program.** Opening `cgrm.exe` with a double click now explains how to use it from a terminal and waits for Enter. Without a command, in a terminal, it prints the help. [CGRM-Lab](https://github.com/Xue-Studios/CGRM-Lab) is the desktop app.
+- **`cgrm ui`, the workbench inside the program.** Opening `cgrm.exe` with a double click now explains how to use it from a terminal and waits for Enter. If it was opened from inside the ZIP, it asks you to extract it first, and `cgrm init` warns that its path is temporary. Without a command, in a terminal, it prints the help. [CGRM-Lab](https://github.com/Xue-Studios/CGRM-Lab) is the desktop app.
 
 ## [1.2.0] - 2026-12-28
 

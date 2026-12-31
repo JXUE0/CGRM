@@ -15,7 +15,7 @@ cgrm exec '{"op":"eval","code":"2+2"}'
 ```
 
 If not installed:
-- **Windows (prebuilt binary):** download `cgrm-v1.3.0-windows-x86_64.zip` from https://github.com/Xue-Studios/CGRM/releases/latest and put `cgrm.exe` on `PATH` (or run `./cgrm.exe`).
+- **Windows (prebuilt binary):** download `cgrm-v1.3.0-windows-x86_64.zip` from https://github.com/Xue-Studios/CGRM/releases/latest, extract it to a permanent folder and put `cgrm.exe` on `PATH` (or run `./cgrm.exe`).
 - **Build from source (Rust):** `git clone https://github.com/Xue-Studios/CGRM && cd CGRM/cgrm-rs && cargo build --release`
 - **Python fallback:** `pip install git+https://github.com/Xue-Studios/CGRM.git`
 
