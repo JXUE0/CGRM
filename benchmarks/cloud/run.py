@@ -490,10 +490,12 @@ def money_limit(args: argparse.Namespace, provider: Provider, price: tuple[float
 def estimate(budget: int) -> None:
     """The cost of a whole run with each model of prices.json, before any call. It needs no key."""
     questions = load()
-    for model in json.loads((HERE / "prices.json").read_text(encoding="utf-8"))["models"]:
+    for model, rows in json.loads((HERE / "prices.json").read_text(encoding="utf-8"))["models"].items():
+        # The price that lasts, and not one that is about to end.
+        price = rows[-1]["input"] / 1e6, rows[-1]["output"] / 1e6
         seeing = argparse.Namespace(sees=True)
         for sides in (["alone", "with"], ["alone", "with", "code"]):
-            likely, most = forecast(plan(questions, sides, seeing), [], price_of(model), budget)
+            likely, most = forecast(plan(questions, sides, seeing), [], price, budget)
             show(f"{model:<24} {'+'.join(sides):<16} likely {likely:6.2f} $   at most {most:6.2f} $")
 
 

@@ -35,7 +35,11 @@ def main() -> None:
         shutil.copy2(CLOUD / "package" / name, target)
 
     # The official list has the SHA-256 of each file.
-    builds = [v for v in json.loads(fetch(INDEX))["versions"] if v["url"].endswith("-embed-amd64.zip") and v["sort-version"].startswith(PYTHON)]
+    listed = json.loads(fetch(INDEX))["versions"]
+    small = [v for v in listed if "embed" in v["id"].lower() and v["url"].endswith("amd64.zip")]
+    builds = [v for v in small if v["sort-version"].startswith(PYTHON)]
+    if not builds:
+        raise SystemExit(f"No Python {PYTHON} in the list, only {[v['url'] for v in small or listed[:20]]}")
     newest = max(builds, key=lambda v: [int(n) for n in v["sort-version"].split(".") if n.isdigit()])
     data = fetch(newest["url"])
     if hashlib.sha256(data).hexdigest() != newest["hash"]["sha256"]:
