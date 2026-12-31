@@ -51,7 +51,8 @@ const XOR_NOTE: &str = "WARNING: ^ is bitwise XOR here, so 3^2 is 1. Write ** fo
 const WORK_PER_STEP: usize = 20;
 
 const NONLINEAR_NOTE: &str = "The formula bends within the err of its inputs, so err_rss comes from recalculating it over \
-     their range (normal, independent errors); 'nonlinear' has the mean and the interval that holds 95% of the results";
+     their range (normal, independent errors)";
+const NONLINEAR_FIELD: &str = "; 'nonlinear' has the mean and the interval that holds 95% of the results";
 const HEAVY_NOTE: &str = "WARNING: within the err of its inputs the result can be extreme, as when dividing by nearly zero, \
      so a standard deviation means little; err_rss is half of the interval that holds 68% of the results";
 const UNCHECKED_NOTE: &str =
@@ -166,8 +167,11 @@ fn unit_mismatch(message: String) -> CgrmError {
     CgrmError::new("ERR_DIMENSION_MISMATCH", message, None)
 }
 
-/// At most two significant digits, for a percentage from 0.1 to 5.
+/// At most two significant digits, for a percentage from 0.1 to 80.
 fn two_digits(x: f64) -> String {
+    if x >= 9.95 {
+        return format!("{x:.0}");
+    }
     let decimals = if x < 0.995 { 2 } else { 1 };
     format!("{x:.decimals$}").trim_end_matches('0').trim_end_matches('.').to_string()
 }
@@ -645,15 +649,15 @@ impl CgrmEngine {
     }
 
     /// The uncertainty of a result, with notes on how far it can be trusted.
-    /// `results` is how many results share the work allowed.
+    /// `points` is the length of the list that the value belongs to, if any.
     fn uncertainty(
         &self,
         value: &DualNumber,
         sigmas: &HashMap<String, f64>,
-        results: usize,
+        points: Option<usize>,
     ) -> Result<Uncertain, CgrmError> {
         let allow = |work: usize| self.has_steps_for(work);
-        let found = value.uncertainty(sigmas, &Effort { results, allow: &allow }).map_err(|m| {
+        let found = value.uncertainty(sigmas, &Effort { results: points.unwrap_or(1), allow: &allow }).map_err(|m| {
             let message = format!("{}{}.", m[..1].to_uppercase(), &m[1..]);
             CgrmError::new("ERR_DOMAIN", message, Some(NO_ERR_HINT.into()))
         })?;
@@ -662,7 +666,8 @@ impl CgrmEngine {
                 add_note(notes, UNCHECKED_NOTE.into());
             }
             if let Some(spread) = &found.spread {
-                add_note(notes, if spread.heavy { HEAVY_NOTE } else { NONLINEAR_NOTE }.into());
+                let field = if points.is_none() { NONLINEAR_FIELD } else { "" };
+                add_note(notes, if spread.heavy { HEAVY_NOTE.into() } else { format!("{NONLINEAR_NOTE}{field}") });
                 if spread.undefined >= 0.001 {
                     let share = two_digits(100.0 * spread.undefined);
                     let note = format!(
@@ -678,7 +683,7 @@ impl CgrmEngine {
 
     /// A value with its err, and the fields that say what kind of err it is.
     fn quantity_json(&self, value: &DualNumber, sigmas: &HashMap<String, f64>) -> Result<Value, CgrmError> {
-        let found = self.uncertainty(value, sigmas, 1)?;
+        let found = self.uncertainty(value, sigmas, None)?;
         let mut out = json!({ "value": value.val, "err_rss": found.err_rss });
         if let Some(spread) = &found.spread {
             out["nonlinear"] = spread.to_json();
@@ -720,7 +725,7 @@ impl CgrmEngine {
             let sigmas = self.merged_sigmas();
             let mut errs = Vec::with_capacity(list.items.len());
             for (i, p) in list.items.iter().enumerate() {
-                let found = self.uncertainty(p, &sigmas, list.items.len()).map_err(|mut e| {
+                let found = self.uncertainty(p, &sigmas, Some(list.items.len())).map_err(|mut e| {
                     e.message.push_str(&format!(" (value {i} of the list)"));
                     e
                 })?;
@@ -818,7 +823,7 @@ impl CgrmEngine {
                 json!({ "ok": true, "kind": "bool", "value": b, "latency_ms": dt_ms })
             }
             EvalValue::Dual(d, dims) => {
-                let found = match self.uncertainty(&d, &self.merged_sigmas(), 1) {
+                let found = match self.uncertainty(&d, &self.merged_sigmas(), None) {
                     Ok(found) => found,
                     Err(e) => return err_resp(&e),
                 };
@@ -1060,7 +1065,7 @@ impl CgrmEngine {
                 obj
             }
             EvalValue::Dual(d, dims) => {
-                let mut prop = match self.uncertainty(&d, &self.merged_sigmas(), 1) {
+                let mut prop = match self.uncertainty(&d, &self.merged_sigmas(), None) {
                     Ok(found) => d.to_json(&found),
                     Err(e) => return err_resp(&e),
                 };
@@ -1267,7 +1272,8 @@ impl CgrmEngine {
                     return Err(CgrmError::new("ERR_DOMAIN", "fit_poly() needs a degree from 1 to 5.", None));
                 }
             }
-            let fit = self.with_notes(|notes| data::fit_polynomial(name, first, y, degree as usize, &sigmas, notes));
+            let allow = |work: usize| self.has_steps_for(work);
+            let fit = self.with_notes(|notes| data::fit_polynomial(name, first, y, degree as usize, &sigmas, &allow, notes));
             return fit.map(EvalValue::Record);
         }
         let mut tested = Vec::with_capacity(values.len());
@@ -1315,7 +1321,8 @@ impl CgrmEngine {
         // The model may add its own notes, so the fit must not hold the lock while it runs.
         let mut notes = Notes::new();
         self.spend_steps(self.names_in_memory())?;
-        let record = data::fit_curve(&y, evaluate, &first, &self.merged_sigmas(), &mut notes)?;
+        let allow = |work: usize| self.has_steps_for(work);
+        let record = data::fit_curve(&y, evaluate, &first, &self.merged_sigmas(), &allow, &mut notes)?;
         self.with_notes(|all| notes.into_iter().for_each(|note| add_note(all, note)));
         Ok(EvalValue::Record(record))
     }

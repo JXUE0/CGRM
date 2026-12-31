@@ -34,7 +34,9 @@ _MAX_NODES = 200_000
 # The first-order err stands if the full one is within this share of it (two significant digits, JCGM 101 7.9.2).
 _AGREE = 0.01
 _AGREE_FIRST_LOOK = 0.003
-_MAX_UNDEFINED = 0.05  # share of the range of the inputs where the formula may have no value
+# Share of the range of the inputs where the formula may have no value; more if one err away from each input it has one.
+_MAX_UNDEFINED = 0.05
+_MAX_UNDEFINED_ANYWAY = 0.8
 _MAX_BUDGET = 32
 _SOLVE_STEPS = 60
 
@@ -305,6 +307,20 @@ def _corners(slopes: list[float]) -> list[np.ndarray]:
     return list(np.array(rows).T)
 
 
+def _one_err_away(slopes: list[float], first: float) -> list[np.ndarray]:
+    """Points where one input moves by its err, and where all move together to change the result by its err.
+
+    Just under it, so that one count, 1 ± 1, still has a logarithm.
+    """
+    n = len(slopes)
+    rows = [[0.0] * n]
+    for s in (-0.999, 0.999):
+        rows += [[s if k == j else 0.0 for k in range(n)] for j in range(n)]
+        if first > 0.0:
+            rows.append([s * g / first for g in slopes])
+    return list(np.array(rows).T)
+
+
 def _run(curve: Curve, names: list[str], sigmas: Mapping[str, float], z: list[np.ndarray]) -> tuple[np.ndarray, bool]:
     """Result at each point, and whether there are points on both sides of a pole."""
     n = len(z[0])
@@ -437,7 +453,12 @@ def measure(
     ok = np.isfinite(y)
     ok[0] = False  # the first point is not one of the results
     undefined = 1.0 - float(ok.sum()) / size[0]
-    if undefined > _MAX_UNDEFINED:
+    useless = undefined > _MAX_UNDEFINED_ANYWAY
+    if undefined > _MAX_UNDEFINED and not useless:
+        # Many inputs that seldom reach such a place add up, as in the fit of a decay down to a few counts.
+        near, _ = _run(curve, names, sigmas, _one_err_away(slopes, first))
+        useless = not bool(np.isfinite(near).all())
+    if useless:
         raise ValueError(
             f"the formula has no result for {100.0 * undefined:.0f}% of the range that the err of its inputs covers"
         )

@@ -35,8 +35,9 @@ const MAX_NODES: usize = 200_000;
 /// The first-order err stands if the full one is within this share of it (two significant digits, JCGM 101 7.9.2).
 const AGREE: f64 = 0.01;
 const AGREE_FIRST_LOOK: f64 = 0.003;
-/// Share of the range of the inputs where the formula may have no value.
+/// Share of the range of the inputs where the formula may have no value; more if one err away from each input it has one.
 const MAX_UNDEFINED: f64 = 0.05;
+const MAX_UNDEFINED_ANYWAY: f64 = 0.8;
 const MAX_BUDGET: usize = 32;
 const SOLVE_STEPS: usize = 60;
 
@@ -504,6 +505,22 @@ fn corners(slopes: &[f64]) -> Vec<Values> {
     (0..n).map(|j| Arc::new(rows.iter().map(|row| row[j]).collect())).collect()
 }
 
+/// Points where one input moves by its err, and where all move together to change the result by its err.
+/// Just under it, so that one count, 1 ± 1, still has a logarithm.
+fn one_err_away(slopes: &[f64], first: f64) -> Vec<Values> {
+    let column = |j: usize| {
+        let mut out = vec![0.0];
+        for s in [-0.999, 0.999] {
+            out.extend((0..slopes.len()).map(|k| if k == j { s } else { 0.0 }));
+            if first > 0.0 {
+                out.push(s * slopes[j] / first);
+            }
+        }
+        Arc::new(out)
+    };
+    (0..slopes.len()).map(column).collect()
+}
+
 /// Result at each point, and whether there are points on both sides of a pole.
 fn run(curve: &Arc<Curve>, names: &[&String], sigmas: &[f64], z: &[Values]) -> (Vec<f64>, bool) {
     let n = z[0].len();
@@ -577,7 +594,8 @@ fn scale_of(values: impl Iterator<Item = f64>) -> f64 {
 
 pub fn root_sum_squares(values: &[f64]) -> f64 {
     let scale = scale_of(values.iter().copied());
-    scale * values.iter().map(|v| (v / scale) * (v / scale)).sum::<f64>().sqrt()
+    // sum() of nothing is -0.0
+    scale * values.iter().fold(0.0, |total, v| total + (v / scale) * (v / scale)).sqrt()
 }
 
 fn average(y: &[f64]) -> f64 {
@@ -692,7 +710,13 @@ pub fn measure(
     let ok: Vec<bool> = y.iter().enumerate().map(|(i, y)| i > 0 && y.is_finite()).collect(); // point 0 is not a result
     let count = ok.iter().filter(|ok| **ok).count();
     let undefined = 1.0 - count as f64 / size.0 as f64;
-    if undefined > MAX_UNDEFINED {
+    let mut useless = undefined > MAX_UNDEFINED_ANYWAY;
+    if undefined > MAX_UNDEFINED && !useless {
+        // Many inputs that seldom reach such a place add up, as in the fit of a decay down to a few counts.
+        let (near, _) = run(curve, &names, &errs, &one_err_away(&slopes, first));
+        useless = !near.iter().all(|y| y.is_finite());
+    }
+    if useless {
         return Err(NoSpread::Useless(format!(
             "the formula has no result for {:.0}% of the range that the err of its inputs covers",
             100.0 * undefined

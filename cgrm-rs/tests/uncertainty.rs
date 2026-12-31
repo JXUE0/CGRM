@@ -129,11 +129,25 @@ fn a_formula_too_long_to_repeat_says_so() {
 }
 
 #[test]
-fn a_fit_refuses_readings_whose_err_is_not_a_standard_one() {
+fn a_fit_weighs_with_the_err_of_a_formula_that_bends() {
     let mut eng = engine();
-    declare(&mut eng, "x", json!([1, 2, 3, 4]), 0.0);
-    declare(&mut eng, "d", json!([0.0, 0.1, 0.2, 0.4]), 0.5);
-    let res = calc(&mut eng, "f = fit_line(x, d**2)");
-    assert_eq!(res["code"], "ERR_DOMAIN");
-    assert!(res["error"].to_string().contains("declare y with its own err"), "{res}");
+    declare(&mut eng, "t", json!([1, 2, 3, 4]), 0.0);
+    declare(&mut eng, "N", json!([100, 60, 37, 22]), 4.0);
+    let errs = calc(&mut eng, "log(N)")["err_rss"].clone();
+    let logs: Vec<f64> = [100.0f64, 60.0, 37.0, 22.0].iter().map(|n| n.ln()).collect();
+    let y = json!({"op": "assert", "s": "y", "r": "value", "o": logs, "err": errs});
+    assert_eq!(eng.execute_json(&y.to_string())["ok"], true);
+    let (bent, plain) = (calc(&mut eng, "fit_line(t, log(N))"), calc(&mut eng, "fit_line(t, y)"));
+    for name in ["slope", "intercept"] {
+        assert!(close(&bent[name]["value"], plain[name]["value"].as_f64().unwrap(), 1e-12), "{bent} {plain}");
+        assert!(close(&bent[name]["err_rss"], plain[name]["err_rss"].as_f64().unwrap(), 0.01), "{bent} {plain}");
+    }
+}
+
+#[test]
+fn a_result_without_measured_inputs_has_a_plain_zero_err() {
+    let mut eng = engine();
+    declare(&mut eng, "L", json!(3), 0.1);
+    let res = calc(&mut eng, "a = L; a - L");
+    assert_eq!(res["err_rss"].to_string(), "0.0", "{res}");
 }
