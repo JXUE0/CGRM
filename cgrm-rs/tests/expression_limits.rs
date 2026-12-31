@@ -14,7 +14,7 @@ fn calc(eng: &mut CgrmEngine, code: &str) -> Value {
     eng.execute_json(&json!({"op": "eval", "code": code}).to_string())
 }
 
-/// Tests run on 2 MiB threads, the same size as the proxy's. A stack overflow would abort the process,
+/// Tests run on 2 MiB threads, the default size of a thread in Rust. A stack overflow would abort the process,
 /// so each case below is only safe to run with the limits in place.
 #[test]
 fn too_complex_expression_is_an_error_and_not_a_crash() {

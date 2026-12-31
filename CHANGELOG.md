@@ -36,8 +36,7 @@ The first eighteen returned `ok: true` with a wrong value, or with no warning, i
 - **Names with any letter (`λ`) or a first `_`** work in Python, as they did in Rust. A name over 64 characters is `ERR_SYNTAX` in both.
 - **Units are read as people write them:** `J/(kg K)`, `N·m`, `m/s²`, `kΩ`. A product after a division, as in `J/kg K`, can mean two things, so it is an error that asks for parentheses.
 - **`d^2` with a unit or a decimal is an error that says how to write a power.**
-- **The proxy recognises more questions with units,** such as `47 uF` or `20 metros`.
-- **The MCP server of the Windows program accepts `null`** for an argument that is left out, and **the proxy answers 400** when the body is not a JSON object, instead of closing the connection.
+- **The MCP server of the Windows program accepts `null`** for an argument that is left out.
 - **`w: true` is `ERR_SYNTAX` in Python,** as it already was in Rust.
 - **`unit` on a relational triple is an error in Python,** as it already was in Rust.
 
@@ -52,7 +51,7 @@ The first eighteen returned `ok: true` with a wrong value, or with no warning, i
 - **`notes` in the result of `eval`** says what a statistical result assumes.
 - **`unit` in the MCP tool `cgrm_assert`,** in both servers.
 - **Counting words as units:** `count`, `particles`, `atoms`, `nuclei`, `molecules`, `ions`, `electrons`, `photons`, `events` and `decays`, in singular or plural, are plain numbers. `1200 counts / 60 s` is `20 1/s`. Times also accept `d`, `days`, `hours` and `minutes`.
-- **Instructions for the model:** the MCP tools, the proxy and the compiler prompt explain case-sensitive names and temperature differences.
+- **Instructions for the model:** the MCP tools and the compiler prompt explain case-sensitive names and temperature differences.
 - **Temperature differences:** the units `delta_degC` and `delta_K` have no 273.15 offset and accept negative values.
 - **The grammar `cgrm.gbnf` covers `code`, `repeat`, `unit`,** lists, `tan` and `log10`, which the engines already accepted or accept now.
 - **`numpy` is a declared dependency** of the Python package, which already used it.
@@ -66,15 +65,18 @@ The first eighteen returned `ok: true` with a wrong value, or with no warning, i
 - **The live comparison gives the same 700 tokens to both sides.** The model alone had 260.
 - **The live comparison calculates with `cgrm-rs`,** compiled to WebAssembly, instead of its own JavaScript engine. It now knows units, constants, `solve`, `integrate`, lists of data, fits and tests, and gives the same results and errors as the program. A refused calculation is shown as the answer.
 - **The live comparison corrects the model once.** When commands could not run because of how they were written, the model gets the reason and a second try, and the page says so. A question that CGRM refuses, such as `5 m + 3 s`, gets none.
-- **`CgrmEngine::limit_steps`** bounds the work of a public server and returns `ERR_LIMIT`. The program, the MCP server and the proxy have no such limit.
+- **`CgrmEngine::limit_steps`** bounds the work of a public server and returns `ERR_LIMIT`. The program and its MCP server have no such limit.
 - **`benchmarks/compare.py` is a new test:** 48 questions, the same tokens with and without CGRM, a reader that accepts fractions, and every reply saved.
 - **The Windows program needs nothing installed.** Version 1.2.0 did not start on a PC without the Visual C++ runtime.
 - **GitHub Actions builds the release files** and tries the Windows program before packing it. The same source and compiler give the same `cgrm.exe`, so anyone can check where it comes from.
 - **The properties of `cgrm.exe` say who made it** and its version.
-- **`cgrm-rs` is also a Rust library,** `cgrm`, besides the program.
+- **`cgrm-rs` is also a Rust library,** `cgrm`, besides the program. `cgrm::blocks` is for apps that put CGRM behind a model: it says whether a question needs it and runs the `<cgrm>` blocks. It recognises questions with units such as `47 uF` or `20 metros`.
+- **The Windows program is only for agents,** which start it by themselves with `mcp` or `exec`. It opens no network connections. A double click says so and waits for Enter. [CGRM-Lab](https://github.com/Xue-Studios/CGRM-Lab) is the program for people.
 
 ### Removed
-- **`cgrm ui`, the workbench inside the program.** Opening `cgrm.exe` with a double click now explains how to use it from a terminal and waits for Enter. If it was opened from inside the ZIP, it asks you to extract it first, and `cgrm init` warns that its path is temporary. Without a command, in a terminal, it prints the help. [CGRM-Lab](https://github.com/Xue-Studios/CGRM-Lab) is the desktop app.
+- **`cgrm ui`, the workbench inside the program, and `cgrm proxy`,** which connected local models such as Ollama. CGRM-Lab does both.
+- **`cgrm init`.** The [README](README.md#in-your-agent) has the settings to paste in your agent.
+- **`cgrm bench`.**
 
 ## [1.2.0] - 2026-12-28
 

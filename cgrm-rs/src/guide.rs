@@ -1,6 +1,6 @@
 //! What the engine accepts, in the words given to a language model.
 //!
-//! The proxy and the website share it, so a function described here is known in both.
+//! The website uses it, and so can any app that puts CGRM behind a model (see `blocks`).
 
 pub const COMMANDS: &str = "\
 - Bind value with SI unit & optional error: {\"op\":\"assert\",\"s\":\"L\",\"r\":\"v\",\"o\":145,\"err\":0.4,\"unit\":\"cm\"}\n\

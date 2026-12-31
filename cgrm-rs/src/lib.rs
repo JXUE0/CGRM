@@ -4,9 +4,10 @@
 //! Exposes SI dimensional analysis, CODATA 2022 constants, IUPAC 118-element periodic table,
 //! `Cl(0,0,1)` dual-number automatic differentiation, Newton-Raphson `solve`, Gauss-Legendre
 //! `integrate`, inverse trigonometric, hyperbolic, gamma and error functions, statistics,
-//! least-squares fits and tests on lists of data, 32-bit bitwise operations, Sherman-Morrison associative memory, and the
-//! headless OpenAI-compatible backpack proxy helpers.
+//! least-squares fits and tests on lists of data, 32-bit bitwise operations, Sherman-Morrison associative memory,
+//! an MCP server over stdio, and helpers for apps that put CGRM behind a language model.
 
+pub mod blocks;
 pub mod data;
 pub mod dsl;
 pub mod dual;
@@ -14,8 +15,6 @@ pub mod engine;
 pub mod guide;
 pub mod mcp;
 pub mod model;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod proxy;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 mod clock;

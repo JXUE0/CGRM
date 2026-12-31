@@ -2,12 +2,12 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use serde_json::json;
-
 use cgrm::engine::CgrmEngine;
 use cgrm::mcp;
 use cgrm::model::CgrmModel;
-use cgrm::proxy;
+
+const LAB: &str = "https://github.com/Xue-Studios/CGRM-Lab";
+const AGENT_SETUP: &str = "https://github.com/Xue-Studios/CGRM#in-your-agent";
 
 fn load_model_from_dir(dir: &Path) -> (CgrmModel, f64) {
     let bin = dir.join("cgrm_vault.bin");
@@ -22,183 +22,24 @@ fn load_model_from_dir(dir: &Path) -> (CgrmModel, f64) {
     (CgrmModel::new(128), t0.elapsed().as_secs_f64() * 1000.0)
 }
 
-fn run_bench(dir: &Path) {
-    let (model, load_ms) = load_model_from_dir(dir);
-    let mut eng = CgrmEngine::new(model);
-
-    println!("========================================================================");
-    println!("  CGRM-RS (NATIVE RUST f64) BENCHMARK — 43,954-NODE VAULT");
-    println!("========================================================================");
-    println!(
-        "Load time: {:.2} ms | vault={} | rotors={} | dim={}\n",
-        load_ms,
-        eng.model.vocab.len(),
-        eng.model.rotors.len(),
-        eng.model.dim
-    );
-
-    // 1. Exact f64 AST arithmetic + 10^12 catastrophic cancellation
-    let cases = [
-        (
-            "(450 * 12) + 89",
-            json!({"op":"eval","expr":{"t":"bin","op":"add","a":{"t":"bin","op":"mul","a":{"t":"num","v":450},"b":{"t":"num","v":12}},"b":{"t":"num","v":89}}}),
-            5489.0,
-        ),
-        (
-            "2^32 - 1",
-            json!({"op":"eval","expr":{"t":"bin","op":"sub","a":{"t":"bin","op":"pow","a":{"t":"num","v":2},"b":{"t":"num","v":32}},"b":{"t":"num","v":1}}}),
-            4294967295.0,
-        ),
-        (
-            "(999983*999979 - 999981^2) + 1/7",
-            json!({"op":"eval","expr":{"t":"bin","op":"add","a":{"t":"bin","op":"sub","a":{"t":"bin","op":"mul","a":{"t":"num","v":999983},"b":{"t":"num","v":999979}},"b":{"t":"bin","op":"pow","a":{"t":"num","v":999981},"b":{"t":"num","v":2}}},"b":{"t":"bin","op":"div","a":{"t":"num","v":1},"b":{"t":"num","v":7}}}}),
-            -4.0 + 1.0 / 7.0,
-        ),
-    ];
-    println!("--- 1. EXACT FLOAT64 AST ARITHMETIC ---");
-    for (lbl, cmd, expected) in cases {
-        let r = eng.execute_json(&cmd.to_string());
-        let val = r["value"].as_f64().unwrap();
-        println!(
-            "  {:<34} = {:>18.6} | abs_err={:.2e} | {:.4} ms",
-            lbl,
-            val,
-            (val - expected).abs(),
-            r["latency_ms"].as_f64().unwrap()
-        );
-    }
-
-    // 2. 20-fact Sherman-Morrison RLS recall + Boros replay verify
-    let pairs = [
-        ("agua", "vapor"),
-        ("fuego", "ceniza"),
-        ("hielo", "frío"),
-        ("sol", "calor"),
-        ("viento", "erosión"),
-        ("lluvia", "inundación"),
-        ("oxígeno", "combustión"),
-        ("electricidad", "luz"),
-        ("gravedad", "caída"),
-        ("tiempo", "envejecimiento"),
-        ("semilla", "árbol"),
-        ("nube", "tormenta"),
-        ("hambre", "debilidad"),
-        ("música", "alegría"),
-        ("veneno", "muerte"),
-        ("estudio", "conocimiento"),
-        ("fricción", "calor"),
-        ("presión", "explosión"),
-        ("corrosión", "óxido"),
-        ("vacuna", "inmunidad"),
-    ];
-
-    println!("\n--- 2. SHERMAN-MORRISON RLS (20 SPANISH FACTS) + BOROS REPLAY ---");
-    let t_ins = Instant::now();
-    for (s, o) in pairs {
-        eng.execute_json(&json!({"op":"assert","s":s,"r":"Causes","o":o}).to_string());
-    }
-    let ins_ms = t_ins.elapsed().as_secs_f64() * 1000.0;
-
-    let mut hits = 0usize;
-    let mut sim_sum = 0.0f64;
-    let mut q_ms_sum = 0.0f64;
-    for (s, o) in pairs {
-        let tq = Instant::now();
-        let rec = eng.model.recall_64(s, "Causes", 1);
-        q_ms_sum += tq.elapsed().as_secs_f64() * 1000.0;
-        let target = eng.model.resolve_word(o).unwrap_or_else(|| o.to_string());
-        if let Some((w, sim)) = rec.first() {
-            if *w == target {
-                hits += 1;
-                sim_sum += *sim;
-            }
-        }
-    }
-    let avg_q = q_ms_sum / pairs.len() as f64;
-    let avg_cos = if hits > 0 { sim_sum / hits as f64 } else { 0.0 };
-    println!(
-        "  Recall: {}/20 (avg_cos={:.4}) | insert_20={:.3} ms | avg_recall={:.3} ms",
-        hits, avg_cos, ins_ms, avg_q
-    );
-
-    let rep = eng.execute_json(&json!({"op":"state","action":"verify"}).to_string());
-    println!(
-        "  Boros verify_replay: verified={} | steps={} | sha256={}... | {:.3} ms",
-        rep["verified"],
-        rep["replay_steps"],
-        &rep["state_sha256"].as_str().unwrap()[..16],
-        rep["latency_ms"].as_f64().unwrap()
-    );
-
-    // 3. Clifford geometry
-    println!("\n--- 3. CLIFFORD GEOMETRY Cl(128,0) ---");
-    for op in ["dot", "wedge", "geo"] {
-        let cmd = json!({"op":"eval","expr":{"t":"bin","op":op,"a":{"t":"var","name":"agua"},"b":{"t":"var","name":"fuego"}}});
-        let r = eng.execute_json(&cmd.to_string());
-        println!(
-            "  {:5}(agua, fuego) -> {} ({:.4} ms)",
-            op,
-            r["value"],
-            r["latency_ms"].as_f64().unwrap()
-        );
-    }
-
-    let cl = eng.execute_json(&json!({"op":"state","action":"clear"}).to_string());
-    println!(
-        "\nSession clear: ok={} ({:.4} ms)",
-        cl["ok"],
-        cl["latency_ms"].as_f64().unwrap()
-    );
-}
-
-/// Whether the program was opened from inside a ZIP, which leaves it in a folder that is soon deleted.
-///
-/// File Explorer, WinRAR and 7-Zip extract the file that is opened to the temporary folder.
-fn in_temporary_folder() -> bool {
-    let real = |path: PathBuf| path.canonicalize().ok(); // the same folder can have a short name, as in `JOHNSM~1`
-    match (env::current_exe().ok().and_then(real), real(env::temp_dir())) {
-        (Some(exe), Some(temp)) => cfg!(windows) && exe.starts_with(temp),
-        _ => false,
-    }
-}
-
-fn print_mcp_init(client: &str) {
-    let exe = env::current_exe()
-        .ok()
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|| "cgrm.exe".to_string());
-    let data_dir = env::current_dir()
-        .ok()
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|| ".".to_string());
-    let snippet = json!({
-        "mcpServers": {
-            "cgrm": {
-                "command": exe,
-                "args": ["mcp"],
-                "env": { "CGRM_DATA_DIR": data_dir }
-            }
-        }
-    });
-    println!("# CGRM v{} MCP configuration ({client})", env!("CARGO_PKG_VERSION"));
-    println!("# Paste into your {client} MCP config file:");
-    println!("{}", serde_json::to_string_pretty(&snippet).unwrap());
-    if in_temporary_folder() {
-        eprintln!();
-        eprintln!("WARNING: do not use this configuration. cgrm.exe is in a temporary folder that will be deleted.");
-        eprintln!("Extract the ZIP to a folder that stays, such as Documents\\CGRM, and run `cgrm init` from there.");
-    }
-}
-
 fn print_usage() {
     println!("CGRM v{} — Deterministic IEEE-754 float64 Scientific Verifier", env!("CARGO_PKG_VERSION"));
-    println!("Usage:");
-    println!("  cgrm exec '<json-command-or-array>'");
-    println!("  cgrm proxy [--upstream http://127.0.0.1:1337/v1] [--port 8765] [--always-active]");
-    println!("  cgrm mcp");
-    println!("  cgrm init [claude|cursor|opencode|atomic]");
-    println!("  cgrm bench");
-    println!("Desktop UI: use the standalone pure-Rust CGRM-Lab studio (https://github.com/Xue-Studios/CGRM-Lab).");
+    println!("For AI agents, which start it by themselves:");
+    println!("  cgrm mcp                               MCP server over stdio");
+    println!("  cgrm exec '<json-command-or-array>'    run commands and print the results");
+    println!("How to connect an agent: {AGENT_SETUP}");
+    println!("Program with a window: {LAB}");
+}
+
+/// Says where to go for a command that older versions had.
+fn removed_command(name: &str) -> Option<String> {
+    let instead = match name {
+        "proxy" | "ui" => format!("For a local model, or a program with a window, use CGRM-Lab: {LAB}"),
+        "init" => format!("The settings to paste in your agent are in {AGENT_SETUP}"),
+        "bench" => "Nothing replaces it.".to_string(),
+        _ => return None,
+    };
+    Some(format!("`cgrm {name}` was removed in version 1.3.0. {instead}"))
 }
 
 /// Whether a double click started this process, so that its window closes, unread, when it ends.
@@ -225,37 +66,16 @@ fn opened_with_double_click() -> bool {
 }
 
 fn explain_double_click() {
-    if in_temporary_folder() {
-        println!("CGRM v{} works, but first extract it from the ZIP.", env!("CARGO_PKG_VERSION"));
-        println!("It is now in a temporary folder, which is deleted when you close the ZIP.");
-        println!();
-        println!("  1. Extract all the files of the ZIP to a folder that stays, such as Documents\\CGRM.");
-        println!("  2. Open cgrm.exe from that folder. It then shows how to use it.");
-    } else {
-        explain_use();
-    }
+    println!("CGRM v{} works, but there is nothing to do in this window.", env!("CARGO_PKG_VERSION"));
+    println!("This program is for AI agents, such as Claude or Cursor, which start it by themselves.");
+    println!();
+    println!("To use CGRM yourself, get CGRM-Lab:");
+    println!("  {LAB}");
+    println!("To connect it to your agent:");
+    println!("  {AGENT_SETUP}");
     println!();
     println!("Press Enter to close this window.");
     let _ = std::io::stdin().read_line(&mut String::new());
-}
-
-fn explain_use() {
-    let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("cgrm.exe"));
-    let folder = exe.parent().unwrap_or(Path::new(".")).display();
-    println!("CGRM v{} works, but it has no window of its own.", env!("CARGO_PKG_VERSION"));
-    println!("You use it from a terminal, or your AI agent uses it for you.");
-    println!();
-    println!("To try it, press the Windows key, type cmd, press Enter and paste these two lines:");
-    println!();
-    println!("  cd /d \"{folder}\"");
-    println!("  cgrm exec \"{{\\\"op\\\":\\\"eval\\\",\\\"code\\\":\\\"1234 * 5678\\\"}}\"");
-    println!();
-    println!("To connect it to your agent, run this there and paste what it prints in the agent's MCP settings:");
-    println!();
-    println!("  cgrm init claude     (or cursor, opencode, atomic)");
-    println!();
-    println!("For a program with windows and buttons, get CGRM-Lab:");
-    println!("  https://github.com/Xue-Studios/CGRM-Lab");
 }
 
 fn main() {
@@ -290,10 +110,6 @@ fn main() {
                 std::process::exit(1);
             }
         }
-        "init" => {
-            let client = args.get(2).map(|s| s.as_str()).unwrap_or("claude / cursor / opencode / atomic");
-            print_mcp_init(client);
-        }
         "exec" => {
             let Some(raw) = args.get(2) else {
                 eprintln!("Usage: cgrm exec '<json-command-or-array>'");
@@ -311,45 +127,11 @@ fn main() {
                 println!("{}", eng.execute_json(raw));
             }
         }
-        "proxy" => {
-            let mut upstream = env::var("CGRM_UPSTREAM")
-                .unwrap_or_else(|_| "http://127.0.0.1:1337/v1".to_string());
-            let mut port: u16 = env::var("CGRM_PROXY_PORT")
-                .ok()
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(8765);
-            let mut always_active = false;
-            let mut i = 2;
-            while i < args.len() {
-                match args[i].as_str() {
-                    "--upstream" if i + 1 < args.len() => {
-                        upstream = args[i + 1].clone();
-                        i += 2;
-                    }
-                    "--port" if i + 1 < args.len() => {
-                        port = args[i + 1].parse().unwrap_or(8765);
-                        i += 2;
-                    }
-                    "--always-active" => {
-                        always_active = true;
-                        i += 1;
-                    }
-                    _ => i += 1,
-                }
+        other => {
+            match removed_command(other) {
+                Some(message) => eprintln!("{message}"),
+                None => print_usage(),
             }
-            let cfg = proxy::ProxyConfig {
-                upstream,
-                port,
-                always_active,
-            };
-            if let Err(e) = proxy::run_proxy_server(cfg) {
-                eprintln!("[cgrm-rs] proxy error: {e}");
-                std::process::exit(1);
-            }
-        }
-        "bench" => run_bench(&weights_dir),
-        _ => {
-            print_usage();
             std::process::exit(2);
         }
     }
@@ -360,6 +142,7 @@ mod tests {
     use super::*;
     use cgrm::mcp::handle_rpc_request;
     use cgrm::schema::strip_accents;
+    use serde_json::json;
 
     fn seeded_engine() -> CgrmEngine {
         let mut m = CgrmModel::new(16);
@@ -574,32 +357,5 @@ mod tests {
         let rint = eng.execute_json(&json!({"op":"eval","code":"integrate(exp(-(x ** 2)), x, 0, 1)"}).to_string());
         assert_eq!(rint["ok"], true);
         assert!((rint["value"].as_f64().unwrap() - 0.7468241328124271).abs() < 1e-13);
-    }
-
-    #[test]
-    fn test_backpack_router_and_tag_interception() {
-        use crate::proxy::{execute_cgrm_blocks, extract_cgrm_blocks, needs_cgrm_backpack};
-
-        // Passive fast-path: normal chat should NOT activate the backpack
-        assert!(!needs_cgrm_backpack("Hello, how are you?"));
-        assert!(!needs_cgrm_backpack("Write a short email thanking my colleague."));
-        assert!(!needs_cgrm_backpack("Who was Isaac Newton?"));
-
-        // Active backpack path: scientific / math / unit prompts
-        assert!(needs_cgrm_backpack("Pendulum L = 145 +/- 0.4 cm, find period T."));
-        assert!(needs_cgrm_backpack("Compute the molar mass of Ca(OH)2 and RMS speed at 25 degC."));
-        assert!(needs_cgrm_backpack("Solve x - 0.2*sin(x) - 1 = 0"));
-        assert!(needs_cgrm_backpack("What is 999983 * 999979 - 999981^2?"));
-
-        // Tag extraction + in-memory execution
-        let llm_out = "Let me verify this in CGRM:\n<cgrm>[{\"op\":\"assert\",\"s\":\"L\",\"r\":\"v\",\"o\":145,\"err\":0.4,\"unit\":\"cm\"},{\"op\":\"eval\",\"code\":\"2*pi*sqrt(L/g_0)\"}]</cgrm>";
-        let blocks = extract_cgrm_blocks(llm_out);
-        assert_eq!(blocks.len(), 1);
-        let mut eng = CgrmEngine::new(CgrmModel::new(16));
-        let (results, _ms) = execute_cgrm_blocks(&mut eng, &blocks);
-        assert_eq!(results.len(), 2);
-        assert_eq!(results[0]["unit"], "m");
-        assert_eq!(results[1]["ok"], true);
-        assert_eq!(results[1]["unit"], "s");
     }
 }

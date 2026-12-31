@@ -13,14 +13,14 @@ Your model reads the question. CGRM does the calculation, checks the units, and 
 
 *Someone said 73 × 89 + 14 is 6,510, and the model agreed. CGRM counted one more.*
 
-**[Website](https://cgrm.xuestudios.com/)** | **[Try it in the browser](https://cgrm.xuestudios.com/#verifier)** | **[Download v1.3.0 for Windows](https://github.com/Xue-Studios/CGRM/releases/tag/v1.3.0)** (one 4.4 MB program) | [Apache License 2.0](LICENSE)
+**[Website](https://cgrm.xuestudios.com/)** | **[Try it in the browser](https://cgrm.xuestudios.com/#verifier)** | **[CGRM-Lab, the app](https://github.com/Xue-Studios/CGRM-Lab)** | **[v1.3.0 for agents on Windows](https://github.com/Xue-Studios/CGRM/releases/tag/v1.3.0)** | [Apache License 2.0](LICENSE)
 
 Language models are good at language and weak at exact arithmetic. They mix up units, guess at uncertainty, and spend thousands of tokens on sums. CGRM splits the work:
 
 - **The model** turns the question into short JSON commands (`assert` and `eval`).
 - **CGRM** runs the calculation the same way every time in `float64`, checks SI units and physical limits, and returns the result or an error that says what to fix.
 
-The Windows program needs no Python or PyTorch. It holds the calculator, the scientific constants, the periodic table and the MCP server. It has no window of its own: use it from a terminal or connect it to your agent. The one with windows is [CGRM-Lab](https://github.com/Xue-Studios/CGRM-Lab).
+CGRM is the engine. It holds the calculator, the scientific constants and the periodic table, and its program opens no network connections. To use it in a program with a window, get [CGRM-Lab](https://github.com/Xue-Studios/CGRM-Lab).
 
 > Using 1.2.0 or older? Version 1.3.0 corrects results that were wrong without a warning. The [changelog](CHANGELOG.md) lists them.
 
@@ -28,24 +28,36 @@ The Windows program needs no Python or PyTorch. It holds the calculator, the sci
 
 ## Three ways to carry it
 
-### 1. In front of a local model (`cgrm proxy`)
-Point any OpenAI-compatible chat client (or use **[`CGRM-Lab`](https://github.com/Xue-Studios/CGRM-Lab)**) at `http://127.0.0.1:8765/v1` while `cgrm` forwards to your local LLM (Foundry Local on `:1337` or Ollama on `:11434`):
+### In an app: CGRM-Lab
+**[CGRM-Lab](https://github.com/Xue-Studios/CGRM-Lab)** is the program for people. It has a window, connects to your local model or to a service, and carries CGRM with the other backpacks inside.
 
-```bash
-cgrm proxy --upstream http://127.0.0.1:1337/v1 --port 8765
+### In your agent
+Claude, Cursor and other agents start `cgrm.exe` by themselves. Nobody has to open it.
+
+1. Extract the [ZIP for Windows](https://github.com/Xue-Studios/CGRM/releases/tag/v1.3.0) to a folder that stays, such as `C:\CGRM`.
+2. Paste this in the MCP settings of your agent, with your folder. Write each `\` twice.
+
+```json
+{
+  "mcpServers": {
+    "cgrm": {
+      "command": "C:\\CGRM\\cgrm.exe",
+      "args": ["mcp"]
+    }
+  }
+}
 ```
 
-### 2. From the command line, or as an agent skill
-Install the bundled Agent Skill ([`skills/cgrm-verifier/SKILL.md`](skills/cgrm-verifier/SKILL.md)) so any coding/chat agent can verify calculations in a single CLI call:
+An agent that runs commands can use the skill [`cgrm-verifier`](skills/cgrm-verifier/SKILL.md) instead, with one call for each question:
 
 ```bash
 cgrm exec '[{"op":"assert","s":"L","r":"len","o":145,"err":0.4,"unit":"cm"},{"op":"eval","code":"2*pi*sqrt(L/g_0)"}]'
 # -> value: 2.416036726 s, err_rss: ±0.003332 s, unit: "s" (in 0.09 ms)
 ```
 
-On Windows, run it in PowerShell 7. The older Windows PowerShell 5.1 removes the inner quotes. In Command Prompt, use double quotes outside and `\"` inside.
+On Windows, that line works in PowerShell 7. The older Windows PowerShell 5.1 removes the inner quotes. In Command Prompt, use double quotes outside and `\"` inside.
 
-### 3. In your browser
+### In your browser
 Ask the same model twice, alone and with CGRM, at **[cgrm.xuestudios.com/#arena](https://cgrm.xuestudios.com/#arena)**.
 
 ---
@@ -98,16 +110,18 @@ Same model, same question, with and without CGRM. Three cases from the first tes
 ## More detail
 
 <details>
-<summary><strong>1. Transparent Backpack Proxy (<code>cgrm proxy</code>) & MCP Server (<code>cgrm mcp</code>)</strong></summary>
+<summary><strong>1. Inside your own app</strong></summary>
 
-- **Backpack Proxy (OpenAI-compatible):** sits on `127.0.0.1:8765/v1` in front of Ollama/Foundry Local. Normal chat passes straight through with **0 extra tokens**; scientific/math prompts automatically activate `<cgrm>...</cgrm>` in-memory verification.
-  ```bash
-  cgrm proxy --upstream http://127.0.0.1:1337/v1 --port 8765
-  ```
-- **MCP `stdio` Server (for Claude Desktop / Cursor):**
-  ```bash
-  cgrm init claude   # prints ready-to-paste mcpServers JSON
-  ```
+`cgrm-rs` is a Rust library. CGRM-Lab uses it this way, with no other program:
+
+```rust
+use cgrm::{engine::CgrmEngine, model::CgrmModel};
+
+let mut engine = CgrmEngine::new(CgrmModel::new(16));
+let result = engine.execute_json(r#"{"op":"eval","code":"2 + 2"}"#);
+```
+
+`cgrm::blocks` says whether a question needs CGRM, and runs the commands that a model writes between `<cgrm>` and `</cgrm>`. `cgrm::guide` has the instructions for the model.
 
 </details>
 
@@ -137,7 +151,7 @@ CGRM also includes a `float64` **Sherman-Morrison RLS** associative memory (`20/
 
 | Path | Description |
 | :--- | :--- |
-| `cgrm-rs/` | Native Rust library crate (`cgrm`) and headless CLI binary (`exec`, `proxy`, `mcp`, `init`, `bench`). |
+| `cgrm-rs/` | The engine as a Rust library (`cgrm`), and the small program that agents start (`mcp`, `exec`). |
 | `src/cgrm/` | Python reference implementation (`science.py`, `dual.py`, `dsl.py`, `engine.py`, `schema.py`, `model.py`, `mcp_server.py`). |
 | `skills/cgrm-verifier/` | Ready-to-install Agent Skill (`SKILL.md`). |
 | `docs/` & `worker/` | Website, in-browser calculator, and the live comparison. |

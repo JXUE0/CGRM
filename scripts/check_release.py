@@ -2,26 +2,20 @@
 
     python scripts/check_release.py path/to/cgrm.exe
 
-Uses only the standard library. It runs `exec`, `mcp`, `init` and `proxy` with real cases and exits
-with an error if one fails. Engine tests are in `tests/` and `cgrm-rs/tests/`; this looks for what
+Uses only the standard library. It runs `exec` and `mcp` with real cases and exits with an error if
+one fails. Engine tests are in `tests/` and `cgrm-rs/tests/`; this looks for what
 only shows in the finished program, such as a missing DLL or a smaller stack on Windows.
 """
 
 from __future__ import annotations
 
-import http.client
 import json
 import math
 import os
 import re
-import shutil
-import socket
 import subprocess
 import sys
-import tempfile
-import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -286,91 +280,6 @@ def mcp_server(p):
     need('"value":5' in replies[7]["result"]["content"][0]["text"], replies[7])
 
 
-def mcp_config(p):
-    run = subprocess.run([p.path, "init", "claude"], capture_output=True, timeout=60)
-    text = run.stdout.decode("utf-8")
-    config = json.loads(text[text.index("{\n"):])
-    need(Path(config["mcpServers"]["cgrm"]["command"]).samefile(p.path), config)
-
-
-# --- Proxy ----------------------------------------------------------------------------------------
-
-class FakeModel(BaseHTTPRequestHandler):
-    """Stands in for Ollama. The first reply to a science question is a CGRM block, the next one is the answer."""
-
-    block = ""
-    requests: list = []
-
-    def do_POST(self):
-        body = self.rfile.read(int(self.headers["Content-Length"]))
-        self.requests.append(body)
-        said = json.loads(body)["messages"][-1]["content"]
-        text = "Done." if "<res>" in said or said == "Hello" else f"<cgrm>{self.block}</cgrm>"
-        reply = json.dumps({"id": "1", "model": "fake", "choices": [{"index": 0, "message": {"role": "assistant", "content": text}}]})
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(reply)))
-        self.end_headers()
-        self.wfile.write(reply.encode())
-
-    def log_message(self, *args):
-        pass
-
-
-def proxy_server(p):
-    model = ThreadingHTTPServer(("127.0.0.1", 0), FakeModel)
-    threading.Thread(target=model.serve_forever, daemon=True).start()
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    upstream = f"http://127.0.0.1:{model.server_port}/v1"
-    proxy = subprocess.Popen([p.path, "proxy", "--upstream", upstream, "--port", str(port)], stderr=subprocess.DEVNULL)
-
-    def call(method, path, body=None):
-        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
-        connection.request(method, path, body, {"Content-Type": "application/json"} if body else {})
-        reply = connection.getresponse()
-        return reply.status, json.loads(reply.read())
-
-    def ask(question):
-        FakeModel.requests.clear()
-        sent = json.dumps({"model": "fake", "messages": [{"role": "user", "content": question}]}).encode()
-        status, reply = call("POST", "/v1/chat/completions", sent)
-        need(status == 200, reply)
-        return sent, reply
-
-    try:
-        for _ in range(100):
-            try:
-                status, health = call("GET", "/health")
-                break
-            except OSError:
-                need(proxy.poll() is None, f"the proxy ended with code {proxy.returncode}")
-                time.sleep(0.1)
-        else:
-            raise AssertionError("the proxy never answered")
-        need(status == 200 and health["version"] == source_version(), health)
-
-        sent, _ = ask("Hello")
-        need(FakeModel.requests == [sent], "normal chat must reach the model unchanged")
-
-        FakeModel.block = json.dumps([declare("L", 145, unit="cm", err=0.4), evaluate("2*pi*sqrt(L/g_0)")])
-        _, reply = ask("Pendulum L = 145 +/- 0.4 cm, find period T.")
-        result = reply["x_cgrm_backpack"]["trace"][0]["results"][1]
-        need(result["unit"] == "s" and close(result["value"], 2 * math.pi * math.sqrt(1.45 / 9.80665)), result)
-        need(len(FakeModel.requests) == 2 and b"<res>" in FakeModel.requests[1], "the model must get the result")
-
-        FakeModel.block = json.dumps([evaluate("(" * 2000 + "1" + ")" * 2000)])
-        _, reply = ask("Pendulum L = 145 +/- 0.4 cm, find period T.")
-        need(reply["x_cgrm_backpack"]["trace"][0]["results"][0]["code"] == "ERR_SYNTAX", reply)
-        need(call("GET", "/health")[0] == 200, "the proxy must survive an oversized expression")
-        need(call("POST", "/v1/chat/completions", b"[]")[0] == 400, "a body that is not an object")
-    finally:
-        proxy.kill()
-        proxy.wait()
-        model.shutdown()
-
-
 # --- The file -------------------------------------------------------------------------------------
 
 def version_shown(p):
@@ -386,6 +295,23 @@ def needs_nothing_installed(p):
         return "not a Windows program, skipped"
     found = [dll for dll in (b"vcruntime", b"msvcp", b"api-ms-win-crt") if re.search(dll + rb"[\w-]*\.dll", data, re.I)]
     need(not found, f"depends on {found}")
+
+
+def opens_no_connections(p):
+    """The program talks only to the agent that starts it, so Windows' network library must not be in it."""
+    data = Path(p.path).read_bytes()
+    if data[:2] != b"MZ":
+        return "not a Windows program, skipped"
+    found = [dll for dll in (b"ws2_32.dll", b"winhttp.dll", b"wininet.dll") if dll in data.lower()]
+    need(not found, f"depends on {found}")
+
+
+def removed_commands(p):
+    """A command of an older version says where to go, instead of the general help."""
+    for name, instead in {"proxy": "CGRM-Lab", "ui": "CGRM-Lab", "init": "#in-your-agent", "bench": "removed"}.items():
+        run = subprocess.run([p.path, name], capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
+        said = run.stderr.decode("utf-8")
+        need(run.returncode == 2 and run.stdout == b"" and "removed in version 1.3.0" in said and instead in said, run)
 
 
 def described_to_windows(p):
@@ -426,45 +352,21 @@ sys.stdout.buffer.write(text.value.encode("utf-8"))
 """
 
 
-def click(path):
-    """Open the program in its own window, read it, press Enter and return the text."""
-    clicked = subprocess.Popen([path], creationflags=subprocess.CREATE_NEW_CONSOLE)
+def double_click(p):
+    """A double click must leave time to read. A terminal, a script and an agent must never wait for a key."""
+    if os.name != "nt":
+        return "not Windows, skipped"
+    clicked = subprocess.Popen([p.path], creationflags=subprocess.CREATE_NEW_CONSOLE)
     try:
         time.sleep(2)
         need(clicked.poll() is None, "the window closed by itself")
         reader = subprocess.run([sys.executable, "-c", CONSOLE_READER, str(clicked.pid)], capture_output=True, timeout=30)
         text = reader.stdout.decode("utf-8")
-        need("Press Enter" in text, text + reader.stderr.decode("utf-8", "replace"))
+        need("nothing to do in this window" in text and "CGRM-Lab" in text and "Press Enter" in text, text + reader.stderr.decode("utf-8", "replace"))
         need(clicked.wait(timeout=10) == 0, "Enter did not close it")
-        return text
     finally:
         if clicked.poll() is None:
             clicked.kill()
-
-
-def opened_inside_the_zip(p):
-    """WinRAR, 7-Zip and File Explorer run it from a temporary folder, so a path to it stops working."""
-    if os.name != "nt":
-        return "not Windows, skipped"
-    with tempfile.TemporaryDirectory(prefix="Rar$EXa") as folder:
-        copy = shutil.copy(p.path, folder)
-        text = click(copy)
-        need("extract it from the ZIP" in text and "cd /d" not in text and "Rar$" not in text, text)
-        warned = subprocess.run([copy, "init", "claude"], capture_output=True, timeout=60)
-        need(b"WARNING" in warned.stderr and b"Extract the ZIP" in warned.stderr, warned)
-    plain = subprocess.run([p.path, "init", "claude"], capture_output=True, timeout=60)
-    need(plain.stderr == b"", plain)
-
-
-def double_click(p):
-    """A double click must leave time to read. A terminal, a script and an agent must never wait for a key."""
-    if os.name != "nt":
-        return "not Windows, skipped"
-    text = click(p.path)
-    need("no window of its own" in text and "CGRM-Lab" in text, text)
-    line = re.search(r"cgrm (exec .+?)\s{2,}", text).group(1)
-    shown = subprocess.run(f'"{p.path}" {line}', capture_output=True, timeout=60)
-    need(json.loads(shown.stdout)["value"] == 1234 * 5678, f"the example shown fails: {line}")
     others = {
         "a terminal": (["cmd", "/d", "/c", p.path], {"creationflags": subprocess.CREATE_NEW_CONSOLE}),
         "a hidden console": ([p.path], {"creationflags": subprocess.CREATE_NO_WINDOW}),
@@ -481,12 +383,12 @@ def double_click(p):
 
 
 CHECKS = [
-    version_shown, needs_nothing_installed, described_to_windows, double_click, opened_inside_the_zip, pendulum,
-    counting_words, mixed_units_are_refused, case_sensitive_names, i_is_a_variable, correlated_results,
-    solve_at_small_scale, small_values_differ, integral_keeps_unit, divergent_integral, temperature_difference,
-    exact_addition, constants_2022, constants_are_read_only, deep_nesting, margin_of_a_curved_formula,
-    fit_of_a_logarithm, units_as_people_write_them, bind_with_code, peak_at_the_end_of_an_interval, atomic_weights,
-    shared_cases, shared_uncertainty_cases, mcp_server, mcp_config, proxy_server,
+    version_shown, needs_nothing_installed, opens_no_connections, described_to_windows, double_click,
+    removed_commands, pendulum, counting_words, mixed_units_are_refused, case_sensitive_names, i_is_a_variable,
+    correlated_results, solve_at_small_scale, small_values_differ, integral_keeps_unit, divergent_integral,
+    temperature_difference, exact_addition, constants_2022, constants_are_read_only, deep_nesting,
+    margin_of_a_curved_formula, fit_of_a_logarithm, units_as_people_write_them, bind_with_code,
+    peak_at_the_end_of_an_interval, atomic_weights, shared_cases, shared_uncertainty_cases, mcp_server,
 ]
 
 
