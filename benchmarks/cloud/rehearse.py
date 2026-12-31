@@ -280,6 +280,7 @@ class Rehearsal:
         self.check("both sides get the same settings", {json.dumps(b["generationConfig"]["thinkingConfig"]) for b in bodies} == {'{"thinkingLevel": "medium"}'}
                    and max(brain.rooms) == 16384 and not any("tools" in b or "temperature" in b["generationConfig"] for b in bodies))
         self.check("the key travels only in its header", not any(KEY in x for x in brain.seen))
+        rows = [r for r in rows if r["verdict"] != "error"]  # without the ones that a stop left half done
         tricky = next(r for r in rows if r["id"] == hard[1] and r["side"] == "with")
         self.check("a refused request is told to the model, which corrects it", [t["ok"] for t in tricky["talk"] if "request" in t] == [False, True])
         never = next(r for r in rows if r["id"] == hard[2] and r["side"] == "with")
