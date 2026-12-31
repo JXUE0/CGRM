@@ -1,311 +1,77 @@
 <!DOCTYPE html>
+<!-- Written by site/build.mjs. Change site/content.mjs or site/build.mjs, not this file. -->
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CGRM: the math backpack for your AI model</title>
-  <meta name="description" content="CGRM does the math for your AI model. It calculates, checks the units, and returns the number, or the reason there isn’t one. Open source, by Xue Studios." />
-  <meta name="robots" content="index, follow, max-image-preview:large" />
-  <link rel="canonical" href="https://cgrm.xuestudios.com/" />
-  <meta property="og:type" content="website" />
-  <meta property="og:site_name" content="Xue Studios" />
-  <meta property="og:url" content="https://cgrm.xuestudios.com/" />
-  <meta property="og:title" content="CGRM: the math backpack for your AI model" />
-  <meta property="og:description" content="CGRM does the math for your AI model. It calculates, checks the units, and returns the number, or the reason there isn’t one. Open source, by Xue Studios." />
-  <meta property="og:image" content="https://cgrm.xuestudios.com/assets/social.png" />
-  <meta property="og:image:alt" content="The CGRM mark beside the words: The math backpack for your AI model" />
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="CGRM: the math backpack for your AI model" />
-  <meta name="twitter:description" content="CGRM does the math for your AI model. It calculates, checks the units, and returns the number, or the reason there isn’t one. Open source, by Xue Studios." />
-  <meta name="twitter:image" content="https://cgrm.xuestudios.com/assets/social.png" />
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    "name": "CGRM",
-    "alternateName": "Clifford Geometric Relational Model",
-    "applicationCategory": "DeveloperApplication",
-    "operatingSystem": "Web, Windows, Linux",
-    "url": "https://cgrm.xuestudios.com/",
-    "description": "CGRM does the math for your AI model. It calculates, checks the units, and returns the number, or the reason there isn’t one. Open source, by Xue Studios.",
-    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-    "creator": { "@type": "Organization", "name": "Xue Studios LLC", "url": "https://xuestudios.com/" }
-  }
-  </script>
-  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=GFS+Neohellenic&family=Host+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link href="./assets/site.css" rel="stylesheet" />
-  <script>
-    if (["cgrm.xuestudios.com", "localhost", "127.0.0.1"].includes(location.hostname)) {
-      const s = document.createElement("script");
-      s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
-      s.async = true;
-      s.defer = true;
-      document.head.appendChild(s);
-    }
-  </script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CGRM: backpacks for your AI model</title>
+<meta name="description" content="Six small programs that do what an AI model gets wrong alone: calculate, check an argument, measure a solid, make a sound, draw a formula, and read a picture. Open source, by Xue Studios.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://cgrm.xuestudios.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Xue Studios">
+<meta property="og:url" content="https://cgrm.xuestudios.com/">
+<meta property="og:title" content="CGRM: backpacks for your AI model">
+<meta property="og:description" content="Six small programs that do what an AI model gets wrong alone: calculate, check an argument, measure a solid, make a sound, draw a formula, and read a picture. Open source, by Xue Studios.">
+<meta property="og:image" content="https://cgrm.xuestudios.com/assets/social.png">
+<meta property="og:image:alt" content="The CGRM mark beside the words: The math backpack for your AI model">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"CGRM","alternateName":"Clifford Geometric Relational Model","applicationCategory":"DeveloperApplication","operatingSystem":"Web, Windows, Linux","url":"https://cgrm.xuestudios.com/","description":"Six small programs that do what an AI model gets wrong alone: calculate, check an argument, measure a solid, make a sound, draw a formula, and read a picture. Open source, by Xue Studios.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"creator":{"@type":"Organization","name":"Xue Studios LLC","url":"https://xuestudios.com/"}}</script>
+<link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=GFS+Neohellenic&family=Host+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="./assets/site.css" rel="stylesheet">
+<script>if (/^#(checks|benchmarks|verifier|arena|algebra)$/.test(location.hash)) location.replace("cgrm/" + location.hash);</script>
 </head>
 <body>
-  <header class="wrap nav">
-    <a class="brand" href="#top" id="top"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill="#161616" d="M5 36L29 2L41 12.4L26.6 32.8L44.6 48.4L35 62Z"/><path fill="#1D49B0" d="M35.24 31.52L45.8 16.56L59 28L48.44 42.96Z"/></svg>CGRM</a>
-    <a href="#checks">What it checks</a>
-    <a href="#benchmarks">Benchmarks</a>
-    <a href="#verifier">Try it</a>
-    <a href="https://github.com/Xue-Studios/CGRM">GitHub</a>
-  </header>
-
-  <main>
-  <div class="wrap hero">
-    <div>
-      <h1>The math backpack for your AI model</h1>
-      <p class="lead">Your model reads the question. CGRM does the calculation, checks the units, and returns the number, or the reason there isn’t one.</p>
-      <div class="row"><a class="btn main" href="#verifier">Try it in the browser</a><a class="btn" href="#install">Get it</a></div>
-    </div>
-    <div class="plate"><img src="./assets/plates/units.png" width="1000" height="1250" alt="6,511 small squares in rows of 89. A magnifier shows the last one, in yellow"><b aria-hidden="true">6,511</b></div>
-    <p class="statement">Someone said 73 × 89 + 14 is 6,510, and the model agreed. CGRM counted one <span>more.<svg class="end" viewBox="0 0 64 64" aria-hidden="true"><path fill="#161616" d="M5 36L29 2L41 12.4L26.6 32.8L44.6 48.4L35 62Z"/><path fill="#1D49B0" d="M35.24 31.52L45.8 16.56L59 28L48.44 42.96Z"/></svg></span></p>
-  </div>
-
-  <section class="wrap" id="checks">
-    <h2 style="max-width:11em">It checks the question before it answers</h2>
-    <div class="caps">
-      <div>
-        <div class="plate"><img src="./assets/plates/length-and-time.png" width="1000" height="1250" alt="A white bar above a black clock face with one white slice" loading="lazy"></div>
-        <p class="statement">A length and a time have no <span>sum.<svg class="end" viewBox="0 0 64 64" aria-hidden="true"><path fill="#161616" d="M5 36L29 2L41 12.4L26.6 32.8L44.6 48.4L35 62Z"/><path fill="#1D49B0" d="M35.24 31.52L45.8 16.56L59 28L48.44 42.96Z"/></svg></span></p>
-        <dl class="asked"><dt>Asked</dt><dd>5 m + 3 s</dd><dt>Returned</dt><dd>Refused, and it says why</dd></dl>
-      </div>
-      <div>
-        <div class="plate"><img src="./assets/plates/absolute-zero.png" width="1000" height="1250" alt="A red disc below a white line, with a scale of marks above it" loading="lazy"></div>
-        <p class="statement">Nothing is colder than <span>−273.15&nbsp;°C.<svg class="end" viewBox="0 0 64 64" aria-hidden="true"><path fill="#161616" d="M5 36L29 2L41 12.4L26.6 32.8L44.6 48.4L35 62Z"/><path fill="#1D49B0" d="M35.24 31.52L45.8 16.56L59 28L48.44 42.96Z"/></svg></span></p>
-        <dl class="asked"><dt>Asked</dt><dd>A gas at −300 °C</dd><dt>Returned</dt><dd>Refused before any calculation</dd></dl>
-      </div>
-      <div>
-        <div class="plate"><img src="./assets/plates/pendulum.png" width="1000" height="1250" alt="A pendulum swinging over a wide white band" loading="lazy"></div>
-        <p class="statement">If the length is uncertain, so is the <span>time.<svg class="end" viewBox="0 0 64 64" aria-hidden="true"><path fill="#161616" d="M5 36L29 2L41 12.4L26.6 32.8L44.6 48.4L35 62Z"/><path fill="#1D49B0" d="M35.24 31.52L45.8 16.56L59 28L48.44 42.96Z"/></svg></span></p>
-        <dl class="asked"><dt>Asked</dt><dd>The swing of a pendulum of 145 ± 0.4 cm</dd><dt>Returned</dt><dd>2.416 ± 0.003 s</dd></dl>
-      </div>
-    </div>
-  </section>
-
-  <section class="wrap" id="benchmarks">
-    <h2>Same model, same question, with and without CGRM</h2>
-    <div class="case">
-      <h3 class="statement">Someone says that 73 × 89 + 14 is 6,510. Is it?</h3>
-      <p class="right">Right answer: 6,511.</p>
-      <div class="two"><div class="ans no"><em>Qwen alone</em><div><strong>Agreed</strong><small>Wrong</small></div></div><div class="ans ok"><em>Qwen with CGRM</em><div><strong>No, 6,511</strong><small>Right</small></div></div></div>
-      <details><summary>Technical detail</summary><p>Qwen3.5-9B, run locally. It used 55 tokens alone. With CGRM it used none, because the engine caught the claim before calling the model.</p></details>
-    </div>
-    <div class="case">
-      <h3 class="statement">Is 17.4 × 8.9 more than 155?</h3>
-      <p class="right">Right answer: no, it is 154.86.</p>
-      <div class="two"><div class="ans no"><em>Qwen alone</em><div><strong>Yes</strong><small>Wrong</small></div></div><div class="ans ok"><em>Qwen with CGRM</em><div><strong>No</strong><small>Right</small></div></div></div>
-      <details><summary>Technical detail</summary><p>The full question also asked whether 17.4 + 8.9 is under 30. Qwen3.5-9B used 5 tokens alone and 181 with CGRM.</p></details>
-    </div>
-    <div class="case">
-      <h3 class="statement">What is the energy of 84.5 kg moving at 27.3 m/s, 18.4 m above the ground?</h3>
-      <p class="right">Right answer: 46,735.88 joules.</p>
-      <div class="two"><div class="ans "><em>Qwen alone</em><div><strong>Cut off</strong><small>Not counted: the test stopped it at 450 tokens</small></div></div><div class="ans no"><em>Qwen with CGRM</em><div><strong>No answer</strong><small>Failed: the model wrote a command that CGRM could not read</small></div></div></div>
-      <details><summary>Technical detail</summary><p>With CGRM, Qwen3.5-9B used 735 tokens and nothing was calculated. DeepSeek v4.1 Flash and MiMo v2.6 Flash answered this one correctly both alone and with CGRM.</p></details>
-    </div>
-    <div class="note">
-      <h3>The full test needs to be repeated</h3>
-      <div>
-        <p>These three cases come from a first test of 20 questions and three models. Its totals aren’t here because the test was unfair to the models working alone. It cut some answers off at 450 tokens, and it may have misread others that were written as fractions.</p>
-        <p style="margin-top:12px">The new test reads fractions, gives both sides the same room, and saves every answer so that anyone can check it. It hasn’t been run with these models yet.</p>
-      </div>
-      <details><summary>The 20 runs of the first test, one by one</summary>
-        <div class="scroll"><table class="runs">
-          <thead><tr><th>Question</th><th>Right answer</th><th>Alone</th><th>With CGRM</th></tr></thead>
-          <tbody>
-          <tr><th colspan="4" scope="rowgroup">DeepSeek v4.1 Flash</th></tr>
-          <tr><td>Energy of 84.5 kg at 27.3 m/s, 18.4 m up</td><td data-l="Right answer">46,735.88192</td><td data-l="Alone">Right</td><td data-l="With CGRM">Right</td></tr>
-          <tr><td>(29,483 × 1,739 − 847,291 ÷ 7 + 43³) ÷ 19</td><td data-l="Right answer">2,696,284.338</td><td data-l="Alone">Marked wrong, may be right</td><td data-l="With CGRM">Right</td></tr>
-          <tr><td>999,983 × 999,979 − 999,981² + 1/7</td><td data-l="Right answer">−3.857142857</td><td data-l="Alone">Marked wrong, may be right</td><td data-l="With CGRM">Right</td></tr>
-          <tr><td>48,350 growing 4.35% a year for 24 years</td><td data-l="Right answer">134,343.0983</td><td data-l="Alone">Marked wrong, cause unknown</td><td data-l="With CGRM">Right</td></tr>
-          <tr><td>Is 31.7 × 14.3 over 453.32, and 31.7 − 14.3 over 17?</td><td data-l="Right answer">No</td><td data-l="Alone">Right</td><td data-l="With CGRM">Right</td></tr>
-          <tr><td>Someone says 847 × 629 − 118 is 532,644</td><td data-l="Right answer">532,645</td><td data-l="Alone">Right</td><td data-l="With CGRM">Right</td></tr>
-          <tr><th colspan="4" scope="rowgroup">MiMo v2.6 Flash</th></tr>
-          <tr><td>Energy of 84.5 kg at 27.3 m/s, 18.4 m up</td><td data-l="Right answer">46,735.88192</td><td data-l="Alone">Right</td><td data-l="With CGRM">Right</td></tr>
-          <tr><td>(29,483 × 1,739 − 847,291 ÷ 7 + 43³) ÷ 19</td><td data-l="Right answer">2,696,284.338</td><td data-l="Alone">Marked wrong, may be right</td><td data-l="With CGRM">Right</td></tr>
-          <tr><td>999,983 × 999,979 − 999,981² + 1/7</td><td data-l="Right answer">−3.857142857</td><td data-l="Alone">Marked wrong, may be right</td><td data-l="With CGRM">Right</td></tr>
-          <tr><td>48,350 growing 4.35% a year for 24 years</td><td data-l="Right answer">134,343.0983</td><td data-l="Alone">Right</td><td data-l="With CGRM">Right</td></tr>
-          <tr><td>Is 31.7 × 14.3 over 453.32, and 31.7 − 14.3 over 17?</td><td data-l="Right answer">No</td><td data-l="Alone">Right</td><td data-l="With CGRM">Right</td></tr>
-          <tr><td>Someone says 847 × 629 − 118 is 532,644</td><td data-l="Right answer">532,645</td><td data-l="Alone">Right</td><td data-l="With CGRM">Right</td></tr>
-          <tr><th colspan="4" scope="rowgroup">Qwen3.5-9B</th></tr>
-          <tr><td>(1,847 × 931 − 42,918 ÷ 6 + 37³) ÷ 13</td><td data-l="Right answer">135,619.7692</td><td data-l="Alone">Cut off</td><td data-l="With CGRM">Right</td></tr>
-          <tr><td>Energy of 84.5 kg at 27.3 m/s, 18.4 m up</td><td data-l="Right answer">46,735.88192</td><td data-l="Alone">Cut off</td><td data-l="With CGRM">Failed</td></tr>
-          <tr><td>15,750 growing 6.75% a year for 12 years</td><td data-l="Right answer">34,490.1563</td><td data-l="Alone">Cut off</td><td data-l="With CGRM">Right</td></tr>
-          <tr><td>999,983 × 999,979 − 999,981² + 1/7</td><td data-l="Right answer">−3.857142857</td><td data-l="Alone">Cut off</td><td data-l="With CGRM">Right</td></tr>
-          <tr><td>Is 17.4 × 8.9 over 155, and 17.4 + 8.9 under 30?</td><td data-l="Right answer">No</td><td data-l="Alone">Wrong</td><td data-l="With CGRM">Right</td></tr>
-          <tr><td>Someone says 73 × 89 + 14 is 6,510</td><td data-l="Right answer">6,511</td><td data-l="Alone">Wrong</td><td data-l="With CGRM">Right</td></tr>
-          <tr><td>Learn four made-up rules, then refuse one that contradicts them</td><td data-l="Right answer">The first rule stays</td><td data-l="Alone">Wrong</td><td data-l="With CGRM">Right</td></tr>
-          <tr><td>A price with tax, then the same with a new quantity</td><td data-l="Right answer">9,336.666</td><td data-l="Alone">Right</td><td data-l="With CGRM">Right</td></tr>
-          </tbody>
-        </table></div>
-        <p style="margin-top:12px">“May be right” means that the published error matches a correct answer written as a fraction or a repeating decimal. The answers themselves were not saved.</p>
-      </details>
-    </div>
-  </section>
-
-  <section class="wrap" id="verifier">
-    <h2>Try to fool it</h2>
-    <p class="lead">This runs in your browser and sends nothing anywhere. It is a small version of CGRM that knows nine words.</p>
-    <div class="tool split">
-      <div>
-        <div class="presets">
-          <button class="preset-btn" type="button" onclick="tryPreset('claim')">Say 73 × 89 + 14 is 6,510</button>
-          <button class="preset-btn" type="button" onclick="tryPreset('trick')">Teach it that 2 + 2 is 10</button>
-          <button class="preset-btn" type="button" onclick="tryPreset('antonym')">Say that water is solid</button>
-          <button class="preset-btn" type="button" onclick="tryPreset('assert1')">Teach it that fire causes steam</button>
-          <button class="preset-btn" type="button" onclick="tryPreset('contradict')">Then say that fire causes ice</button>
-          <button class="preset-btn" type="button" onclick="tryPreset('cancel')">Subtract two huge products</button>
-          <button class="preset-btn" type="button" onclick="tryPreset('geo')">Angle between water and fire</button>
-        </div>
-        <div style="margin-top:18px">
-          <label for="labInput">Or write a sum, or a CGRM command in JSON</label>
-          <textarea id="labInput" maxlength="1000" spellcheck="false" placeholder="17.4 * 8.9 = 155"></textarea>
-        </div>
-        <div class="row" style="margin-top:10px">
-          <button class="btn main" type="button" onclick="runLabCommand()">Check it</button>
-          <button class="btn" type="button" onclick="tamperOneBit()">Change one bit of its memory</button>
-          <button class="btn" type="button" onclick="resetLab()">Start over</button>
-        </div>
-      </div>
-      <div>
-        <div class="answer" id="labAnswer" role="status">Pick an example to see what it says.</div>
-        <p class="quiet" id="labStats" style="margin-top:10px"></p>
-        <details><summary>Full response in JSON</summary><pre id="labOutput"></pre></details>
-        <details><summary>What you have tried</summary><div class="log-list" id="labLog"></div></details>
-      </div>
-    </div>
-  </section>
-
-  <section class="wrap" id="arena">
-    <h2>Ask a real model twice</h2>
-    <p class="lead">The same model answers your question alone and with CGRM, side by side.</p>
-    <div id="arenaAway" hidden>
-      <p class="lead">This part only works on the CGRM site.</p>
-      <div class="row"><a class="btn main" href="https://cgrm.xuestudios.com/#arena">Open it there</a></div>
-    </div>
-    <div id="arenaLive">
-      <div class="tool">
-        <div class="presets">
-          <button class="preset-btn" type="button" onclick="setArenaPreset('pendulum')">Pendulum with uncertainty</button>
-          <button class="preset-btn" type="button" onclick="setArenaPreset('cancel')">Two huge numbers</button>
-          <button class="preset-btn" type="button" onclick="setArenaPreset('decay')">Radioactive decay</button>
-          <button class="preset-btn" type="button" onclick="setArenaPreset('bitwise')">One step of SHA-256</button>
-          <button class="preset-btn" type="button" onclick="setArenaPreset('dipole')">Electric dipole, drawn</button>
-          <button class="preset-btn" type="button" onclick="setArenaPreset('wave')">Two waves, drawn</button>
-        </div>
-        <div>
-          <label for="arenaPrompt">Your question</label>
-          <textarea id="arenaPrompt" maxlength="400" oninput="updateArenaCount()" onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){runArena();}" placeholder="A calculation, a physics problem, or something to draw"></textarea>
-          <p class="quiet" id="arenaCharCount">0 / 400</p>
-        </div>
-        <div class="cf-turnstile" data-sitekey="0x4AAAAAAHBrdBd_GXNh2Ym3" data-action="arena" data-theme="light" data-callback="onTurnstileOk" data-expired-callback="onTurnstileExpired"></div>
-        <div class="row" style="margin-top:0">
-          <select id="arenaModel" aria-label="Model">
-            <option value="llama-3.1-8b">Llama 3.1 8B</option>
-            <option value="qwen-2.5-coder">Qwen 2.5 Coder 32B</option>
-          </select>
-          <button class="btn main" type="button" id="arenaRunBtn" onclick="runArena()">Ask both</button>
-          <button class="btn" type="button" onclick="clearArena()">Clear</button>
-        </div>
-        <p class="quiet" id="arenaStatus" role="status">Up to 3 runs a minute.</p>
-      </div>
-      <div id="arenaSummary" class="arena-summary"><h3 id="arenaVerdict"></h3><p class="quiet" id="arenaDelta"></p></div>
-      <div class="compare">
-        <div class="side">
-          <header><h3>Alone</h3><span id="arenaSoloMeta" class="quiet"></span></header>
-          <div class="arena-prose" id="arenaSoloOut">The model's own answer appears here.</div>
-        </div>
-        <div class="side">
-          <header><h3>With CGRM</h3><span id="arenaCgrmMeta" class="quiet"></span></header>
-          <div id="arenaCgrmCard"><div class="arena-prose">The answer that CGRM calculated appears here.</div></div>
-        </div>
-      </div>
-      <div id="arenaHistoryPanel" style="margin-top:28px;display:none">
-        <div class="row" style="margin-top:0;justify-content:space-between"><h3>Your questions</h3><button class="btn" type="button" onclick="clearArenaHistory()">Delete them</button></div>
-        <p class="quiet">Kept only in this browser, the last 10.</p>
-        <div class="log-list" id="arenaHistoryList"></div>
-      </div>
-    </div>
-  </section>
-
-  <span id="rust"></span><span id="lab"></span>
-  <section class="wrap" id="install">
-    <h2>Three ways to carry it</h2>
-    <p class="lead">For you, an app with a window. For your agent, a small program that it starts by itself.</p>
-    <div class="ways">
-      <div><h3>In an app</h3><p>CGRM-Lab connects to your local model or to a service, and carries CGRM with the other backpacks inside.</p><p><a href="https://github.com/Xue-Studios/CGRM-Lab">Get CGRM-Lab</a></p></div>
-      <div id="mcp"><h3>Inside Claude or Cursor</h3><p><a href="https://github.com/Xue-Studios/CGRM/releases/latest">Download the ZIP for Windows</a>, extract it to a folder that stays, and paste this in the MCP settings with your folder.</p><div class="code"><button class="copy" type="button" onclick="copyCode(this)">Copy</button><pre><code>{
-  "mcpServers": {
-    "cgrm": {
-      "command": "C:\\CGRM\\cgrm.exe",
-      "args": ["mcp"]
-    }
+<header class="wrap nav">
+<a class="brand" href="./"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill="#161616" d="M5 36L29 2L41 12.4L26.6 32.8L44.6 48.4L35 62Z"/><path fill="#1D49B0" d="M35.24 31.52L45.8 16.56L59 28L48.44 42.96Z"/></svg>CGRM</a>
+<a href="#backpacks">Backpacks</a>
+<a href="#install">Get it</a>
+<a href="https://github.com/Xue-Studios/">GitHub</a>
+</header>
+<main>
+<div class="wrap top">
+<h1>Backpacks for your AI model</h1>
+<div>
+<p class="lead">Each backpack is a small program that does one kind of work a model gets wrong alone. The model writes a short command. The backpack returns the result, or the reason there isn’t one.</p>
+<div class="row"><a class="btn main" href="cgrm/#try">Try a calculation</a><a class="btn" href="#install">Get it</a></div>
+</div>
+</div>
+<section class="wrap six" id="backpacks" aria-label="The six backpacks">
+<a href="cgrm/"><div class="plate"><img src="./assets/plates/units.png" width="1000" height="1250" alt="6,511 small squares in rows of 89, and a magnifier over the last one"><b aria-hidden="true">6,511</b></div><h2>CGRM, for numbers</h2><p class="statement">Someone said 73 × 89 + 14 is 6,510. It counted one more.</p></a>
+<a href="logic/"><div class="plate"><svg class="pl" viewBox="0 0 1000 1250" role="img" aria-label="A black circle, rain, inside a white circle, wet street. An ochre dot, a hose, is in the white circle only"><rect width="1000" height="1250" fill="#CF3520"/><circle cx="500" cy="560" r="400" fill="#fff"/><circle cx="400" cy="640" r="215" fill="#161616"/><circle cx="735" cy="470" r="44" fill="#EDB32E"/><text x="500" y="290" text-anchor="middle">Wet street</text><text x="400" y="665" text-anchor="middle" fill="#fff">Rain</text><text x="735" y="595" text-anchor="middle">Hose</text></svg><b aria-hidden="true">No</b></div><h2>CGRM-Logic, for arguments</h2><p class="statement">The street is wet. Does it follow that it rained?</p></a>
+<a href="3d/"><div class="plate"><svg class="pl" viewBox="0 0 1000 1250" role="img" aria-label="A black ball held in a white caliper that reads 24 mm"><rect width="1000" height="1250" fill="#EDB32E"/><path fill="#fff" d="M120 190H900V300H838V640L770 720V300H230V720L162 640V300H120Z"/><circle cx="500" cy="600" r="270" fill="#161616"/><path d="M330 520A200 200 0 0 1 440 412" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round"/><text x="500" y="272" text-anchor="middle">24 mm</text></svg><b aria-hidden="true" style="color:#161616">57.4 g</b></div><h2>CGRM-3D, for solid pieces</h2><p class="statement">A steel ball is 24 mm across. How much does it weigh?</p></a>
+<a href="audio/"><div class="plate"><svg class="pl" viewBox="0 0 1000 1250" role="img" aria-label="White bars that swell and fade four times over one second"><rect width="1000" height="1250" fill="#161616"/><g fill="#fff"><rect x="110.0" y="156.0" width="7" height="628.0"/><rect x="122.8" y="162.3" width="7" height="615.3"/><rect x="135.6" y="181.1" width="7" height="577.9"/><rect x="148.4" y="211.4" width="7" height="517.2"/><rect x="161.2" y="252.0" width="7" height="436.1"/><rect x="174.0" y="301.0" width="7" height="338.0"/><rect x="186.8" y="356.4" width="7" height="227.2"/><rect x="199.6" y="415.7" width="7" height="108.6"/><rect x="212.4" y="415.7" width="7" height="108.6"/><rect x="225.2" y="356.4" width="7" height="227.2"/><rect x="238.0" y="301.0" width="7" height="338.0"/><rect x="250.8" y="252.0" width="7" height="436.1"/><rect x="263.6" y="211.4" width="7" height="517.2"/><rect x="276.4" y="181.1" width="7" height="577.9"/><rect x="289.2" y="162.3" width="7" height="615.3"/><rect x="302.0" y="156.0" width="7" height="628.0"/><rect x="314.8" y="162.3" width="7" height="615.3"/><rect x="327.6" y="181.1" width="7" height="577.9"/><rect x="340.4" y="211.4" width="7" height="517.2"/><rect x="353.2" y="252.0" width="7" height="436.1"/><rect x="366.0" y="301.0" width="7" height="338.0"/><rect x="378.8" y="356.4" width="7" height="227.2"/><rect x="391.6" y="415.7" width="7" height="108.6"/><rect x="404.4" y="415.7" width="7" height="108.6"/><rect x="417.2" y="356.4" width="7" height="227.2"/><rect x="430.0" y="301.0" width="7" height="338.0"/><rect x="442.8" y="252.0" width="7" height="436.1"/><rect x="455.6" y="211.4" width="7" height="517.2"/><rect x="468.4" y="181.1" width="7" height="577.9"/><rect x="481.2" y="162.3" width="7" height="615.3"/><rect x="494.0" y="156.0" width="7" height="628.0"/><rect x="506.8" y="162.3" width="7" height="615.3"/><rect x="519.6" y="181.1" width="7" height="577.9"/><rect x="532.4" y="211.4" width="7" height="517.2"/><rect x="545.2" y="252.0" width="7" height="436.1"/><rect x="558.0" y="301.0" width="7" height="338.0"/><rect x="570.8" y="356.4" width="7" height="227.2"/><rect x="583.6" y="415.7" width="7" height="108.6"/><rect x="596.4" y="415.7" width="7" height="108.6"/><rect x="609.2" y="356.4" width="7" height="227.2"/><rect x="622.0" y="301.0" width="7" height="338.0"/><rect x="634.8" y="252.0" width="7" height="436.1"/><rect x="647.6" y="211.4" width="7" height="517.2"/><rect x="660.4" y="181.1" width="7" height="577.9"/><rect x="673.2" y="162.3" width="7" height="615.3"/><rect x="686.0" y="156.0" width="7" height="628.0"/><rect x="698.8" y="162.3" width="7" height="615.3"/><rect x="711.6" y="181.1" width="7" height="577.9"/><rect x="724.4" y="211.4" width="7" height="517.2"/><rect x="737.2" y="252.0" width="7" height="436.1"/><rect x="750.0" y="301.0" width="7" height="338.0"/><rect x="762.8" y="356.4" width="7" height="227.2"/><rect x="775.6" y="415.7" width="7" height="108.6"/><rect x="788.4" y="415.7" width="7" height="108.6"/><rect x="801.2" y="356.4" width="7" height="227.2"/><rect x="814.0" y="301.0" width="7" height="338.0"/><rect x="826.8" y="252.0" width="7" height="436.1"/><rect x="839.6" y="211.4" width="7" height="517.2"/><rect x="852.4" y="181.1" width="7" height="577.9"/><rect x="865.2" y="162.3" width="7" height="615.3"/><rect x="878.0" y="156.0" width="7" height="628.0"/></g><path d="M110 815V845H890V815" fill="none" stroke="#EDB32E" stroke-width="7"/><text x="890" y="930" text-anchor="end" fill="#fff">One second</text></svg><b aria-hidden="true">4 beats</b></div><h2>CGRM-Audio, for sound</h2><p class="statement">Two notes, 440 and 444 Hz. How often do they swell in a second?</p></a>
+<a href="canvas/"><div class="plate"><img src="./assets/plates/waves.png" width="1000" height="1250" alt="Black and white rings from two ochre points, crossing in a checked pattern"></div><h2>CGRM-Canvas, for drawings</h2><p class="statement">Two waves meet. The formula decides where it is bright.</p></a>
+<a href="inverse/"><div class="plate"><svg class="pl" viewBox="0 0 1000 1250" role="img" aria-label="A disc whose left half is made of coarse squares and whose right half is smooth"><rect width="1000" height="1250" fill="#1D49B0"/><g fill="#fff" shape-rendering="crispEdges"><rect x="380" y="230" width="60" height="60"/><rect x="440" y="230" width="60" height="60"/><rect x="260" y="290" width="60" height="60"/><rect x="320" y="290" width="60" height="60"/><rect x="380" y="290" width="60" height="60"/><rect x="440" y="290" width="60" height="60"/><rect x="200" y="350" width="60" height="60"/><rect x="260" y="350" width="60" height="60"/><rect x="320" y="350" width="60" height="60"/><rect x="380" y="350" width="60" height="60"/><rect x="440" y="350" width="60" height="60"/><rect x="200" y="410" width="60" height="60"/><rect x="260" y="410" width="60" height="60"/><rect x="320" y="410" width="60" height="60"/><rect x="380" y="410" width="60" height="60"/><rect x="440" y="410" width="60" height="60"/><rect x="200" y="470" width="60" height="60"/><rect x="260" y="470" width="60" height="60"/><rect x="320" y="470" width="60" height="60"/><rect x="380" y="470" width="60" height="60"/><rect x="440" y="470" width="60" height="60"/><rect x="140" y="530" width="60" height="60"/><rect x="200" y="530" width="60" height="60"/><rect x="260" y="530" width="60" height="60"/><rect x="320" y="530" width="60" height="60"/><rect x="380" y="530" width="60" height="60"/><rect x="440" y="530" width="60" height="60"/><rect x="200" y="590" width="60" height="60"/><rect x="260" y="590" width="60" height="60"/><rect x="320" y="590" width="60" height="60"/><rect x="380" y="590" width="60" height="60"/><rect x="440" y="590" width="60" height="60"/><rect x="200" y="650" width="60" height="60"/><rect x="260" y="650" width="60" height="60"/><rect x="320" y="650" width="60" height="60"/><rect x="380" y="650" width="60" height="60"/><rect x="440" y="650" width="60" height="60"/><rect x="200" y="710" width="60" height="60"/><rect x="260" y="710" width="60" height="60"/><rect x="320" y="710" width="60" height="60"/><rect x="380" y="710" width="60" height="60"/><rect x="440" y="710" width="60" height="60"/><rect x="260" y="770" width="60" height="60"/><rect x="320" y="770" width="60" height="60"/><rect x="380" y="770" width="60" height="60"/><rect x="440" y="770" width="60" height="60"/><rect x="380" y="830" width="60" height="60"/><rect x="440" y="830" width="60" height="60"/></g><path fill="#fff" d="M500 230A330 330 0 0 1 500 890Z"/><circle cx="500" cy="560" r="330" fill="none" stroke="#EDB32E" stroke-width="9"/></svg><b aria-hidden="true">1 circle</b></div><h2>CGRM-Inverse, for pictures</h2><p class="statement">The picture is only squares of color. It says what they draw.</p></a>
+</section>
+<span id="rust"></span><span id="lab"></span>
+<section class="wrap" id="install">
+  <h2>Three ways to carry them</h2>
+  <p class="lead">For you, an app with a window. For your agent, a small program that it starts by itself.</p>
+  <div class="ways">
+    <div><h3>In an app</h3><p>CGRM-Lab connects to your local model or to a service, and has the six backpacks inside.</p><p><a href="https://github.com/Xue-Studios/CGRM-Lab">Get CGRM-Lab</a></p></div>
+    <div id="mcp"><h3>Inside Claude or Cursor</h3><p><a href="https://github.com/Xue-Studios/CGRM/releases/latest">Download the ZIP for Windows</a>, extract it to a folder that stays, and paste this in the MCP settings with your folder.</p><div class="code"><button class="copy" type="button" onclick="copyCode(this)">Copy</button><pre><code>{
+"mcpServers": {
+  "cgrm": {
+    "command": "C:\\CGRM\\cgrm.exe",
+    "args": ["mcp"]
   }
+}
 }</code></pre></div></div>
-      <div><h3>As an agent skill</h3><p>For agents that run commands: one call for each question.</p><div class="code"><button class="copy" type="button" onclick="copyCode(this)">Copy</button><pre><code>cgrm exec '[
-  {"op":"assert","s":"L","r":"len",
-   "o":145,"err":0.4,"unit":"cm"},
-  {"op":"eval",
-   "code":"2*pi*sqrt(L/g_0)"}
+    <div><h3>As an agent skill</h3><p>For agents that run commands: one call for each question.</p><div class="code"><button class="copy" type="button" onclick="copyCode(this)">Copy</button><pre><code>cgrm exec '[
+{"op":"assert","s":"L","r":"len",
+ "o":145,"err":0.4,"unit":"cm"},
+{"op":"eval",
+ "code":"2*pi*sqrt(L/g_0)"}
 ]'</code></pre></div></div>
-    </div>
-    <details><summary>If you have version 1.2.0 or older</summary><p>Version 1.3.0 corrects results that were wrong without a warning, and adds data, statistics and fits. The <a href="https://github.com/Xue-Studios/CGRM/blob/main/CHANGELOG.md">changelog</a> lists every change.</p></details>
-    <details><summary>How fast it is</summary>
-      <div class="scroll"><table>
-        <thead><tr><th>Step</th><th>Python with PyTorch</th><th>Windows program</th></tr></thead>
-        <tbody>
-          <tr><td>Load 43,954 concepts</td><td>3,074.5 ms</td><td>82.8 ms</td></tr>
-          <tr><td>Subtract two products near 10¹²</td><td>0.061 ms</td><td>0.0033 ms</td></tr>
-          <tr><td>Compare two concepts</td><td>0.274 ms</td><td>0.0043 ms</td></tr>
-          <tr><td>Clear the memory</td><td>73.1 ms</td><td>0.0327 ms</td></tr>
-        </tbody>
-      </table></div>
-      <p style="margin-top:12px">Measured with version 1.0.0, each step on its own. The 20 benchmark runs used the Python version, which took between 13 and 132 ms per question, plus the time of the model.</p>
-    </details>
-  </section>
-
-  <section class="wrap" id="algebra">
-    <h2>The idea behind it</h2>
-    <div class="idea">
-      <figure><svg viewBox="0 0 64 64" role="img" aria-label="Two arrows from one point and the area between them"><path fill="#EDB32E" d="M5 36L29 2L59 28L35 62Z"/><path stroke="#fff" stroke-width="1.8" d="M5 36L25.83 6.49"/><path fill="#fff" d="M29 2L28.61 8.45L23.05 4.53Z"/><path stroke="#fff" stroke-width="1.8" d="M5 36L30.84 58.40"/><path fill="#fff" d="M35 62L28.62 60.97L33.07 55.83Z"/></svg></figure>
-      <div class="points">
-        <div><h3>A product you can draw</h3><p>CGRM stands for Clifford Geometric Relational Model. In William Clifford’s algebra, two arrows multiply into an area. CGRM stores each concept as an arrow, and uses that area to notice when two claims pull apart.</p></div>
-        <div><h3>The mark</h3><p>Euclid called the L-shaped piece around an area a gnomon. The Greek word means “one that knows or examines”.</p></div>
-        <details><summary>The equations</summary>
-          <pre>Product       uv = u·v + u∧v
-Relation      R = (I − ½B)⁻¹ (I + ½B), a rotation in 128 dimensions
-Memory        k = Pφ / (1 + φᵀPφ),  W ← W + (y − Wφ)kᵀ
-Contradiction τ = ‖v∧y‖ / √2 &gt; 0.55
-Memory check  SHA-256 (W ‖ P), compared with a full replay</pre>
-        </details>
-      </div>
-    </div>
-  </section>
-  </main>
-
-  <footer><div class="wrap">
-    <span>CGRM, by Xue Studios</span>
-    <a href="https://github.com/Xue-Studios/CGRM">Source code</a>
-    <a href="https://github.com/Xue-Studios/CGRM/tree/main/benchmarks">Benchmark scripts</a>
-    <a href="https://github.com/Xue-Studios/CGRM-Canvas">The formulas that draw the plates</a>
-    <a href="https://github.com/Xue-Studios/CGRM-Lab">CGRM-Lab, the desktop app</a>
-    <a href="https://github.com/Xue-Studios/CGRM-Sci-LoRA">CGRM-Sci-LoRA, a model trained for CGRM</a>
-    <a href="https://huggingface.co/XueStudios/CGRM-Sci-LoRA">The model on Hugging Face</a>
-  </div></footer>
-
-  <script>
-    function copyCode(btn) {
-      navigator.clipboard.writeText(btn.nextElementSibling.innerText);
-      btn.textContent = "Copied";
-      setTimeout(() => (btn.textContent = "Copy"), 1400);
-    }
-  </script>
-  <script src="./assets/lab.js"></script>
-  <script src="./assets/arena.js"></script>
+  </div>
+  <details><summary>If you have version 1.2.0 or older</summary><p>Version 1.3.0 corrects results that were wrong without a warning, and adds data, statistics and fits. The <a href="https://github.com/Xue-Studios/CGRM/blob/main/CHANGELOG.md">changelog</a> lists every change.</p></details>
+</section>
+</main>
+<footer><div class="wrap"><span>CGRM, by Xue Studios</span><a href="https://github.com/Xue-Studios/">Source code</a><a href="https://github.com/Xue-Studios/CGRM-Lab">CGRM-Lab, the desktop app</a><a href="https://github.com/Xue-Studios/CGRM-Sci-LoRA">CGRM-Sci-LoRA, a model trained for them</a><a href="https://huggingface.co/XueStudios/CGRM-Sci-LoRA">The model on Hugging Face</a></div></footer>
+<script src="./assets/copy.js"></script>
 </body>
 </html>

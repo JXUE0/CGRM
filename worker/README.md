@@ -1,6 +1,6 @@
 # Website Worker
 
-`index.js` serves `/api/arena`, the live comparison at [cgrm.xuestudios.com](https://cgrm.xuestudios.com/#arena). Everything else is the static site in `docs/`.
+`index.js` serves `/api/arena`, the live comparison at [cgrm.xuestudios.com](https://cgrm.xuestudios.com/cgrm/#arena). Everything else is the static site in `docs/`.
 
 It has no calculation rules of its own. `cgrm_engine.wasm` is the Rust engine in `cgrm-rs`, the same one as in the `cgrm` program and its MCP server. The model's instructions take what the engine accepts from it too (`cgrm-rs/src/guide.rs`), so a new function needs no change here.
 

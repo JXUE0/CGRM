@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<!-- Written by site/build.mjs. Change site/content.mjs or site/build.mjs, not this file. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CGRM-Canvas: drawings and plots for your AI model</title>
+<meta name="description" content="CGRM-Canvas draws the formula that your AI model writes, and plots data with its units and its best line. Try it in your browser.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://cgrm.xuestudios.com/canvas/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Xue Studios">
+<meta property="og:url" content="https://cgrm.xuestudios.com/canvas/">
+<meta property="og:title" content="CGRM-Canvas: drawings and plots for your AI model">
+<meta property="og:description" content="CGRM-Canvas draws the formula that your AI model writes, and plots data with its units and its best line. Try it in your browser.">
+<meta property="og:image" content="https://cgrm.xuestudios.com/assets/social.png">
+<meta property="og:image:alt" content="The CGRM mark beside the words: The math backpack for your AI model">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=GFS+Neohellenic&family=Host+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="../assets/site.css" rel="stylesheet">
+</head>
+<body>
+<header class="wrap nav">
+<a class="brand" href="../"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill="#161616" d="M5 36L29 2L41 12.4L26.6 32.8L44.6 48.4L35 62Z"/><path fill="#1D49B0" d="M35.24 31.52L45.8 16.56L59 28L48.44 42.96Z"/></svg>CGRM-Canvas</a>
+<a href="#try">Try it</a>
+<a href="#tests">Tests</a>
+<a href="#limits">Limits</a>
+<a class="wide" href="../">All backpacks</a>
+</header>
+<main>
+<div class="wrap hero">
+<div><h1>Canvas draws the formula</h1><p class="lead">Your model writes a formula. CGRM-Canvas works out the color of every point from it, and plots your data with its units and its best line.</p><div class="row"><a class="btn main" href="#try">Try it</a><a class="btn" href="#tests">See its tests</a></div></div>
+<div class="plate"><img src="../assets/plates/waves.png" width="1000" height="1250" alt="Black and white rings from two ochre points, crossing in a checked pattern"></div>
+<p class="statement">Two waves meet. Nobody drew these rings: the formula decides where it is <span>bright.<svg class="end" viewBox="0 0 64 64" aria-hidden="true"><path fill="#161616" d="M5 36L29 2L41 12.4L26.6 32.8L44.6 48.4L35 62Z"/><path fill="#1D49B0" d="M35.24 31.52L45.8 16.56L59 28L48.44 42.96Z"/></svg></span></p>
+</div>
+<section class="wrap" id="try">
+<h2>Give it a formula to draw</h2>
+<p class="lead">Your browser draws it as you ask. x and y are the place of each point, with 0 in the center, and r, g and b are its color.</p>
+<div class="tool split">
+<div>
+<div class="presets"><button class="preset-btn" type="button" data-e="0" aria-pressed="true">Two waves</button><button class="preset-btn" type="button" data-e="1" aria-pressed="false">A ring</button><button class="preset-btn" type="button" data-e="2" aria-pressed="false">A sun and a planet</button><button class="preset-btn" type="button" data-e="3" aria-pressed="false">A six-petal flower</button><button class="preset-btn" type="button" data-e="4" aria-pressed="false">A formula with a mistake</button></div>
+<label for="formula" style="margin-top:18px">The formula</label>
+<textarea id="formula" class="code" rows="6" maxlength="1500" spellcheck="false" autocapitalize="off">a = hypot(x + 0.5, y)
+b1 = hypot(x - 0.5, y)
+w = sin(45*a) + sin(45*b1)
+r = step(0, w); g = r; b = r</textarea>
+<div class="row" style="margin-top:10px"><button class="btn main" type="button" id="paint">Draw it</button></div>
+</div>
+<div><div class="stage"><canvas id="pic" width="640" height="480" role="img" aria-label="The picture that the formula draws"></canvas></div><p class="oops" id="oops" role="status"></p></div>
+</div>
+<script type="application/json" id="examples">[["Two waves","a = hypot(x + 0.5, y)\nb1 = hypot(x - 0.5, y)\nw = sin(45*a) + sin(45*b1)\nr = step(0, w); g = r; b = r"],["A ring","d = abs(hypot(x, y) - 0.7)\nm = 1 - smoothstep(0.045, 0.055, d)\nr = m; g = m; b = m"],["A sun and a planet","sun = step(hypot(x, y), 0.3)\nblue = step(hypot(x - 1, y), 0.1)\nr = sun*0.93 + blue*0.11\ng = sun*0.7 + blue*0.29\nb = sun*0.18 + blue*0.69"],["A six-petal flower","a = atan2(y, x)\nm = step(hypot(x, y), 0.55 + 0.3*cos(6*a))\nr = m; g = m; b = m"],["A formula with a mistake","m = circl(x, y, 0.5)\nr = m; g = m; b = m"]]</script>
+</section>
+<section class="wrap" id="checks">
+<h2 style="max-width:11em">It plots what is there</h2>
+<div class="caps"><div><div class="plate"><svg class="pl" viewBox="0 0 1000 1250" role="img" aria-label="A white wave that grows from left to right, on two thin axes"><rect width="1000" height="1250" fill="#1D49B0"/><path d="M90 130V920M90 500H910" stroke="#fff" stroke-opacity=".5" stroke-width="7"/><path d="M90.0 500.0L94.1 498.1L98.2 496.2L102.3 494.4L106.4 492.6L110.5 490.8L114.6 489.1L118.7 487.5L122.8 486.0L126.9 484.6L131.0 483.3L135.1 482.2L139.2 481.2L143.3 480.3L147.4 479.7L151.5 479.1L155.6 478.8L159.7 478.7L163.8 478.7L167.9 479.0L172.0 479.5L176.1 480.1L180.2 481.0L184.3 482.1L188.4 483.5L192.5 485.0L196.6 486.8L200.7 488.8L204.8 491.0L208.9 493.4L213.0 496.0L217.1 498.8L221.2 501.8L225.3 505.0L229.4 508.3L233.5 511.9L237.6 515.5L241.7 519.4L245.8 523.3L249.9 527.4L254.0 531.6L258.1 535.9L262.2 540.3L266.3 544.7L270.4 549.2L274.5 553.7L278.6 558.2L282.7 562.8L286.8 567.3L290.9 571.7L295.0 576.1L299.1 580.4L303.2 584.7L307.3 588.8L311.4 592.8L315.5 596.6L319.6 600.3L323.7 603.7L327.8 607.0L331.9 610.0L336.0 612.9L340.1 615.4L344.2 617.7L348.3 619.7L352.4 621.4L356.5 622.8L360.6 623.8L364.7 624.5L368.8 624.9L372.9 624.9L377.0 624.5L381.1 623.8L385.2 622.7L389.3 621.2L393.4 619.2L397.5 616.9L401.6 614.2L405.7 611.1L409.8 607.6L413.9 603.7L418.0 599.4L422.1 594.6L426.2 589.6L430.3 584.1L434.4 578.2L438.5 572.0L442.6 565.5L446.7 558.6L450.8 551.4L454.9 543.9L459.0 536.0L463.1 528.0L467.2 519.6L471.3 511.0L475.4 502.2L479.5 493.2L483.6 484.0L487.7 474.7L491.8 465.3L495.9 455.7L500.0 446.1L504.1 436.4L508.2 426.7L512.3 417.1L516.4 407.4L520.5 397.8L524.6 388.3L528.7 379.0L532.8 369.8L536.9 360.7L541.0 351.9L545.1 343.3L549.2 335.0L553.3 326.9L557.4 319.2L561.5 311.8L565.6 304.8L569.7 298.2L573.8 292.1L577.9 286.3L582.0 281.1L586.1 276.3L590.2 272.1L594.3 268.4L598.4 265.2L602.5 262.6L606.6 260.6L610.7 259.2L614.8 258.5L618.9 258.3L623.0 258.8L627.1 259.9L631.2 261.7L635.3 264.1L639.4 267.2L643.5 270.9L647.6 275.3L651.7 280.4L655.8 286.1L659.9 292.5L664.0 299.5L668.1 307.1L672.2 315.3L676.3 324.1L680.4 333.6L684.5 343.5L688.6 354.1L692.7 365.1L696.8 376.7L700.9 388.7L705.0 401.2L709.1 414.1L713.2 427.4L717.3 441.1L721.4 455.1L725.5 469.4L729.6 484.0L733.7 498.8L737.8 513.8L741.9 529.0L746.0 544.2L750.1 559.6L754.2 575.0L758.3 590.3L762.4 605.7L766.5 620.9L770.6 636.1L774.7 651.0L778.8 665.8L782.9 680.3L787.0 694.4L791.1 708.3L795.2 721.8L799.3 734.9L803.4 747.5L807.5 759.6L811.6 771.2L815.7 782.3L819.8 792.7L823.9 802.5L828.0 811.6L832.1 820.0L836.2 827.7L840.3 834.7L844.4 840.8L848.5 846.1L852.6 850.7L856.7 854.3L860.8 857.1L864.9 859.0L869.0 860.0L873.1 860.1L877.2 859.2L881.3 857.4L885.4 854.7L889.5 851.1L893.6 846.5L897.7 841.0L901.8 834.5L905.9 827.1L910.0 818.8" fill="none" stroke="#fff" stroke-width="22" stroke-linejoin="round"/></svg></div><p class="statement">The curve is the function, at every point.</p><dl class="asked"><dt>Asked</dt><dd>The graph of x·cos(x) from 0 to 10</dd><dt>Returned</dt><dd>The curve, with both axes numbered</dd></dl></div>
+<div><div class="plate"><svg class="pl" viewBox="0 0 1000 1250" role="img" aria-label="Four black dots close to a white line that climbs"><rect width="1000" height="1250" fill="#EDB32E"/><path d="M110 200V940H890" fill="none" stroke="#161616" stroke-width="9"/><path d="M126 856.4L874 203.60000000000002" stroke="#fff" stroke-width="20"/><circle cx="170" cy="820" r="30" fill="#161616"/><circle cx="390" cy="630" r="30" fill="#161616"/><circle cx="610" cy="420" r="30" fill="#161616"/><circle cx="830" cy="250" r="30" fill="#161616"/></svg></div><p class="statement">Four readings, and the line that fits them best.</p><dl class="asked"><dt>Asked</dt><dd>Plot these levels with their best line</dd><dt>Returned</dt><dd>A slope of 0.0096 ± 0.0003 m/s</dd></dl></div>
+<div><div class="plate"><svg class="pl" viewBox="0 0 1000 1250" role="img" aria-label="A curve on two axes, and an empty dashed box with the letter y"><rect width="1000" height="1250" fill="#CF3520"/><path d="M170 200V900H890" fill="none" stroke="#fff" stroke-width="9"/><path d="M170.0 300.0L178.7 329.3L187.4 357.1L196.1 383.6L204.8 408.8L213.5 432.7L222.2 455.5L230.9 477.2L239.6 497.8L248.3 517.4L257.0 536.1L265.7 553.8L274.4 570.7L283.1 586.8L291.8 602.0L300.5 616.6L309.2 630.4L317.9 643.6L326.6 656.1L335.3 668.0L344.0 679.3L352.7 690.0L361.4 700.3L370.1 710.0L378.8 719.3L387.5 728.1L396.2 736.5L404.9 744.5L413.6 752.0L422.3 759.3L431.0 766.1L439.7 772.7L448.4 778.9L457.1 784.8L465.8 790.4L474.5 795.7L483.2 800.8L491.9 805.7L500.6 810.3L509.3 814.6L518.0 818.8L526.7 822.8L535.4 826.5L544.1 830.1L552.8 833.5L561.5 836.8L570.2 839.8L578.9 842.8L587.6 845.6L596.3 848.2L605.0 850.7L613.7 853.2L622.4 855.4L631.1 857.6L639.8 859.7L648.5 861.6L657.2 863.5L665.9 865.3L674.6 867.0L683.3 868.6L692.0 870.1L700.7 871.6L709.4 873.0L718.1 874.3L726.8 875.5L735.5 876.7L744.2 877.9L752.9 878.9L761.6 880.0L770.3 881.0L779.0 881.9L787.7 882.8L796.4 883.6L805.1 884.4L813.8 885.2L822.5 885.9L831.2 886.6L839.9 887.2L848.6 887.9L857.3 888.4L866.0 889.0" fill="none" stroke="#fff" stroke-width="20"/><rect x="560" y="330" width="250" height="150" fill="none" stroke="#EDB32E" stroke-width="9" stroke-dasharray="24 18"/><text x="685" y="425" text-anchor="middle" fill="#fff">y</text></svg></div><p class="statement">A name that is on no axis is refused.</p><dl class="asked"><dt>Asked</dt><dd>Call the axis “y”, when the formula has no y</dd><dt>Returned</dt><dd>Refused, with how to write it</dd></dl></div></div>
+</section>
+<section class="wrap" id="tests">
+<h2>Its own tests</h2>
+<p class="lead">12 pictures asked for in English and Spanish. A drawing is right when the colors at fixed points are, and a plot when its curve and its line are.</p>
+<ul class="asks"><li><h3>Drawings</h3><p>8 questions</p><q>Draw a white ring around the center, 0.7 in radius and 0.1 thick, with nothing inside, on black.</q></li>
+<li><h3>Plots</h3><p>4 questions</p><q>Show me the graph of y = x*cos(x) from x = 0 to x = 10.</q></li></ul>
+</section>
+<section class="wrap" id="limits">
+<h2>What it can’t do yet</h2>
+<div class="lims"><div><h3>Fix the formula</h3><p>If the model writes the ring inside out, you get it inside out.</p></div>
+<div><h3>Draw forces or circuits</h3><p>It has plots and pictures from formulas. Diagrams with their own symbols are not there yet.</p></div>
+<div><h3>Know if the data are true</h3><p>It plots what you give it.</p></div>
+<div><h3>Tell a radius from a red</h3><p>The letter r sets the red of each point. A formula that also uses it as a radius can come out in the wrong color.</p></div></div>
+</section>
+</main>
+<footer><div class="wrap"><span>CGRM-Canvas, by Xue Studios</span><a href="https://github.com/Xue-Studios/CGRM-Canvas">Source code</a><a href="../">All backpacks</a></div></footer>
+<script src="../assets/canvas-formula.js"></script>
+<script src="../assets/canvas-page.js"></script>
+</body>
+</html>

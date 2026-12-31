@@ -1,0 +1,31 @@
+[package]
+name = "cgrm-packs"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+exclude = ["CGRM-Logic", "CGRM-3D", "CGRM-Audio", "CGRM-Inverse"]
+
+[features]
+logic = ["cgrm-logic"]
+solid = ["cgrm-3d"]
+audio = ["cgrm-audio"]
+inverse = ["cgrm-inverse"]
+
+[dependencies]
+cgrm-logic = { path = "CGRM-Logic", optional = true }
+cgrm-3d = { path = "CGRM-3D", optional = true }
+cgrm-audio = { path = "CGRM-Audio", optional = true }
+cgrm-inverse = { path = "CGRM-Inverse", optional = true }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+
+[profile.web]
+inherits = "release"
+opt-level = 3
+lto = "fat"
+panic = "abort"
+codegen-units = 1
+strip = true

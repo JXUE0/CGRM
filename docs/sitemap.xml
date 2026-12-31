@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>https://cgrm.xuestudios.com/</loc>
-    <lastmod>2026-12-30</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>1.0</priority>
-  </url>
+  <url><loc>https://cgrm.xuestudios.com/</loc></url>
+  <url><loc>https://cgrm.xuestudios.com/cgrm/</loc></url>
+  <url><loc>https://cgrm.xuestudios.com/logic/</loc></url>
+  <url><loc>https://cgrm.xuestudios.com/3d/</loc></url>
+  <url><loc>https://cgrm.xuestudios.com/audio/</loc></url>
+  <url><loc>https://cgrm.xuestudios.com/canvas/</loc></url>
+  <url><loc>https://cgrm.xuestudios.com/inverse/</loc></url>
 </urlset>

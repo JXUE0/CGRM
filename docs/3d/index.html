@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<!-- Written by site/build.mjs. Change site/content.mjs or site/build.mjs, not this file. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CGRM-3D: solid pieces for your AI model</title>
+<meta name="description" content="CGRM-3D builds the piece that your AI model describes, measures its volume and weight, and saves the file for a 3D printer. Try it in your browser.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://cgrm.xuestudios.com/3d/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Xue Studios">
+<meta property="og:url" content="https://cgrm.xuestudios.com/3d/">
+<meta property="og:title" content="CGRM-3D: solid pieces for your AI model">
+<meta property="og:description" content="CGRM-3D builds the piece that your AI model describes, measures its volume and weight, and saves the file for a 3D printer. Try it in your browser.">
+<meta property="og:image" content="https://cgrm.xuestudios.com/assets/social.png">
+<meta property="og:image:alt" content="The CGRM mark beside the words: The math backpack for your AI model">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=GFS+Neohellenic&family=Host+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="../assets/site.css" rel="stylesheet">
+</head>
+<body>
+<header class="wrap nav">
+<a class="brand" href="../"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill="#161616" d="M5 36L29 2L41 12.4L26.6 32.8L44.6 48.4L35 62Z"/><path fill="#1D49B0" d="M35.24 31.52L45.8 16.56L59 28L48.44 42.96Z"/></svg>CGRM-3D</a>
+<a href="#try">Try it</a>
+<a href="#tests">Tests</a>
+<a href="#limits">Limits</a>
+<a class="wide" href="../">All backpacks</a>
+</header>
+<main>
+<div class="wrap hero">
+<div><h1>3D weighs the piece</h1><p class="lead">Your model writes the shapes and the material. CGRM-3D builds the piece, measures its volume and its weight, and saves the file for your printer.</p><div class="row"><a class="btn main" href="#try">Try it</a><a class="btn" href="#tests">See its tests</a></div></div>
+<div class="plate"><svg class="pl" viewBox="0 0 1000 1250" role="img" aria-label="A black ball held in a white caliper that reads 24 mm"><rect width="1000" height="1250" fill="#EDB32E"/><path fill="#fff" d="M120 190H900V300H838V640L770 720V300H230V720L162 640V300H120Z"/><circle cx="500" cy="600" r="270" fill="#161616"/><path d="M330 520A200 200 0 0 1 440 412" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round"/><text x="500" y="272" text-anchor="middle">24 mm</text></svg><b aria-hidden="true" style="color:#161616">57.4 g</b></div>
+<p class="statement">A steel ball is 24 mm across. Nobody has to guess what it <span>weighs.<svg class="end" viewBox="0 0 64 64" aria-hidden="true"><path fill="#161616" d="M5 36L29 2L41 12.4L26.6 32.8L44.6 48.4L35 62Z"/><path fill="#1D49B0" d="M35.24 31.52L45.8 16.56L59 28L48.44 42.96Z"/></svg></span></p>
+</div>
+<section class="wrap" id="try">
+<h2>Give it something to build</h2>
+<p class="lead">This is the real engine, running in your browser. Each example is a command, like the ones a model writes. Change any part and run it again.</p>
+<div class="tool split">
+<div>
+<div class="presets"><button class="preset-btn" type="button" data-e="0" aria-pressed="true">A steel ball</button><button class="preset-btn" type="button" data-e="1" aria-pressed="false">A plate with a hole</button><button class="preset-btn" type="button" data-e="2" aria-pressed="false">A brass tube</button><button class="preset-btn" type="button" data-e="3" aria-pressed="false">A hexagonal bar</button><button class="preset-btn" type="button" data-e="4" aria-pressed="false">Two copper balls</button><button class="preset-btn" type="button" data-e="5" aria-pressed="false">A rod in “bronze”</button></div>
+<p class="statement q">How much does a steel ball 24 mm across weigh?</p><div class="fields"></div>
+<div class="row" style="margin-top:16px"><button class="btn main go" type="button">Build it</button></div>
+<details><summary>The whole command</summary><textarea class="whole code" rows="10" maxlength="15000" spellcheck="false" autocapitalize="off" aria-label="The whole command"></textarea><p class="oops bad" role="status"></p></details>
+</div>
+<div><div class="answer wait" role="status">The engine loads here</div><p class="why"></p><div class="show"></div><dl class="asked facts"></dl><div class="more"></div></div>
+</div>
+<script type="application/json" id="examples">{"id":"solid","ex":[{"n":"A steel ball","q":"How much does a steel ball 24 mm across weigh?","cmd":{"op":"solid","title":"Steel Ball","material":"steel_304","root":{"op":"sphere","diameter":24}}},{"n":"A plate with a hole","q":"I want to print in PLA a plate of 80 x 50 x 6 mm with a hole 10 mm in diameter through its center, in the 6 mm direction. Give me its volume and mass.","cmd":{"op":"solid","title":"Plate","material":"pla","root":{"op":"subtract","children":[{"op":"box","size":[80,6,50]},{"op":"cylinder","diameter":10,"height":6,"translate":[0,0,0]}]},"resolution":128}},{"n":"A brass tube","q":"I need a brass tube 100 mm long, 20 mm across outside and 14 mm inside. How much does it weigh?","cmd":{"op":"solid","title":"Tube","material":"brass","root":{"op":"subtract","children":[{"op":"cylinder","diameter":20,"height":100},{"op":"cylinder","diameter":14,"height":100,"translate":[0,0,0]}]},"resolution":128}},{"n":"A hexagonal bar","q":"Design a brass hexagonal bar, 8 mm from the center to each flat side and 50 mm long, in 3D. How heavy is it?","cmd":{"op":"solid","title":"Brass Hex Bar","material":"brass","root":{"op":"hex_prism","radius":8,"height":50},"resolution":128}},{"n":"Two copper balls","q":"Two copper balls of 10 mm radius have their centers 26 mm apart. Do they touch? How big is the gap?","cmd":{"op":"solid","title":"Two copper balls","parts":[{"name":"ball 1","material":"copper","root":{"op":"sphere","radius":10}},{"name":"ball 2","material":"copper","root":{"op":"sphere","radius":10,"translate":[26,0,0]}}],"resolution":128}},{"n":"A rod in “bronze”","q":"A bronze-colored brass rod, 6 mm in radius and 80 mm long: how heavy is it?","cmd":{"op":"solid","material":"bronze","root":{"op":"cylinder","radius":6,"height":80}}}]}</script>
+</section>
+<section class="wrap" id="checks">
+<h2 style="max-width:11em">It tells you when the piece is wrong</h2>
+<div class="caps"><div><div class="plate"><svg class="pl" viewBox="0 0 1000 1250" role="img" aria-label="A white plate seen from above, with an ochre hole through it"><rect width="1000" height="1250" fill="#1D49B0"/><path fill="#fff" d="M110 520L560 320L890 480L440 700Z"/><path fill="#BFC6CF" d="M110 520L440 700V764L110 584Z"/><path fill="#161616" d="M440 700L890 480V544L440 764Z"/><ellipse cx="500" cy="510" rx="72" ry="36" fill="#EDB32E" transform="rotate(-1 500 510)"/></svg></div><p class="statement">A hole weighs nothing, so it is taken out first.</p><dl class="asked"><dt>Asked</dt><dd>A plate of 80 × 50 × 6 mm with a hole</dd><dt>Returned</dt><dd>23.53 cm³ and 29.18 g in PLA</dd></dl></div>
+<div><div class="plate"><svg class="pl" viewBox="0 0 1000 1250" role="img" aria-label="A white cylinder, and beside it the outline of another one that doesn’t touch it"><rect width="1000" height="1250" fill="#CF3520"/><path fill="#fff" d="M150 350V760A150 46 0 0 0 450 760V350Z"/><ellipse cx="300" cy="350" rx="150" ry="46" fill="#161616"/><path d="M560 350V760A150 46 0 0 0 860 760V350A150 46 0 0 0 560 350A150 46 0 0 0 860 350" fill="none" stroke="#EDB32E" stroke-width="11" stroke-dasharray="26 20"/></svg></div><p class="statement">A cut that misses the piece is not a cut.</p><dl class="asked"><dt>Asked</dt><dd>One cylinder minus another beside it</dd><dt>Returned</dt><dd>Built, with a warning that nothing was removed</dd></dl></div>
+<div><div class="plate"><svg class="pl" viewBox="0 0 1000 1250" role="img" aria-label="Two white balls with a short ochre bar between them"><rect width="1000" height="1250" fill="#161616"/><circle cx="270" cy="560" r="190" fill="#fff"/><circle cx="764" cy="560" r="190" fill="#fff"/><rect x="460" y="540" width="114" height="40" fill="#EDB32E"/><path d="M460 440V680M574 440V680" stroke="#EDB32E" stroke-width="8"/></svg><b aria-hidden="true">6 mm</b></div><p class="statement">Two pieces, and the exact gap between them.</p><dl class="asked"><dt>Asked</dt><dd>Do these two balls touch?</dd><dt>Returned</dt><dd>No, there are 6 mm between them</dd></dl></div></div>
+</section>
+<section class="wrap" id="tests">
+<h2>Its own tests</h2>
+<p class="lead">13 pieces described in English and Spanish. An answer is right when the volume, the weight or the gap matches the formula for that shape.</p>
+<ul class="asks"><li><h3>Volume, weight and fit</h3><p>13 questions</p><q>Model a copper washer: outer diameter 30 mm, hole of 14 mm, 3 mm thick. What does it weigh?</q></li></ul>
+</section>
+<section class="wrap" id="limits">
+<h2>What it can’t do yet</h2>
+<div class="lims"><div><h3>Build very fine details</h3><p>A detail has to be a few cells wide in its grid. If it isn’t, it says which resolution it needs.</p></div>
+<div><h3>Give the same file everywhere</h3><p>Some STL files differ between Linux and Windows. The volume doesn’t.</p></div>
+<div><h3>Weigh a clash</h3><p>When two parts overlap, the total counts the shared space twice, and it says so.</p></div>
+<div><h3>Measure a clash exactly</h3><p>The volume that two parts share is good to a few percent.</p></div></div>
+</section>
+</main>
+<footer><div class="wrap"><span>CGRM-3D, by Xue Studios</span><a href="https://github.com/Xue-Studios/CGRM-3D">Source code</a><a href="../">All backpacks</a></div></footer>
+<script src="../assets/words.js"></script>
+<script src="../assets/examples.js"></script>
+</body>
+</html>

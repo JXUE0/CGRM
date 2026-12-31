@@ -1,0 +1,51 @@
+<section class="wrap" id="arena">
+  <h2>Ask a real model twice</h2>
+  <p class="lead">The same model answers your question alone and with CGRM, side by side.</p>
+  <div id="arenaAway" hidden>
+    <p class="lead">This part only works on the CGRM site.</p>
+    <div class="row"><a class="btn main" href="https://cgrm.xuestudios.com/cgrm/#arena">Open it there</a></div>
+  </div>
+  <div id="arenaLive">
+    <div class="tool">
+      <div class="presets">
+        <button class="preset-btn" type="button" onclick="setArenaPreset('pendulum')">Pendulum with uncertainty</button>
+        <button class="preset-btn" type="button" onclick="setArenaPreset('cancel')">Two huge numbers</button>
+        <button class="preset-btn" type="button" onclick="setArenaPreset('decay')">Radioactive decay</button>
+        <button class="preset-btn" type="button" onclick="setArenaPreset('bitwise')">One step of SHA-256</button>
+        <button class="preset-btn" type="button" onclick="setArenaPreset('dipole')">Electric dipole, drawn</button>
+        <button class="preset-btn" type="button" onclick="setArenaPreset('wave')">Two waves, drawn</button>
+      </div>
+      <div>
+        <label for="arenaPrompt">Your question</label>
+        <textarea id="arenaPrompt" maxlength="400" oninput="updateArenaCount()" onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){runArena();}" placeholder="A calculation, a physics problem, or something to draw"></textarea>
+        <p class="quiet" id="arenaCharCount">0 / 400</p>
+      </div>
+      <div class="cf-turnstile" data-sitekey="0x4AAAAAAHBrdBd_GXNh2Ym3" data-action="arena" data-theme="light" data-callback="onTurnstileOk" data-expired-callback="onTurnstileExpired"></div>
+      <div class="row" style="margin-top:0">
+        <select id="arenaModel" aria-label="Model">
+          <option value="llama-3.1-8b">Llama 3.1 8B</option>
+          <option value="qwen-2.5-coder">Qwen 2.5 Coder 32B</option>
+        </select>
+        <button class="btn main" type="button" id="arenaRunBtn" onclick="runArena()">Ask both</button>
+        <button class="btn" type="button" onclick="clearArena()">Clear</button>
+      </div>
+      <p class="quiet" id="arenaStatus" role="status">Up to 3 runs a minute.</p>
+    </div>
+    <div id="arenaSummary" class="arena-summary"><h3 id="arenaVerdict"></h3><p class="quiet" id="arenaDelta"></p></div>
+    <div class="compare">
+      <div class="side">
+        <header><h3>Alone</h3><span id="arenaSoloMeta" class="quiet"></span></header>
+        <div class="arena-prose" id="arenaSoloOut">The model's own answer appears here.</div>
+      </div>
+      <div class="side">
+        <header><h3>With CGRM</h3><span id="arenaCgrmMeta" class="quiet"></span></header>
+        <div id="arenaCgrmCard"><div class="arena-prose">The answer that CGRM calculated appears here.</div></div>
+      </div>
+    </div>
+    <div id="arenaHistoryPanel" style="margin-top:28px;display:none">
+      <div class="row" style="margin-top:0;justify-content:space-between"><h3>Your questions</h3><button class="btn" type="button" onclick="clearArenaHistory()">Delete them</button></div>
+      <p class="quiet">Kept only in this browser, the last 10.</p>
+      <div class="log-list" id="arenaHistoryList"></div>
+    </div>
+  </div>
+</section>

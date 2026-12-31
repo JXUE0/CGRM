@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<!-- Written by site/build.mjs. Change site/content.mjs or site/build.mjs, not this file. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CGRM: the math backpack for your AI model</title>
+<meta name="description" content="CGRM does the math for your AI model. It calculates, checks the units, and returns the number, or the reason there isn’t one. Open source, by Xue Studios.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://cgrm.xuestudios.com/cgrm/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Xue Studios">
+<meta property="og:url" content="https://cgrm.xuestudios.com/cgrm/">
+<meta property="og:title" content="CGRM: the math backpack for your AI model">
+<meta property="og:description" content="CGRM does the math for your AI model. It calculates, checks the units, and returns the number, or the reason there isn’t one. Open source, by Xue Studios.">
+<meta property="og:image" content="https://cgrm.xuestudios.com/assets/social.png">
+<meta property="og:image:alt" content="The CGRM mark beside the words: The math backpack for your AI model">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=GFS+Neohellenic&family=Host+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="../assets/site.css" rel="stylesheet">
+<script>
+  if (["cgrm.xuestudios.com", "localhost", "127.0.0.1"].includes(location.hostname)) {
+    const s = document.createElement("script");
+    s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+    s.async = true;
+    s.defer = true;
+    document.head.appendChild(s);
+  }
+</script>
+</head>
+<body>
+<header class="wrap nav">
+<a class="brand" href="../"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill="#161616" d="M5 36L29 2L41 12.4L26.6 32.8L44.6 48.4L35 62Z"/><path fill="#1D49B0" d="M35.24 31.52L45.8 16.56L59 28L48.44 42.96Z"/></svg>CGRM</a>
+<a href="#try">Try it</a>
+<a href="#tests">Tests</a>
+<a href="#limits">Limits</a>
+<a class="wide" href="../">All backpacks</a>
+</header>
+<main>
+<div class="wrap hero">
+<div><h1>CGRM does the calculation</h1><p class="lead">Your model reads the question and writes the formula. CGRM calculates it, checks the units, carries the uncertainty, and refuses what has no answer.</p><div class="row"><a class="btn main" href="#try">Try it</a><a class="btn" href="#tests">See its tests</a></div></div>
+<div class="plate"><img src="../assets/plates/units.png" width="1000" height="1250" alt="6,511 small squares in rows of 89, and a magnifier over the last one"><b aria-hidden="true">6,511</b></div>
+<p class="statement">Someone said 73 × 89 + 14 is 6,510, and the model agreed. CGRM counted one <span>more.<svg class="end" viewBox="0 0 64 64" aria-hidden="true"><path fill="#161616" d="M5 36L29 2L41 12.4L26.6 32.8L44.6 48.4L35 62Z"/><path fill="#1D49B0" d="M35.24 31.52L45.8 16.56L59 28L48.44 42.96Z"/></svg></span></p>
+</div>
+<section class="wrap" id="try"><span id="verifier"></span>
+<h2>Give it something to calculate</h2>
+<p class="lead">This is the real engine, running in your browser. Write what you know, one value to a line, and then the formula.</p>
+<div class="tool split">
+<div>
+<div class="presets" id="presets"></div>
+<label for="calc" style="margin-top:18px">Your values and your formula</label>
+<textarea id="calc" rows="5" maxlength="1000" spellcheck="false" autocapitalize="off">L = 145 ± 0.4 cm
+2*pi*sqrt(L/g_0)</textarea>
+<div class="row" style="margin-top:10px"><button class="btn main" type="button" id="go">Calculate</button></div>
+</div>
+<div>
+<div class="answer" id="ans" role="status">2.416 ± 0.003 s</div>
+<p class="quiet" id="why" style="margin-top:10px">The uncertainty comes from L.</p>
+<details><summary>The command a model would write</summary><pre id="cmd"></pre></details>
+<details><summary>The engine’s full answer</summary><pre id="raw"></pre></details>
+</div>
+</div>
+</section>
+<section class="wrap" id="checks">
+<h2 style="max-width:11em">It checks the question before it answers</h2>
+<div class="caps"><div><div class="plate"><img src="../assets/plates/length-and-time.png" width="1000" height="1250" alt="A white bar above a black clock face with one white slice" loading="lazy"></div><p class="statement">A length and a time have no sum.</p><dl class="asked"><dt>Asked</dt><dd>5 m + 3 s</dd><dt>Returned</dt><dd>Refused, and it says why</dd></dl></div>
+<div><div class="plate"><img src="../assets/plates/absolute-zero.png" width="1000" height="1250" alt="A red disc below a white line, with a scale of marks above it" loading="lazy"></div><p class="statement">Nothing is colder than −273.15&nbsp;°C.</p><dl class="asked"><dt>Asked</dt><dd>A gas at −300 °C</dd><dt>Returned</dt><dd>Refused before any calculation</dd></dl></div>
+<div><div class="plate"><img src="../assets/plates/pendulum.png" width="1000" height="1250" alt="A pendulum swinging over a wide white band" loading="lazy"></div><p class="statement">If the length is uncertain, so is the time.</p><dl class="asked"><dt>Asked</dt><dd>The swing of a pendulum of 145 ± 0.4 cm</dd><dt>Returned</dt><dd>2.416 ± 0.003 s</dd></dl></div></div>
+</section>
+<section class="wrap" id="tests"><span id="benchmarks"></span>
+<h2>Its own tests</h2>
+<p class="lead">160 questions about numbers, in English and Spanish. An answer is right when the value and the unit are, or when it refuses what has no answer.</p>
+<ul class="asks"><li><h3>Physics and chemistry</h3><p>58 questions</p><q>How far does a train travel while it brakes from 90 km/h to a stop at a steady 0.8 m/s²?</q></li>
+<li><h3>Long sums, equations and integrals</h3><p>21 questions</p><q>What is (999,983 × 999,979) − 999,981² + 1/7?</q></li>
+<li><h3>Data, fits and statistics</h3><p>20 questions</p><q>What is the best line through these six readings?</q></li>
+<li><h3>Uncertainty</h3><p>11 questions</p><q>A pendulum is 145 ± 0.4 cm long. How long does it take to swing?</q></li>
+<li><h3>Growth, yes or no, and bits</h3><p>16 questions</p><q>Is 17.4 × 8.9 more than 155?</q></li>
+<li><h3>Things to refuse</h3><p>14 questions</p><q>How much is 5 m plus 3 s?</q></li>
+<li><h3>Nothing to calculate</h3><p>14 questions</p><q>Who was William Clifford?</q></li>
+<li><h3>Plots</h3><p>6 questions</p><q>Show me the graph of this function.</q></li></ul>
+</section>
+<section class="wrap" id="arena">
+  <h2>Ask a real model twice</h2>
+  <p class="lead">The same model answers your question alone and with CGRM, side by side.</p>
+  <div id="arenaAway" hidden>
+    <p class="lead">This part only works on the CGRM site.</p>
+    <div class="row"><a class="btn main" href="https://cgrm.xuestudios.com/cgrm/#arena">Open it there</a></div>
+  </div>
+  <div id="arenaLive">
+    <div class="tool">
+      <div class="presets">
+        <button class="preset-btn" type="button" onclick="setArenaPreset('pendulum')">Pendulum with uncertainty</button>
+        <button class="preset-btn" type="button" onclick="setArenaPreset('cancel')">Two huge numbers</button>
+        <button class="preset-btn" type="button" onclick="setArenaPreset('decay')">Radioactive decay</button>
+        <button class="preset-btn" type="button" onclick="setArenaPreset('bitwise')">One step of SHA-256</button>
+        <button class="preset-btn" type="button" onclick="setArenaPreset('dipole')">Electric dipole, drawn</button>
+        <button class="preset-btn" type="button" onclick="setArenaPreset('wave')">Two waves, drawn</button>
+      </div>
+      <div>
+        <label for="arenaPrompt">Your question</label>
+        <textarea id="arenaPrompt" maxlength="400" oninput="updateArenaCount()" onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){runArena();}" placeholder="A calculation, a physics problem, or something to draw"></textarea>
+        <p class="quiet" id="arenaCharCount">0 / 400</p>
+      </div>
+      <div class="cf-turnstile" data-sitekey="0x4AAAAAAHBrdBd_GXNh2Ym3" data-action="arena" data-theme="light" data-callback="onTurnstileOk" data-expired-callback="onTurnstileExpired"></div>
+      <div class="row" style="margin-top:0">
+        <select id="arenaModel" aria-label="Model">
+          <option value="llama-3.1-8b">Llama 3.1 8B</option>
+          <option value="qwen-2.5-coder">Qwen 2.5 Coder 32B</option>
+        </select>
+        <button class="btn main" type="button" id="arenaRunBtn" onclick="runArena()">Ask both</button>
+        <button class="btn" type="button" onclick="clearArena()">Clear</button>
+      </div>
+      <p class="quiet" id="arenaStatus" role="status">Up to 3 runs a minute.</p>
+    </div>
+    <div id="arenaSummary" class="arena-summary"><h3 id="arenaVerdict"></h3><p class="quiet" id="arenaDelta"></p></div>
+    <div class="compare">
+      <div class="side">
+        <header><h3>Alone</h3><span id="arenaSoloMeta" class="quiet"></span></header>
+        <div class="arena-prose" id="arenaSoloOut">The model's own answer appears here.</div>
+      </div>
+      <div class="side">
+        <header><h3>With CGRM</h3><span id="arenaCgrmMeta" class="quiet"></span></header>
+        <div id="arenaCgrmCard"><div class="arena-prose">The answer that CGRM calculated appears here.</div></div>
+      </div>
+    </div>
+    <div id="arenaHistoryPanel" style="margin-top:28px;display:none">
+      <div class="row" style="margin-top:0;justify-content:space-between"><h3>Your questions</h3><button class="btn" type="button" onclick="clearArenaHistory()">Delete them</button></div>
+      <p class="quiet">Kept only in this browser, the last 10.</p>
+      <div class="log-list" id="arenaHistoryList"></div>
+    </div>
+  </div>
+</section>
+<section class="wrap" id="limits">
+<h2>What it can’t do yet</h2>
+<div class="lims"><div><h3>Know what you meant</h3><p>If the model picks the wrong formula, CGRM calculates the wrong formula correctly.</p></div>
+<div><h3>Work with letters</h3><p>It returns numbers. It doesn’t simplify expressions or prove theorems.</p></div>
+<div><h3>See a very thin spike</h3><p>An integral can miss a peak much narrower than its interval, without a warning.</p></div>
+<div><h3>Tell a torque from an energy</h3><p>Both have the same SI unit, so 5 N at 2 m comes back as 10 J.</p></div></div>
+</section>
+<section class="wrap" id="algebra">
+<h2>The idea behind the name</h2>
+<div class="idea">
+<figure><svg viewBox="0 0 64 64" role="img" aria-label="Two arrows from one point and the area between them"><path fill="#EDB32E" d="M5 36L29 2L59 28L35 62Z"/><path stroke="#fff" stroke-width="1.8" d="M5 36L25.83 6.49"/><path fill="#fff" d="M29 2L28.61 8.45L23.05 4.53Z"/><path stroke="#fff" stroke-width="1.8" d="M5 36L30.84 58.40"/><path fill="#fff" d="M35 62L28.62 60.97L33.07 55.83Z"/></svg></figure>
+<div class="points">
+<div><h3>A product you can draw</h3><p>CGRM stands for Clifford Geometric Relational Model. In William Clifford’s algebra, two arrows multiply into an area. CGRM uses that area to notice when two claims about a concept pull apart.</p></div>
+<div><h3>The numbers are ordinary</h3><p>Sums, units and uncertainties follow the usual rules of arithmetic and of measurement. Nothing here is new science.</p></div>
+<div><h3>The mark</h3><p>Euclid called the L-shaped piece around an area a gnomon. The Greek word means “one that knows or examines”.</p></div>
+</div>
+</div>
+</section>
+</main>
+<footer><div class="wrap"><span>CGRM, by Xue Studios</span><a href="https://github.com/Xue-Studios/CGRM">Source code</a><a href="https://github.com/Xue-Studios/CGRM/tree/main/benchmarks">Benchmark scripts</a><a href="../">All backpacks</a></div></footer>
+<script src="../assets/calculator.js"></script>
+<script src="../assets/canvas-formula.js"></script>
+<script src="../assets/arena.js"></script>
+</body>
+</html>

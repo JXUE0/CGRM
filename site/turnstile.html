@@ -1,0 +1,9 @@
+<script>
+  if (["cgrm.xuestudios.com", "localhost", "127.0.0.1"].includes(location.hostname)) {
+    const s = document.createElement("script");
+    s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+    s.async = true;
+    s.defer = true;
+    document.head.appendChild(s);
+  }
+</script>
