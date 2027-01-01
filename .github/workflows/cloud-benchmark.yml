@@ -37,12 +37,16 @@ jobs:
       - run: python benchmarks/cloud/source/make_questions.py --check
 
   foundry:
-    name: Foundry Local ${{ matrix.version }}
+    name: Foundry Local ${{ matrix.version }}, ${{ matrix.model }}
     # The engine that Atomic Chat runs its ONNX models with: does it obey when it is told not to think?
     strategy:
       fail-fast: false
       matrix:
-        version: ["2.1.0", "2.4.0", "2.5.0"]
+        include:
+          - {version: "2.1.0", model: qwen3-0.6b}
+          - {version: "2.1.0", model: qwen3.5-9b}
+          - {version: "2.4.0", model: qwen3.5-9b}
+          - {version: "2.5.0", model: qwen3.5-9b}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -51,7 +55,7 @@ jobs:
           python-version: "3.12"
       - run: |
           python -m pip install --quiet foundry-local-sdk==${{ matrix.version }}
-          python benchmarks/cloud/source/try_foundry.py
+          python benchmarks/cloud/source/try_foundry.py ${{ matrix.model }}
 
   test:
     name: Test (${{ matrix.name }})

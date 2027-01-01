@@ -22,7 +22,7 @@ def main() -> int:
     for m in manager.catalog.list_models():
         if "qwen3" in m.alias:
             print(m.alias, [getattr(v, "id", "") for v in getattr(m, "variants", [])])
-    model = manager.catalog.get_model(sys.argv[1] if len(sys.argv) > 1 else "qwen3.5-0.8b")
+    model = manager.catalog.get_model(sys.argv[1] if len(sys.argv) > 1 else "qwen3-0.6b")
     model.download()
     model.load()
     manager.start_web_service()
@@ -30,10 +30,10 @@ def main() -> int:
     print("Foundry Local at", url, "with", model.id)
     provider = OpenAIStyle(model.id, url)
     puzzle = [Message("user", "A farmer has 17 sheep. All but 9 run away. How many are left? Think about it with care.")]
-    for way in ("", *WAYS):
+    for way in ("", *WAYS):  # the first one shows whether this model thinks when nobody tells it anything
         provider.quiet = way
         try:
-            r = provider.ask("You are a helpful assistant.", list(puzzle), 400)
+            r = provider.ask("You are a helpful assistant.", list(puzzle), 150)
             print(f"{way or 'no order'}: thinking {len(r.thinking)} letters, answer {len(r.text)} letters, {r.tokens_in} tokens in, {r.tokens_out} out, cut {r.cut}: {r.text[:120]!r}")
         except Exception as e:  # noqa: BLE001
             print(f"{way or 'no order'}: {type(e).__name__} {e}")
