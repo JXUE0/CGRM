@@ -62,6 +62,10 @@ pub extern "C" fn cgrm_guide() -> usize {
         out["data_commands"] = json!(guide::DATA_COMMANDS);
         out["data_example"] = json!(guide::DATA_EXAMPLE);
     }
+    if let Some(laws) = guide::laws_for(&input()) {
+        out["laws"] = json!(laws);
+        out["law_example"] = json!(guide::LAW_EXAMPLE);
+    }
     reply(out.to_string())
 }
 

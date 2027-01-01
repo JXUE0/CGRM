@@ -1,7 +1,7 @@
 //! Lists of data: arithmetic, statistics, fits and tests, and other faults that both engines had.
 //!
-//! `tests/data_cases.json` and `tests/engine_cases.json` hold the cases; the Python package runs the same files in
-//! `tests/test_data.py`.
+//! `tests/data_cases.json`, `tests/engine_cases.json` and `tests/laws_cases.json` hold the cases; the Python package runs
+//! the same files in `tests/test_data.py`.
 //! Expected values come from the source each case names, not from CGRM.
 
 use cgrm::engine::CgrmEngine;
@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 
 const CASES: &str = include_str!("../../tests/data_cases.json");
 const ENGINE_CASES: &str = include_str!("../../tests/engine_cases.json");
+const LAWS_CASES: &str = include_str!("../../tests/laws_cases.json");
 const ATOMIC_WEIGHTS: &str = include_str!("../../tests/atomic_weights.json");
 
 fn engine() -> CgrmEngine {
@@ -82,9 +83,9 @@ fn check(case: &Value) -> Result<(), String> {
 #[test]
 fn shared_cases() {
     let read = |text: &str| -> Value { serde_json::from_str(text).unwrap() };
-    let (data, engine) = (read(CASES), read(ENGINE_CASES));
-    let cases: Vec<&Value> = data.as_array().unwrap().iter().chain(engine.as_array().unwrap()).collect();
-    assert!(cases.len() >= 105);
+    let files = [read(CASES), read(ENGINE_CASES), read(LAWS_CASES)];
+    let cases: Vec<&Value> = files.iter().flat_map(|file| file.as_array().unwrap()).collect();
+    assert!(cases.len() >= 175);
     let failures: Vec<String> = cases
         .iter()
         .filter_map(|case| check(case).err().map(|why| format!("{}: {why}", case["name"])))

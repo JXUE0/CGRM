@@ -1,0 +1,1182 @@
+[
+ {
+  "id": "library-001",
+  "group": "library",
+  "law": "free_fall",
+  "question": "A stone falls from rest for 2.5 s. How far does it fall, with g = 9.81 m/s^2?",
+  "truth": 30.65625,
+  "within": 0.01
+ },
+ {
+  "id": "library-002",
+  "group": "library",
+  "law": "free_fall",
+  "question": "¿Cuánto tarda en caer al suelo una llave que se suelta desde 12 m? Toma g = 9.81 m/s^2.",
+  "truth": 1.5641237740115501,
+  "within": 0.01
+ },
+ {
+  "id": "library-003",
+  "group": "library",
+  "law": "speed_distance",
+  "question": "A car brakes from 108 km/h to a stop in 65 m. What is its acceleration?",
+  "truth": -6.923076923076923,
+  "within": 0.01
+ },
+ {
+  "id": "library-004",
+  "group": "library",
+  "law": "projectile_range",
+  "question": "A ball is launched at 22 m/s with an angle of 35 degrees over flat ground. What is its range? g = 9.81 m/s^2.",
+  "truth": 46.36200086242402,
+  "within": 0.01
+ },
+ {
+  "id": "library-005",
+  "group": "library",
+  "law": "kinetic_energy",
+  "question": "¿A qué velocidad va un coche de 1200 kg que tiene 375 kJ de energía cinética?",
+  "truth": 25.0,
+  "within": 0.01
+ },
+ {
+  "id": "library-006",
+  "group": "library",
+  "law": "drag_force",
+  "question": "What is the terminal speed of a skydiver of 80 kg with a drag coefficient of 1.0 and an area of 0.7 m^2? The air has 1.2 kg/m^3 and g = 9.81 m/s^2.",
+  "truth": 43.22697570466188,
+  "within": 0.01
+ },
+ {
+  "id": "library-007",
+  "group": "library",
+  "law": "pendulum",
+  "question": "¿Qué longitud debe tener un péndulo para que su periodo sea de 2.00 s, con g = 9.81 m/s^2?",
+  "truth": 0.9939608115313336,
+  "within": 0.01
+ },
+ {
+  "id": "library-008",
+  "group": "library",
+  "law": "spring_period",
+  "question": "A 0.35 kg mass on a spring oscillates with a period of 0.80 s. What is the spring constant?",
+  "truth": 21.58975962738297,
+  "within": 0.01
+ },
+ {
+  "id": "library-009",
+  "group": "library",
+  "law": "spring_energy",
+  "question": "¿Cuánto hay que comprimir un muelle de 450 N/m para que guarde 9 J?",
+  "truth": 0.2,
+  "within": 0.01
+ },
+ {
+  "id": "library-010",
+  "group": "library",
+  "law": "orbit_period",
+  "question": "A satellite goes around the Earth, of 5.972e24 kg, in a circle with a radius of 26600 km. What is its period?",
+  "truth": 43175.717349341605,
+  "within": 0.01
+ },
+ {
+  "id": "library-011",
+  "group": "library",
+  "law": "orbit_period",
+  "question": "La luna Ío da una vuelta a Júpiter cada 1.769 días a 421800 km de su centro. ¿Qué masa tiene Júpiter?",
+  "truth": 1.9001618241063727e+27,
+  "within": 0.01
+ },
+ {
+  "id": "library-012",
+  "group": "library",
+  "law": "escape_speed",
+  "question": "What is the escape speed of Mars? Its mass is 6.417e23 kg and its radius 3390 km.",
+  "truth": 5026.712308971754,
+  "within": 0.01
+ },
+ {
+  "id": "library-013",
+  "group": "library",
+  "law": "sound_level",
+  "question": "¿Qué nivel sonoro en decibelios tiene un sonido de 3.2e-5 W/m^2?",
+  "truth": 75.05149978319906,
+  "within": 0.01
+ },
+ {
+  "id": "library-014",
+  "group": "library",
+  "law": "ideal_gas",
+  "question": "How many moles of gas are in a 50 L tank at 200 bar and 20 degC, taken as an ideal gas?",
+  "truth": 410.27581457522103,
+  "within": 0.01
+ },
+ {
+  "id": "library-015",
+  "group": "library",
+  "law": "gas_energy",
+  "question": "¿Qué energía interna tienen 2.5 mol de helio a 300 K?",
+  "truth": 9353.770445422395,
+  "within": 0.01
+ },
+ {
+  "id": "library-016",
+  "group": "library",
+  "law": "rms_speed",
+  "question": "What is the rms speed of nitrogen molecules, N2, at 25 degC?",
+  "truth": 515.2376189526325,
+  "within": 0.01
+ },
+ {
+  "id": "library-017",
+  "group": "library",
+  "law": "thermal_radiation",
+  "question": "¿Qué temperatura tiene un filamento de 0.30 cm^2 con emisividad 0.35 que irradia 40 W?",
+  "truth": 2862.9564310673923,
+  "within": 0.01
+ },
+ {
+  "id": "library-018",
+  "group": "library",
+  "law": "carnot_efficiency",
+  "question": "What is the maximum efficiency of a heat engine between 540 degC and 25 degC?",
+  "truth": 0.6333394822603455,
+  "within": 0.01
+ },
+ {
+  "id": "library-019",
+  "group": "library",
+  "law": "coulomb_force",
+  "question": "¿Con qué fuerza se repelen dos cargas de 2 uC y 3 uC separadas 15 cm?",
+  "truth": 2.396680476312213,
+  "within": 0.01
+ },
+ {
+  "id": "library-020",
+  "group": "library",
+  "law": "parallel_resistors",
+  "question": "¿Qué resistencia hay que poner en paralelo con una de 470 ohm para que el total sea de 120 ohm?",
+  "truth": 161.14285714285714,
+  "within": 0.01
+ },
+ {
+  "id": "library-021",
+  "group": "library",
+  "law": "capacitor_energy",
+  "question": "A capacitor stores 1.8 J at 300 V. What is its capacitance?",
+  "truth": 4e-05,
+  "within": 0.01
+ },
+ {
+  "id": "library-022",
+  "group": "library",
+  "law": "capacitor_charge",
+  "question": "Un condensador de 220 uF, vacío, se carga a través de 15 kohm con una fuente de 9 V. ¿Cuánto tarda en llegar a 6 V?",
+  "truth": 3.625420552604762,
+  "within": 0.01
+ },
+ {
+  "id": "library-023",
+  "group": "library",
+  "law": "capacitor_discharge",
+  "question": "A 100 uF capacitor at 12 V discharges through 33 kohm. What voltage is left after 5 s?",
+  "truth": 2.637298597203043,
+  "within": 0.01
+ },
+ {
+  "id": "library-024",
+  "group": "library",
+  "law": "wire_field",
+  "question": "¿Qué campo magnético hay a 4 cm de un cable recto y largo por el que pasan 15 A?",
+  "truth": 7.499999999009753e-05,
+  "within": 0.01
+ },
+ {
+  "id": "library-025",
+  "group": "library",
+  "law": "lc_frequency",
+  "question": "What capacitance makes an LC circuit with a 2.2 mH coil resonate at 50 kHz?",
+  "truth": 4.605508347378989e-09,
+  "within": 0.01
+ },
+ {
+  "id": "library-026",
+  "group": "library",
+  "law": "thin_lens",
+  "question": "An object is 30 cm from a converging lens with a focal length of 12 cm. At what distance is the image?",
+  "truth": 0.2,
+  "within": 0.01
+ },
+ {
+  "id": "library-027",
+  "group": "library",
+  "law": "snell",
+  "question": "Un rayo de luz pasa del aire al vidrio, de índice 1.52, con un ángulo de incidencia de 50 grados. ¿Cuál es el ángulo de refracción?",
+  "truth": 0.5281966852112151,
+  "within": 0.01,
+  "also": 30.26344081540273
+ },
+ {
+  "id": "library-028",
+  "group": "library",
+  "law": "bragg",
+  "question": "X rays of 0.154 nm give a first-order maximum at 22.5 degrees from the planes of a crystal. What is the distance between the planes?",
+  "truth": 2.0121069659096198e-10,
+  "within": 0.01
+ },
+ {
+  "id": "library-029",
+  "group": "library",
+  "law": "photon_energy",
+  "question": "¿Qué energía tiene un fotón de 532 nm?",
+  "truth": 3.733920784114527e-19,
+  "within": 0.01
+ },
+ {
+  "id": "library-030",
+  "group": "library",
+  "law": "photoelectric",
+  "question": "Light of 250 nm reaches a metal with a work function of 4.3 eV. What is the stopping voltage?",
+  "truth": 0.6593679373280104,
+  "within": 0.02
+ },
+ {
+  "id": "library-031",
+  "group": "library",
+  "law": "de_broglie",
+  "question": "What is the de Broglie wavelength of an electron at 2.0e6 m/s?",
+  "truth": 3.6369475466761194e-10,
+  "within": 0.01
+ },
+ {
+  "id": "library-032",
+  "group": "library",
+  "law": "half_life",
+  "question": "Una muestra antigua conserva el 35 % de su carbono 14, que tiene una semivida de 5730 años. ¿Cuántos años tiene?",
+  "truth": 8678.504280314513,
+  "within": 0.01
+ },
+ {
+  "id": "library-033",
+  "group": "library",
+  "law": "arrhenius",
+  "question": "A reaction has an activation energy of 75 kJ/mol and a frequency factor of 2.0e11 1/s. What is its rate constant at 50 degC?",
+  "truth": 0.1506989654701923,
+  "within": 0.01
+ },
+ {
+  "id": "library-034",
+  "group": "library",
+  "law": "ph",
+  "question": "¿Qué concentración de H3O+ tiene una disolución de pH 3.4, en mol/L?",
+  "truth": 0.39810717055349737,
+  "within": 0.01
+ },
+ {
+  "id": "library-035",
+  "group": "library",
+  "law": "pendulum",
+  "question": "Medí una oscilación de un péndulo con siete longitudes.\nL = 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0 m\nT = 1.20, 1.35, 1.47, 1.63, 1.74, 1.86, 1.97 s, cada uno ± 0.01 s\nAjusta una recta a T**2 frente a L y calcula g con su incertidumbre.",
+  "truth": 9.7074,
+  "within": 0.02
+ },
+ {
+  "id": "library-036",
+  "group": "library",
+  "law": "spring_period",
+  "question": "Colgué cinco masas de un muelle y medí el periodo de cada una.\nm = 0.1, 0.2, 0.3, 0.4, 0.5 kg\nT = 0.40, 0.56, 0.69, 0.79, 0.89 s, cada uno ± 0.01 s\nAjusta una recta a T**2 frente a m y calcula la constante del muelle k.",
+  "truth": 25.070437292409622,
+  "within": 0.03
+ },
+ {
+  "id": "library-037",
+  "group": "library",
+  "law": "free_fall",
+  "question": "A ball falls from rest. h = 0.5, 1, 1.5, 2, 2.5 m and t = 0.32, 0.45, 0.55, 0.64, 0.71 s, each +/- 0.01 s. Fit a line to t**2 against h and find g.",
+  "truth": 9.896091044037606,
+  "within": 0.03
+ },
+ {
+  "id": "library-038",
+  "group": "library",
+  "law": "capacitor_energy",
+  "question": "I charged a capacitor to V = 2, 4, 6, 8 V and measured the energy it stores: E = 0.21, 0.79, 1.82, 3.19 mJ, each +/- 0.02 mJ. Fit a line to E against V**2 and find the capacitance C.",
+  "truth": 9.967054263565891e-05,
+  "within": 0.03
+ },
+ {
+  "id": "library-039",
+  "group": "library",
+  "law": "photoelectric",
+  "question": "Para medir la constante de Planck iluminé un metal y medí el potencial de frenado.\nf = 6.0e14, 7.0e14, 8.0e14, 9.0e14, 1.0e15 Hz\nV = 0.19, 0.60, 1.02, 1.42, 1.84 V\nAjusta una recta a V frente a f y calcula h.",
+  "truth": 6.60096773208e-34,
+  "within": 0.02
+ },
+ {
+  "id": "library-040",
+  "group": "library",
+  "law": "half_life",
+  "question": "The activity of a sample is N = 820, 655, 530, 420, 338 counts at t = 0, 10, 20, 30, 40 min. Fit a line to log(N) against t and find the half-life.",
+  "truth": 1875.992572893821,
+  "within": 0.02
+ },
+ {
+  "id": "library-041",
+  "group": "library",
+  "law": "arrhenius",
+  "question": "Medí la constante de velocidad de una reacción.\nT = 300, 310, 320, 330 K\nk = 0.0012, 0.0031, 0.0074, 0.0170 (en 1/s, escríbelas sin unidad)\nAjusta una recta a log(k) frente a 1/T y calcula la energía de activación.",
+  "truth": 72640.45733256888,
+  "within": 0.02
+ },
+ {
+  "id": "library-042",
+  "group": "library",
+  "law": "kinetic_energy",
+  "question": "A cart was launched at v = 1, 2, 3, 4 m/s and its kinetic energy was E = 0.26, 1.01, 2.24, 4.02 J. Fit a line to E against v**2 and find its mass.",
+  "truth": 0.5008527131782946,
+  "within": 0.02
+ },
+ {
+  "id": "second-043",
+  "group": "second",
+  "law": "free_fall",
+  "question": "Something dropped from a balcony takes 1.7 s to reach the street. How high is the balcony? Use g = 9.81 m/s^2.",
+  "truth": 14.17545,
+  "within": 0.01
+ },
+ {
+  "id": "second-044",
+  "group": "second",
+  "law": "pendulum",
+  "question": "On the Moon a 1.2 m pendulum takes 5.41 s for one swing back and forth. What is the gravity there?",
+  "truth": 1.6186257777316915,
+  "within": 0.01
+ },
+ {
+  "id": "second-045",
+  "group": "second",
+  "law": "spring_period",
+  "question": "¿Con qué periodo oscila un bloque de 750 g colgado de un resorte de 60 N/m?",
+  "truth": 0.7024814731040726,
+  "within": 0.01
+ },
+ {
+  "id": "second-046",
+  "group": "second",
+  "law": "spring_energy",
+  "question": "A spring stores 2.4 J when it is stretched 8 cm. What is its constant?",
+  "truth": 749.9999999999999,
+  "within": 0.01
+ },
+ {
+  "id": "second-047",
+  "group": "second",
+  "law": "capacitor_energy",
+  "question": "¿Cuánta energía guarda un condensador de 47 uF cargado a 12 V?",
+  "truth": 0.003384,
+  "within": 0.01
+ },
+ {
+  "id": "second-048",
+  "group": "second",
+  "law": "capacitor_discharge",
+  "question": "Un condensador de 1000 uF a 24 V se descarga por una resistencia de 2.2 kohm. ¿Cuánto tarda en bajar a 5 V?",
+  "truth": 3.45095501941046,
+  "within": 0.01
+ },
+ {
+  "id": "second-049",
+  "group": "second",
+  "law": "lc_frequency",
+  "question": "¿A qué frecuencia resuena un circuito LC de 10 uH y 250 pF?",
+  "truth": 3183098.8618379068,
+  "within": 0.01
+ },
+ {
+  "id": "second-050",
+  "group": "second",
+  "law": "escape_speed",
+  "question": "Una esfera de roca tiene 9.4e20 kg y un radio de 473 km. ¿Cuál es su velocidad de escape?",
+  "truth": 515.0521638640663,
+  "within": 0.01
+ },
+ {
+  "id": "second-051",
+  "group": "second",
+  "law": "orbit_period",
+  "question": "The Earth goes around the Sun, of 1.989e30 kg, in 365.25 days. What is the radius of its orbit?",
+  "truth": 149610784913.05008,
+  "within": 0.01
+ },
+ {
+  "id": "second-052",
+  "group": "second",
+  "law": "rms_speed",
+  "question": "¿A qué temperatura tienen las moléculas de oxígeno, O2, una velocidad rms de 600 m/s?",
+  "truth": 461.81697799885774,
+  "within": 0.01
+ },
+ {
+  "id": "second-053",
+  "group": "second",
+  "law": "thermal_radiation",
+  "question": "How much power does a black body with a surface of 0.5 m^2 radiate at 400 degC?",
+  "truth": 5821.422786278585,
+  "within": 0.01
+ },
+ {
+  "id": "second-054",
+  "group": "second",
+  "law": "parallel_resistors",
+  "question": "Two resistors of 1.5 kohm and 820 ohm are in parallel. What is their total resistance?",
+  "truth": 530.1724137931034,
+  "within": 0.01
+ },
+ {
+  "id": "second-055",
+  "group": "second",
+  "law": "coulomb_force",
+  "question": "Two equal charges of 40 nC repel each other with a force of 1.0 mN. How far apart are they?",
+  "truth": 0.11991698319201195,
+  "within": 0.01
+ },
+ {
+  "id": "second-056",
+  "group": "second",
+  "law": "thin_lens",
+  "question": "Una lente divergente tiene una distancia focal de -20 cm. ¿A qué distancia se forma la imagen de un objeto que está a 30 cm?",
+  "truth": -0.12,
+  "within": 0.01
+ },
+ {
+  "id": "second-057",
+  "group": "second",
+  "law": "bragg",
+  "question": "¿A qué ángulo de los planos da su primer máximo un cristal con planos a 0.282 nm con rayos X de 0.071 nm?",
+  "truth": 0.12622141462032987,
+  "within": 0.01,
+  "also": 7.231954341915766
+ },
+ {
+  "id": "second-058",
+  "group": "second",
+  "law": "sound_level",
+  "question": "What is the intensity of a sound of 95 dB?",
+  "truth": 0.0031622776601683794,
+  "within": 0.01
+ },
+ {
+  "id": "second-059",
+  "group": "second",
+  "law": "carnot_efficiency",
+  "question": "Una máquina de Carnot rinde un 42 % y su foco frío está a 300 K. ¿A qué temperatura está el caliente?",
+  "truth": 517.2413793103449,
+  "within": 0.01
+ },
+ {
+  "id": "second-060",
+  "group": "second",
+  "law": "half_life",
+  "question": "Iodine-131 has a half-life of 8.02 days. Of 50 mg, how much is left after 30 days?",
+  "truth": 3.740439537892886e-06,
+  "within": 0.01
+ },
+ {
+  "id": "second-061",
+  "group": "second",
+  "law": "pendulum",
+  "question": "To measure gravity I timed a pendulum.\nL = 0.25, 0.50, 0.75, 1.00 m\nT = 1.00, 1.42, 1.74, 2.01 s\nFit a line to T**2 against L and find g.",
+  "truth": 9.741503628376213,
+  "within": 0.02
+ },
+ {
+  "id": "second-062",
+  "group": "second",
+  "law": "spring_energy",
+  "question": "Medí la energía de un muelle al estirarlo.\nx = 2, 4, 6, 8 cm\nE = 0.041, 0.158, 0.362, 0.641 J\nAjusta una recta a E frente a x**2 y calcula la constante del muelle.",
+  "truth": 200.46511627906978,
+  "within": 0.02
+ },
+ {
+  "id": "outside-063",
+  "group": "outside",
+  "law": null,
+  "question": "A thin uniform rod 1.0 m long swings from one of its ends as a physical pendulum. What is its period for small swings, with g = 9.81 m/s^2?",
+  "truth": 1.6379465859132758,
+  "within": 0.01
+ },
+ {
+  "id": "outside-064",
+  "group": "outside",
+  "law": null,
+  "question": "Two capacitors of 4 uF and 6 uF are in series. What is their total capacitance?",
+  "truth": 2.4e-06,
+  "within": 0.01
+ },
+ {
+  "id": "outside-065",
+  "group": "outside",
+  "law": null,
+  "question": "¿Qué fuerza hace un muelle de 250 N/m estirado 6 cm?",
+  "truth": 15.0,
+  "within": 0.01
+ },
+ {
+  "id": "outside-066",
+  "group": "outside",
+  "law": null,
+  "question": "A solid sphere of 2 kg and radius 0.1 m rolls without slipping at 3 m/s. What is its total kinetic energy?",
+  "truth": 12.6,
+  "within": 0.01
+ },
+ {
+  "id": "outside-067",
+  "group": "outside",
+  "law": null,
+  "question": "Lanzo una piedra hacia abajo a 4 m/s desde un puente y cae durante 1.5 s. ¿Qué distancia recorre, con g = 9.81 m/s^2?",
+  "truth": 17.036250000000003,
+  "within": 0.01
+ },
+ {
+  "id": "outside-068",
+  "group": "outside",
+  "law": null,
+  "question": "What magnification does a lens give if the object is 20 cm away and its real image 60 cm away? Give it as a positive number.",
+  "truth": 3.0,
+  "within": 0.01
+ },
+ {
+  "id": "outside-069",
+  "group": "outside",
+  "law": null,
+  "question": "A car goes 120 km in 1 h and 40 min. What is its average speed in m/s?",
+  "truth": 20.0,
+  "within": 0.01
+ },
+ {
+  "id": "outside-070",
+  "group": "outside",
+  "law": null,
+  "question": "¿Qué energía hace falta para calentar 1.5 kg de agua de 20 degC a 80 degC? Su calor específico es 4186 J/(kg K).",
+  "truth": 376740.0,
+  "within": 0.01
+ },
+ {
+  "id": "outside-071",
+  "group": "outside",
+  "law": null,
+  "question": "A 12 V battery feeds a 60 ohm resistor. What power does it use?",
+  "truth": 2.4,
+  "within": 0.01
+ },
+ {
+  "id": "outside-072",
+  "group": "outside",
+  "law": null,
+  "question": "¿Qué campo magnético hay dentro de un solenoide con 800 vueltas por metro y 3 A?",
+  "truth": 0.003015928947048,
+  "within": 0.01
+ },
+ {
+  "id": "next-073",
+  "group": "next",
+  "law": "rotation",
+  "question": "A solid disk of 5 kg and radius 0.3 m spins at 20 rad/s. What is its rotational kinetic energy?",
+  "truth": 44.99999999999999,
+  "within": 0.01
+ },
+ {
+  "id": "next-074",
+  "group": "next",
+  "law": "rotation",
+  "question": "¿Cuál es el momento de inercia de una varilla de 2 kg y 1.5 m respecto a un extremo?",
+  "truth": 1.5,
+  "within": 0.01
+ },
+ {
+  "id": "next-075",
+  "group": "next",
+  "law": "rotation",
+  "question": "A hoop rolls from rest down a height of 1.2 m without slipping. How fast does it go at the bottom? g = 9.81 m/s^2.",
+  "truth": 3.431034829318991,
+  "within": 0.01
+ },
+ {
+  "id": "next-076",
+  "group": "next",
+  "law": "rotation",
+  "question": "¿Cuál es el periodo de un péndulo de torsión con momento de inercia 0.02 kg m^2 y constante de torsión 0.5 N m?",
+  "truth": 1.2566370614359172,
+  "within": 0.01
+ },
+ {
+  "id": "next-077",
+  "group": "next",
+  "law": "fluids",
+  "question": "Water of viscosity 0.001 Pa s flows through a tube 2 m long with a radius of 1 mm under a pressure difference of 500 Pa. What is the flow, in m^3/s?",
+  "truth": 9.817477042468103e-08,
+  "within": 0.01
+ },
+ {
+  "id": "next-078",
+  "group": "next",
+  "law": "fluids",
+  "question": "¿Con qué velocidad límite cae una esfera de acero de 1 mm de radio y 7800 kg/m^3 en glicerina de 1260 kg/m^3 y viscosidad 1.4 Pa s? g = 9.81 m/s^2.",
+  "truth": 0.010183714285714287,
+  "within": 0.01
+ },
+ {
+  "id": "next-079",
+  "group": "next",
+  "law": "fluids",
+  "question": "Water leaves a tank through a small hole 1.8 m below the surface. What is its speed? g = 9.81 m/s^2.",
+  "truth": 5.942726646918905,
+  "within": 0.01
+ },
+ {
+  "id": "next-080",
+  "group": "next",
+  "law": "fluids",
+  "question": "¿Cuánto sube el agua por un capilar de 0.2 mm de radio? Su tensión superficial es 0.072 N/m, su densidad 1000 kg/m^3 y g = 9.81 m/s^2. Moja por completo.",
+  "truth": 0.07339449541284403,
+  "within": 0.01
+ },
+ {
+  "id": "next-081",
+  "group": "next",
+  "law": "waves",
+  "question": "A guitar string 0.65 m long with 0.0052 kg/m is under a tension of 70 N. What is its fundamental frequency?",
+  "truth": 89.24913094081867,
+  "within": 0.01
+ },
+ {
+  "id": "next-082",
+  "group": "next",
+  "law": "waves",
+  "question": "Una ambulancia con sirena de 700 Hz se acerca a 25 m/s. ¿Qué frecuencia oigo, parado, si el sonido va a 343 m/s?",
+  "truth": 755.0314465408806,
+  "within": 0.01
+ },
+ {
+  "id": "next-083",
+  "group": "next",
+  "law": "waves",
+  "question": "An organ pipe closed at one end is 0.85 m long. What is its fundamental frequency, with sound at 343 m/s?",
+  "truth": 100.88235294117648,
+  "within": 0.01
+ },
+ {
+  "id": "next-084",
+  "group": "next",
+  "law": "electromagnetism",
+  "question": "¿Qué radio tiene la órbita de un protón a 3e6 m/s en un campo magnético de 0.8 T?",
+  "truth": 0.0391488184835961,
+  "within": 0.01
+ },
+ {
+  "id": "next-085",
+  "group": "next",
+  "law": "electromagnetism",
+  "question": "A coil of 0.5 H carries 3 A. How much energy does it store?",
+  "truth": 2.25,
+  "within": 0.01
+ },
+ {
+  "id": "next-086",
+  "group": "next",
+  "law": "electromagnetism",
+  "question": "¿Qué capacidad tiene un condensador de placas de 200 cm^2 separadas 0.5 mm en vacío?",
+  "truth": 3.54167512752e-10,
+  "within": 0.01
+ },
+ {
+  "id": "next-087",
+  "group": "next",
+  "law": "electromagnetism",
+  "question": "What is the reactance of a 10 uF capacitor at 60 Hz?",
+  "truth": 265.25823848649225,
+  "within": 0.01
+ },
+ {
+  "id": "next-088",
+  "group": "next",
+  "law": "electromagnetism",
+  "question": "¿Qué impedancia tiene un circuito en serie con 100 ohm y una bobina de 0.2 H a 50 Hz?",
+  "truth": 118.10098120013967,
+  "within": 0.01
+ },
+ {
+  "id": "next-089",
+  "group": "next",
+  "law": "electromagnetism",
+  "question": "What is the magnetic field at the centre of a single circular loop with a radius of 5 cm and a current of 8 A?",
+  "truth": 0.0001005309649016,
+  "within": 0.01
+ },
+ {
+  "id": "next-090",
+  "group": "next",
+  "law": "light",
+  "question": "Two slits 0.2 mm apart are lit with 600 nm light. How far apart are the bright fringes on a screen 1.5 m away?",
+  "truth": 0.0045,
+  "within": 0.01
+ },
+ {
+  "id": "next-091",
+  "group": "next",
+  "law": "light",
+  "question": "¿Cuál es el ángulo límite de reflexión total entre un vidrio de índice 1.5 y el aire?",
+  "truth": 0.7297276562269663,
+  "within": 0.01
+ },
+ {
+  "id": "next-092",
+  "group": "next",
+  "law": "light",
+  "question": "Unpolarized light goes through two polarizers with an angle of 40 degrees between them. What fraction of the light gets through?",
+  "truth": 0.2934120444167326,
+  "within": 0.01
+ },
+ {
+  "id": "next-093",
+  "group": "next",
+  "law": "light",
+  "question": "¿Qué resolución angular mínima, en radianes, tiene un telescopio de 20 cm de diámetro con luz de 550 nm, según Rayleigh?",
+  "truth": 3.355e-06,
+  "within": 0.01
+ },
+ {
+  "id": "next-094",
+  "group": "next",
+  "law": "thermodynamics",
+  "question": "2 mol of an ideal gas expand at a constant 300 K from 10 L to 30 L. How much work does the gas do?",
+  "truth": 5480.622483584865,
+  "within": 0.01
+ },
+ {
+  "id": "next-095",
+  "group": "next",
+  "law": "thermodynamics",
+  "question": "Un gas con gamma = 1.4 a 1 atm se comprime sin intercambiar calor hasta la décima parte de su volumen. ¿Qué presión alcanza?",
+  "truth": 2545168.9267270816,
+  "within": 0.01
+ },
+ {
+  "id": "next-096",
+  "group": "next",
+  "law": "thermodynamics",
+  "question": "At what wavelength does a star at 5800 K radiate most?",
+  "truth": 4.996158543103448e-07,
+  "within": 0.01
+ },
+ {
+  "id": "next-097",
+  "group": "next",
+  "law": "thermodynamics",
+  "question": "¿Cuánto cambia la entropía al fundir 0.5 kg de hielo a 0 degC? El calor de fusión es 334 kJ/kg.",
+  "truth": 611.3856855207762,
+  "within": 0.01
+ },
+ {
+  "id": "next-098",
+  "group": "next",
+  "law": "relativity",
+  "question": "A muon lives 2.2 us at rest. How long does it live for us if it moves at 0.98 c?",
+  "truth": 1.1055415967851322e-05,
+  "within": 0.01
+ },
+ {
+  "id": "next-099",
+  "group": "next",
+  "law": "relativity",
+  "question": "¿Qué energía cinética tiene un electrón a 0.9 c?",
+  "truth": 1.059540303825861e-13,
+  "within": 0.01
+ },
+ {
+  "id": "next-100",
+  "group": "next",
+  "law": "atoms",
+  "question": "What is the wavelength of the light that hydrogen emits from n = 3 to n = 2?",
+  "truth": 6.561122764288852e-07,
+  "within": 0.01
+ },
+ {
+  "id": "next-101",
+  "group": "next",
+  "law": "atoms",
+  "question": "X rays of 0.0711 nm scatter at 90 degrees from an electron. What is their new wavelength?",
+  "truth": 7.352631023538032e-11,
+  "within": 0.01
+ },
+ {
+  "id": "next-102",
+  "group": "next",
+  "law": "atoms",
+  "question": "¿Cuál es la energía del estado fundamental de un electrón en una caja de 1 nm de ancho?",
+  "truth": 6.02466739403659e-20,
+  "within": 0.01
+ },
+ {
+  "id": "next-103",
+  "group": "next",
+  "law": "atoms",
+  "question": "What is the activity of 1.0 mg of radium-226? Its half-life is 1600 years and its molar mass 226 g/mol.",
+  "truth": 36580023.02820599,
+  "within": 0.01
+ },
+ {
+  "id": "next-104",
+  "group": "next",
+  "law": "chemistry",
+  "question": "What is the pH of a buffer with 0.20 mol/L of acetate and 0.10 mol/L of acetic acid? The pKa is 4.76.",
+  "truth": 5.061029995663981,
+  "within": 0.01
+ },
+ {
+  "id": "next-105",
+  "group": "next",
+  "law": "chemistry",
+  "question": "¿Qué potencial tiene a 25 degC una pila con E0 = 1.10 V, n = 2 y cociente de reacción Q = 100?",
+  "truth": 1.0408406503152177,
+  "within": 0.01
+ },
+ {
+  "id": "next-106",
+  "group": "next",
+  "law": "chemistry",
+  "question": "A solution has an absorbance of 0.45 in a 1 cm cell, with a molar absorptivity of 6220 L/(mol cm). What is its concentration?",
+  "truth": 0.07234726688102894,
+  "within": 0.01
+ },
+ {
+  "id": "next-107",
+  "group": "next",
+  "law": "chemistry",
+  "question": "¿Cuánto cobre se deposita con una corriente de 2 A durante 1 h en una disolución de Cu2+?",
+  "truth": 0.00237098836647661,
+  "within": 0.01
+ },
+ {
+  "id": "next-108",
+  "group": "next",
+  "law": "chemistry",
+  "question": "What is the pH of 0.10 mol/L acetic acid, with Ka = 1.8e-5?",
+  "truth": 2.8752770615501357,
+  "within": 0.005
+ },
+ {
+  "id": "next-109",
+  "group": "next",
+  "law": "chemistry",
+  "question": "¿Cuánto baja el punto de congelación de 1 kg de agua con 58.44 g de NaCl? La constante es 1.86 K kg/mol y el factor de van 't Hoff 2.",
+  "truth": 3.72,
+  "within": 0.01
+ },
+ {
+  "id": "next-110",
+  "group": "next",
+  "law": "biology",
+  "question": "An enzyme has Vmax = 120 umol/min and Km = 0.5 mmol/L. What is its rate with 2 mmol/L of substrate, in umol/min? Use plain numbers for the rates.",
+  "truth": 96.0,
+  "within": 0.01,
+  "also": 1.6e-06
+ },
+ {
+  "id": "next-111",
+  "group": "next",
+  "law": "biology",
+  "question": "Una población de 500 bacterias crece de forma logística con r = 0.8 por hora y capacidad de 10000. ¿Cuántas hay a las 5 h?",
+  "truth": 7418.4133716073675,
+  "within": 0.01
+ },
+ {
+  "id": "next-112",
+  "group": "next",
+  "law": "biology",
+  "question": "What is the membrane potential for K+ at 37 degC with 5 mmol/L outside and 140 mmol/L inside?",
+  "truth": -0.08905869403673188,
+  "within": 0.01
+ },
+ {
+  "id": "next-113",
+  "group": "next",
+  "law": "materials",
+  "question": "¿Cuánto se alarga un cable de acero de 3 m y 2 mm de diámetro con 500 N? Su módulo de Young es 200 GPa.",
+  "truth": 0.0023873241463784303,
+  "within": 0.01
+ },
+ {
+  "id": "next-114",
+  "group": "next",
+  "law": "materials",
+  "question": "A cantilever beam 1.2 m long carries 300 N at its free end. E = 200 GPa and its second moment of area is 8e-8 m^4. How much does the end go down?",
+  "truth": 0.010799999999999999,
+  "within": 0.01
+ },
+ {
+  "id": "next-115",
+  "group": "next",
+  "law": "materials",
+  "question": "¿Con qué carga pandea una columna articulada en los dos extremos de 2.5 m, con E = 200 GPa e I = 5e-8 m^4?",
+  "truth": 15791.367041742971,
+  "within": 0.01
+ },
+ {
+  "id": "next-116",
+  "group": "next",
+  "law": "everyday",
+  "question": "How much do 2000 euros grow to in 6 years at 3.5 % a year, compounded every month?",
+  "truth": 2466.602073416723,
+  "within": 0.01
+ },
+ {
+  "id": "next-117",
+  "group": "next",
+  "law": "everyday",
+  "question": "¿Cuál es la cuota mensual de un préstamo de 15000 euros a 5 años con un interés del 6 % anual?",
+  "truth": 289.9920229414241,
+  "within": 0.01
+ },
+ {
+  "id": "next-118",
+  "group": "next",
+  "law": "everyday",
+  "question": "How many people must a survey ask for a margin of error of 3 % with 95 % confidence, if the proportion is 50 %?",
+  "truth": 1067.0719114711112,
+  "within": 0.01
+ },
+ {
+  "id": "next-119",
+  "group": "next",
+  "law": "space",
+  "question": "A star has a parallax of 0.12 arcseconds. How far is it, in metres? One parsec is 3.0857e16 m.",
+  "truth": 2.571416666666667e+17,
+  "within": 0.01
+ },
+ {
+  "id": "next-120",
+  "group": "next",
+  "law": "space",
+  "question": "¿Qué radio tiene el horizonte de un agujero negro de 10 masas solares? El Sol tiene 1.989e30 kg.",
+  "truth": 29541.26555055405,
+  "within": 0.01
+ },
+ {
+  "id": "next-121",
+  "group": "next",
+  "law": "space",
+  "question": "A rocket of 5000 kg burns 3500 kg of fuel with an exhaust speed of 3.0 km/s. What speed does it gain, away from gravity?",
+  "truth": 3611.918412977808,
+  "within": 0.01
+ },
+ {
+  "id": "near-122",
+  "group": "near",
+  "law": null,
+  "question": "A ball rolls off a table 1.25 m high at 3 m/s, horizontally. How far from the table does it land? g = 9.81 m/s^2.",
+  "truth": 1.5144563320384568,
+  "within": 0.01
+ },
+ {
+  "id": "near-123",
+  "group": "near",
+  "law": null,
+  "question": "Dos muelles de 200 N/m y 300 N/m se unen uno a continuación del otro. ¿Cuál es la constante del conjunto?",
+  "truth": 120.0,
+  "within": 0.01
+ },
+ {
+  "id": "near-124",
+  "group": "near",
+  "law": null,
+  "question": "A satellite of 800 kg orbits at a radius of 7000 km around the Earth, of 5.972e24 kg. What is its orbital speed?",
+  "truth": 7545.946840144431,
+  "within": 0.01
+ },
+ {
+  "id": "near-125",
+  "group": "near",
+  "law": null,
+  "question": "Un condensador de 100 uF cargado a 9 V se descarga por una resistencia de 20 kohm. ¿Qué corriente pasa a los 3 s?",
+  "truth": 0.00010040857206679341,
+  "within": 0.01
+ },
+ {
+  "id": "near-126",
+  "group": "near",
+  "law": null,
+  "question": "What is the electric potential energy of two charges of 2 uC and 5 uC that are 30 cm apart?",
+  "truth": 0.29958505953902664,
+  "within": 0.01
+ },
+ {
+  "id": "near-127",
+  "group": "near",
+  "law": null,
+  "question": "¿Qué resistencia total tienen una de 220 ohm y otra de 470 ohm en serie?",
+  "truth": 690.0,
+  "within": 0.01
+ },
+ {
+  "id": "near-128",
+  "group": "near",
+  "law": null,
+  "question": "A solution has a concentration of OH- of 0.0020 mol/L at 25 degC. What is its pH?",
+  "truth": 11.301029995663981,
+  "within": 0.01
+ },
+ {
+  "id": "near-129",
+  "group": "near",
+  "law": null,
+  "question": "Un isótopo tiene una vida media (tiempo promedio que vive un núcleo) de 12 días. ¿Qué fracción queda después de 30 días?",
+  "truth": 0.0820849986238988,
+  "within": 0.01
+ },
+ {
+  "id": "near-130",
+  "group": "near",
+  "law": null,
+  "question": "A black plate of 0.5 m^2 at 90 degC stands in a room at 20 degC. What net power does it lose by radiation?",
+  "truth": 283.7067447293593,
+  "within": 0.01
+ },
+ {
+  "id": "near-131",
+  "group": "near",
+  "law": null,
+  "question": "¿Cuál es la velocidad más probable de las moléculas de N2 a 300 K? Su masa molar es 28.014 g/mol.",
+  "truth": 421.9929111901482,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-132",
+  "group": "fresh",
+  "law": "free_fall",
+  "question": "¿Desde qué altura cayó una piedra que tarda 1.8 s en llegar al agua? Partió del reposo y g = 9.81 m/s^2.",
+  "truth": 15.892200000000003,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-133",
+  "group": "fresh",
+  "law": "speed_distance",
+  "question": "A plane needs 75 m/s to take off and accelerates at 2.8 m/s^2 from rest. How long must the runway be?",
+  "truth": 1004.4642857142858,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-134",
+  "group": "fresh",
+  "law": "kinetic_energy",
+  "question": "¿Qué masa tiene una bala que lleva 1.8 kJ de energía cinética a 620 m/s?",
+  "truth": 0.009365244536940686,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-135",
+  "group": "fresh",
+  "law": "pendulum",
+  "question": "On the Moon, where g = 1.62 m/s^2, what is the period of a simple pendulum 90 cm long?",
+  "truth": 4.6832098206938175,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-136",
+  "group": "fresh",
+  "law": "spring_period",
+  "question": "¿Con qué periodo oscila una masa de 400 g colgada de un muelle de 65 N/m?",
+  "truth": 0.49289360752043365,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-137",
+  "group": "fresh",
+  "law": "orbit_period",
+  "question": "How far from the centre of Mars, of 6.417e23 kg, is a satellite that goes around it every 24.6 h?",
+  "truth": 20415079.743249554,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-138",
+  "group": "fresh",
+  "law": "ideal_gas",
+  "question": "¿Qué presión tienen 0.50 mol de un gas ideal en 8 L a 40 degC?",
+  "truth": 162729.6230546679,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-139",
+  "group": "fresh",
+  "law": "thermal_radiation",
+  "question": "What power does a black sphere with a surface of 0.20 m^2 radiate at 450 degC?",
+  "truth": 3101.3822318787456,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-140",
+  "group": "fresh",
+  "law": "capacitor_charge",
+  "question": "Un condensador vacío de 22 uF se carga a través de 150 kohm con una pila de 9 V. ¿Qué voltaje tiene a los 4 s?",
+  "truth": 6.321911308671912,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-141",
+  "group": "fresh",
+  "law": "lc_frequency",
+  "question": "What capacitor makes a circuit with a 40 uH coil resonate at 1.2 MHz?",
+  "truth": 4.3976208178097993e-10,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-142",
+  "group": "fresh",
+  "law": "bragg",
+  "question": "¿A qué ángulo difracta en primer orden un cristal con planos a 0.282 nm unos rayos X de 0.154 nm?",
+  "truth": 0.27656172157230524,
+  "within": 0.01,
+  "also": 15.845819420965265
+ },
+ {
+  "id": "fresh-143",
+  "group": "fresh",
+  "law": "de_broglie",
+  "question": "What is the speed of a neutron, of 1.675e-27 kg, with a de Broglie wavelength of 0.18 nm?",
+  "truth": 2197.7015422885574,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-144",
+  "group": "fresh",
+  "law": "half_life",
+  "question": "De 80 mg de un isótopo quedan 12 mg después de 20 días. ¿Cuál es su periodo de semidesintegración?",
+  "truth": 631356.1279992709,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-145",
+  "group": "fresh",
+  "law": "ph",
+  "question": "What is the pH of a solution with 4.5e-5 mol/L of H3O+?",
+  "truth": 4.346787486224656,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-146",
+  "group": "fresh",
+  "law": "spring_period",
+  "question": "I hung masses m = 0.10, 0.20, 0.30, 0.40 kg from a spring and timed one oscillation: T = 0.40, 0.57, 0.70, 0.81 s. Fit a line to T**2 against m and find the spring constant.",
+  "truth": 23.877112377136466,
+  "within": 0.02
+ },
+ {
+  "id": "fresh-147",
+  "group": "fresh",
+  "law": "drag_force",
+  "question": "Medí la fuerza del aire sobre un disco de 0.05 m^2.\nv = 5, 10, 15, 20 m/s\nF = 0.85, 3.3, 7.6, 13.4 N\nAjusta una recta a F frente a v**2 y calcula el coeficiente de arrastre, con aire de 1.2 kg/m^3.",
+  "truth": 1.1186046511627907,
+  "within": 0.02
+ }
+]

@@ -28,6 +28,8 @@ CGRM maintains a single canonical 4-primitive contract (`assert`, `query`, `eval
 2. `src/cgrm/cgrm.gbnf` (1:1 GBNF grammar for `llama.cpp` constrained decoding)
 3. `cgrm-rs/src/schema.rs` (native Rust `serde` schema + hints)
 
+The library of laws is one file, kept twice: `src/cgrm/laws.json` and `cgrm-rs/src/laws.json`. [LAWS.md](LAWS.md#adding-a-law) says what a new law needs.
+
 ## Numerical & Determinism Standards
 
 - All dynamic memory updates (`W_fast_64`, `P_inv_64`) and AST evaluations must remain **IEEE-754 `float64`**.

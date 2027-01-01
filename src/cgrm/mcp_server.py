@@ -95,6 +95,7 @@ def create_server(weights_path: str | Path | None = None) -> tuple[MCPServer, CG
         Lists of data: len, sum, mean, median, stdev and variance (sample), pstdev and pvariance (population), sem(x), x[0], and 2*x or x*y value by value.
         Fits: f = fit_line(x, y) creates f_slope and f_intercept; f = fit_poly(x, y, 2) creates f_c0, f_c1, f_c2; f = fit_curve(y, A*exp(-k*x), A=1, k=0.1) needs starting values and creates f_A and f_k. An err on y weighs the points.
         Tests give p: t_test(a, b), t_test(a, mean), t_test_pooled, t_test_paired, chi2_test(observed, expected), anova(a, b, c).
+        Known laws: law(pendulum, g, L=L, T=T) solves a law of the library for g, and law(pendulum, g, f) takes it from the line f = fit_line(L, T**2). Prefer it to writing the formula. law("pendulum period") without values says which laws are near those words, with their symbols.
         'notes' in the result says what it assumes: report it.
         'nonlinear' appears when the formula bends within the err of its inputs: report its interval_95 instead of value ± err_rss.
 

@@ -13,6 +13,7 @@ from typing import Any, Union
 import torch
 import torch.nn.functional as F
 
+from cgrm import laws
 from cgrm.data import START_UNIT_HINT, DataList, Record, fit_curve, fit_polynomial, hypothesis_test, summarize
 from cgrm.dsl import (
     DataCallNode,
@@ -21,6 +22,7 @@ from cgrm.dsl import (
     FitCurveNode,
     IndexedVarNode,
     IntegrateNode,
+    LawNode,
     ListNode,
     MolarMassNode,
     SolveNode,
@@ -42,6 +44,7 @@ from cgrm.science import (
     dims_sub,
     format_dims,
     molar_mass_note,
+    parse_unit,
 )
 from cgrm.schema import (
     MAX_LIST,
@@ -217,7 +220,8 @@ def _unit_label(node: Any, dims: Dims) -> str | None:
     """Unit to report for a result; an inverse trigonometric function returns radians."""
     if dims != ZERO_DIMS:
         return format_dims(dims)
-    return "rad" if isinstance(node, (UnaryNode, BinaryNode)) and node.op in _ANGLE_FUNCS else None
+    angle = isinstance(node, (UnaryNode, BinaryNode)) and node.op in _ANGLE_FUNCS or laws.gives_angle(node)
+    return "rad" if angle else None
 
 
 def _err_response(err: CGRMError) -> dict[str, Any]:
@@ -875,6 +879,11 @@ class CGRMEngine:
             return self._eval_data_call(node, trace_log, loop_vars)
         if isinstance(node, FitCurveNode):
             return self._eval_fit_curve(node, loop_vars)
+        if isinstance(node, LawNode):
+            try:
+                return self._eval_law(node, trace_log, loop_vars)
+            except laws.LawError as exc:
+                raise _DomainError(exc.message, hint=exc.hint) from exc
         if isinstance(node, IndexedVarNode):
             idx_raw, idx_dims = _unwrap_qty(self._eval_node(node.index, prefer_vector=False, trace_log=None, loop_vars=loop_vars))
             if idx_dims != ZERO_DIMS or not self._is_scalar(idx_raw) or float(idx_raw) != math.trunc(float(idx_raw)) or float(idx_raw) < 0:
@@ -1029,6 +1038,145 @@ class CGRMEngine:
             raise _DimensionError(f"fit_curve(): {message}", hint=START_UNIT_HINT) from exc
         except (ValueError, OverflowError) as exc:
             raise _DomainError(f"fit_curve(): {_plain(exc)}") from exc
+
+    # --- Known laws ----------------------------------------------------------------------
+
+    def _fit_named(self, name: str) -> str | None:
+        """The fit that a name belongs to: ``f`` and ``f_slope`` are both of ``f``."""
+        fit = name.removesuffix("_slope")
+        return fit if f"{fit}_slope" in self.model.record_store.get(fit, ()) else None
+
+    def _eval_law(
+        self, node: LawNode, trace_log: list[dict[str, Any]] | None, loop_vars: dict[str, EvalValue] | None
+    ) -> EvalValue:
+        """A law of the library, solved for what was asked and evaluated as any other formula."""
+        call = laws.read(node, self._fit_named)
+        law = call.law
+        line, turned = None, False
+
+        def defined(expr: Any) -> bool:
+            return self._has_value(expr, loop_vars)
+
+        given: dict[str, EvalValue] = {}
+        if call.fit is None:
+            wanted = laws.wanted_symbol(call, defined)
+            text = law.solve[wanted]
+        else:
+            slope, line, turned = self._law_line(call, trace_log, loop_vars)
+            wanted = self._slope_gives(call, line)
+            text = line.slope[wanted]
+            given["slope"] = slope
+        laws.check_values(call, wanted, text, defined)
+        for sym in law.symbols:
+            if sym.s in call.values and sym.s != wanted:
+                value = self._eval_node(call.values[sym.s], prefer_vector=False, trace_log=trace_log, loop_vars=loop_vars)
+                given[sym.s] = self._law_value(law, sym, value)
+            elif sym.default is not None:
+                given[sym.s] = self._lookup_var(sym.default, prefer_vector=False)
+        for name, (number, unit) in law.constants.items():
+            spec = parse_unit(unit)
+            given[name] = _wrap_qty(float(number) * spec.scale, spec.dims)
+        result = self._eval_node(laws.formula(text), prefer_vector=False, trace_log=trace_log, loop_vars=given)
+        self._note(laws.note(call, wanted, text, line, turned))
+        return result
+
+    def _has_value(self, expr: Any, loop_vars: dict[str, EvalValue] | None) -> bool:
+        try:
+            self._eval_node(expr, prefer_vector=False, loop_vars=loop_vars)
+        except _DomainError:
+            return False
+        return True
+
+    def _law_value(self, law: laws.Law, sym: laws.Symbol, value: EvalValue) -> EvalValue:
+        """The value of a symbol, once its unit is checked. An angle in degrees that lost its unit is a silent error, so it is
+        refused. A plain 0 takes the unit of its symbol, except for a temperature, because 0 of any other unit is the same.
+        """
+        if isinstance(value, DataList):
+            numbers, dims = value.values, value.dims
+        else:
+            number, dims = self._number(value, f"{sym.s} in law({law.name})")
+            numbers = [number.val]
+        if sym.unit == "any":
+            return value
+        wanted = parse_unit(sym.unit).dims
+        if dims == ZERO_DIMS and sym.unit != "K" and self._is_scalar(value) and value == 0:
+            return _wrap_qty(0.0, wanted)
+        if dims != wanted:
+            got = "a plain number" if dims == ZERO_DIMS else f"[{format_dims(dims)}]"
+            unit = "has no unit" if wanted == ZERO_DIMS else f"is in {sym.unit}"
+            raise _DimensionError(
+                f"In {law.name}, {sym.s} ({sym.meaning}) {unit}, and the value given is {got}.",
+                hint=f"Declare the value with assert and its unit, or check which symbol it belongs to.{laws.hints([sym])}",
+            )
+        if sym.unit == "rad" and any(abs(x) > math.pi / 2 + 1e-9 for x in numbers):
+            raise _DomainError(
+                f"In {law.name}, {sym.s} is an angle of at most 90 deg, and the value given is larger.",
+                hint='Declare an angle in degrees with assert and "unit":"deg".',
+            )
+        return value
+
+    def _law_line(
+        self, call: laws.Call, trace_log: list[dict[str, Any]] | None, loop_vars: dict[str, EvalValue] | None
+    ) -> tuple[EvalValue, laws.Line, bool]:
+        """The slope of a fit, the line of the law that it belongs to, and whether its axes are swapped."""
+        law = call.law
+        y_dims: Dims | None = None
+        if isinstance(call.fit, str):
+            slope = self._lookup_var(f"{call.fit}_slope", prefer_vector=False)
+            y_dims = _unwrap_qty(self._lookup_var(f"{call.fit}_intercept", prefer_vector=False))[1]
+        else:
+            slope = self._eval_node(call.fit, prefer_vector=False, trace_log=trace_log, loop_vars=loop_vars)
+            if isinstance(slope, Record):
+                raise _DomainError(f"law({law.name}) has a fit without a name.", hint=laws.NAME_FIT)
+        slope_dims = self._number(slope, f"The slope in law({law.name})")[1]
+        if not law.lines:
+            raise _DomainError(f"The library has no straight line for {law.name}.", hint=f"Give it values: {law.describe()}")
+        ones: dict[str, EvalValue] = {
+            sym.s: _wrap_qty(1.0, ZERO_DIMS if sym.unit == "any" else parse_unit(sym.unit).dims) for sym in law.symbols
+        }
+        found = []
+        for line in law.lines:
+            y, x = (
+                _unwrap_qty(self._eval_node(laws.formula(part), prefer_vector=False, loop_vars=ones))[1]
+                for part in (line.y, line.x)
+            )
+            for turned, (up, across) in ((False, (y, x)), (True, (x, y))):
+                if dims_sub(up, across) == slope_dims and y_dims in (None, up):
+                    found.append((line, turned))
+        if not found:
+            axes = ""
+            if y_dims is not None:
+                axes = f" This one has [{format_dims(y_dims)}] against [{format_dims(dims_sub(y_dims, slope_dims))}]."
+            raise _DimensionError(
+                f"That is not a straight line of {law.name}: its slope is in [{format_dims(slope_dims)}].{axes}",
+                hint=f"Fit f = {law.lines_text()}, with the lists in their units.",
+            )
+        if len(found) > 1:
+            raise _DomainError(f"The slope fits several lines of {law.name}.", hint=f"Name the fit: f = {law.lines_text()}.")
+        line, turned = found[0]
+        if turned:
+            slope = self._apply_binary("div", 1.0, slope)[0]
+        return slope, line, turned
+
+    @staticmethod
+    def _slope_gives(call: laws.Call, line: laws.Line) -> str:
+        """What to calculate from a slope: the symbol asked for, or the only one without a value."""
+        law = call.law
+        if call.wanted is not None:
+            if call.wanted in line.slope:
+                return call.wanted
+            can = ", ".join(law.gives(line))
+            raise laws.LawError(
+                f"The slope of {line.y} against {line.x} doesn't give {call.wanted} in {law.name}. It gives {can}.",
+                f"Ask for {can}, or calculate {call.wanted} from values: {law.describe(fits=False)}",
+            )
+        empty = [s for s in law.gives(line) if s not in call.values]
+        if len(empty) == 1:
+            return empty[0]
+        raise laws.LawError(
+            f"law({law.name}) needs to know what to calculate from the slope: {', '.join(law.gives(line))}.",
+            f"Write law({law.name}, {law.gives(line)[0]}, ...), with the other values.",
+        )
 
     @staticmethod
     def _as_dual(raw: EvalValue, what: str) -> DualNumber:
@@ -1421,6 +1569,15 @@ class CGRMEngine:
         self._record_trace(trace_log, op, node, wrapped, path)
         return wrapped
 
+    @staticmethod
+    def _same_dimensions_hint(a: Any, da: Dims, b: Any, db: Dims) -> str:
+        """Kelvin and 273.15 mean a conversion that the engine has already made."""
+        for dims, other, other_dims in ((da, b, db), (db, a, da)):
+            number = other.val if isinstance(other, DualNumber) else float(other)
+            if format_dims(dims) == "K" and other_dims == ZERO_DIMS and round(abs(number)) == 273:
+                return "A temperature declared in degC is already in K, so leave 273.15 out."
+        return "Convert both operands to matching SI dimensions before adding or subtracting."
+
     def _apply_binary(self, op: str, a: EvalValue, b: EvalValue) -> tuple[EvalValue, str]:
         """Result of an operator on two values, and the numerical path that computed it."""
         self._reject_record(a, b)
@@ -1449,7 +1606,7 @@ class CGRMEngine:
                 if da != db:
                     raise _DimensionError(
                         f"Cannot {op} incompatible SI dimensions [{format_dims(da)}] and [{format_dims(db)}].",
-                        hint="Convert both operands to matching SI dimensions before adding or subtracting.",
+                        hint=self._same_dimensions_hint(a, da, b, db),
                     )
                 out_dims = da
                 if isinstance(a, DualNumber) or isinstance(b, DualNumber):

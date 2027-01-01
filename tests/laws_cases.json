@@ -1,0 +1,953 @@
+[
+ {
+  "name": "law free_fall",
+  "source": "OpenStax, University Physics 1, example 3.15: 30.6 m from the top, 2.5 s before it is caught",
+  "setup": [
+   {"op": "assert", "s": "t", "r": "v", "o": 2.5, "unit": "s"},
+   {"op": "assert", "s": "g", "r": "v", "o": 9.8, "unit": "m/s^2"}
+  ],
+  "code": "law(free_fall, d, t=t, g=g)",
+  "rel": 0.002,
+  "expect": {"value": 30.6, "unit": "m"}
+ },
+ {
+  "name": "law speed_distance, a dragster",
+  "source": "OpenStax, University Physics 1, example 3.9",
+  "setup": [
+   {"op": "assert", "s": "v0", "r": "v", "o": 0, "unit": "m/s"},
+   {"op": "assert", "s": "a", "r": "v", "o": 26.0, "unit": "m/s^2"},
+   {"op": "assert", "s": "d", "r": "v", "o": 402, "unit": "m"}
+  ],
+  "code": "law(speed_distance, v, v0=v0, a=a, d=d)",
+  "rel": 0.004,
+  "expect": {"value": 145.0, "unit": "m/s"}
+ },
+ {
+  "name": "law speed_distance, braking",
+  "source": "OpenStax, University Physics 1, example 3.10",
+  "setup": [
+   {"op": "assert", "s": "v0", "r": "v", "o": 30.0, "unit": "m/s"},
+   {"op": "assert", "s": "v", "r": "v", "o": 0, "unit": "m/s"},
+   {"op": "assert", "s": "a", "r": "v", "o": -7.0, "unit": "m/s^2"}
+  ],
+  "code": "law(speed_distance, d, v0=v0, v=v, a=a)",
+  "rel": 0.001,
+  "expect": {"value": 64.3, "unit": "m"}
+ },
+ {
+  "name": "law projectile_range",
+  "source": "OpenStax, University Physics 1, example 4.9: a golf shot",
+  "setup": [
+   {"op": "assert", "s": "R", "r": "v", "o": 90, "unit": "m"},
+   {"op": "assert", "s": "angle", "r": "v", "o": 70, "unit": "deg"},
+   {"op": "assert", "s": "g", "r": "v", "o": 9.8, "unit": "m/s^2"}
+  ],
+  "code": "law(projectile_range, v0, R=R, angle=angle, g=g)",
+  "rel": 0.002,
+  "expect": {"value": 37.0, "unit": "m/s"}
+ },
+ {
+  "name": "law projectile_range, its angle",
+  "source": "OpenStax, University Physics 1, example 4.9: a golf shot",
+  "setup": [
+   {"op": "assert", "s": "R", "r": "v", "o": 90, "unit": "m"},
+   {"op": "assert", "s": "v0", "r": "v", "o": 31.9, "unit": "m/s"},
+   {"op": "assert", "s": "g", "r": "v", "o": 9.8, "unit": "m/s^2"},
+   {"op": "assert", "s": "one", "r": "v", "o": 1, "unit": "deg"}
+  ],
+  "code": "law(projectile_range, angle, R=R, v0=v0, g=g)/one",
+  "rel": 0.01,
+  "expect": {"value": 30.0}
+ },
+ {
+  "name": "law kinetic_energy",
+  "source": "OpenStax, University Physics 1, example 7.8: a basketball",
+  "setup": [
+   {"op": "assert", "s": "m", "r": "v", "o": 624, "unit": "g"},
+   {"op": "assert", "s": "v", "r": "v", "o": 7.5, "unit": "m/s"}
+  ],
+  "code": "law(kinetic_energy, E, m=m, v=v)",
+  "rel": 0.004,
+  "expect": {"value": 17.6, "unit": "J"}
+ },
+ {
+  "name": "law kinetic_energy, its mass",
+  "source": "OpenStax, University Physics 1, example 7.6: an asteroid",
+  "setup": [
+   {"op": "assert", "s": "E", "r": "v", "o": 4.2e+23, "unit": "J"},
+   {"op": "assert", "s": "v", "r": "v", "o": 22, "unit": "km/s"}
+  ],
+  "code": "law(kinetic_energy, m, E=E, v=v)",
+  "rel": 0.03,
+  "expect": {"value": 1700000000000000.0, "unit": "kg"}
+ },
+ {
+  "name": "law drag_force",
+  "source": "OpenStax, University Physics 1, example 6.17: the weight of a skydiver at terminal speed",
+  "setup": [
+   {"op": "assert", "s": "m", "r": "v", "o": 85, "unit": "kg"},
+   {"op": "assert", "s": "g", "r": "v", "o": 9.8, "unit": "m/s^2"},
+   {"op": "assert", "s": "A", "r": "v", "o": 0.7, "unit": "m^2"},
+   {"op": "assert", "s": "rho", "r": "v", "o": 1.21, "unit": "kg/m^3"}
+  ],
+  "code": "law(drag_force, v, F=m*g, rho=rho, Cd=1.0, A=A)",
+  "rel": 0.01,
+  "expect": {"value": 44.0, "unit": "m/s"}
+ },
+ {
+  "name": "law pendulum",
+  "source": "OpenStax, University Physics 1, example 15.3",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": 75.0, "unit": "cm"},
+   {"op": "assert", "s": "T", "r": "v", "o": 1.7357, "unit": "s"}
+  ],
+  "code": "law(pendulum, g, L=L, T=T)",
+  "rel": 1e-05,
+  "expect": {"value": 9.8281, "unit": "m/s^2"},
+  "notes": ["pendulum: g = 4*pi**2*L/T**2. Small swings"]
+ },
+ {
+  "name": "law pendulum, what to calculate left out",
+  "source": "OpenStax, University Physics 1, example 15.3",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": 75.0, "unit": "cm"},
+   {"op": "assert", "s": "T", "r": "v", "o": 1.7357, "unit": "s"}
+  ],
+  "code": "g = law(pendulum, L=L, T=T)",
+  "rel": 1e-05,
+  "expect": {"value": 9.8281, "unit": "m/s^2", "bound_vars.g.value": 9.8281, "bound_vars.g.unit": "m/s^2"}
+ },
+ {
+  "name": "law pendulum, other names and an err",
+  "source": "4*pi**2*L/T**2 = 9.82815; dg/g = 2*0.001/1.7357",
+  "setup": [
+   {"op": "assert", "s": "len", "r": "v", "o": 75.0, "unit": "cm"},
+   {"op": "assert", "s": "T", "r": "v", "o": 1.7357, "err": 0.001, "unit": "s"}
+  ],
+  "code": "law(\"Simple pendulum\", gravity, length=len, T)",
+  "rel": 0.001,
+  "expect": {"value": 9.82815, "unit": "m/s^2", "err_rss": 0.0113248}
+ },
+ {
+  "name": "law pendulum, from a line",
+  "source": "Seven lengths of a question in CGRM-Lab. numpy.polyfit, weights 1/(2*T*err): slope 4.066832 +/- 0.059203",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0], "unit": "m"},
+   {"op": "assert", "s": "T", "r": "v", "o": [1.2, 1.35, 1.47, 1.63, 1.74, 1.86, 1.97], "err": 0.01, "unit": "s"},
+   {"op": "eval", "code": "f = fit_line(L, T**2)"}
+  ],
+  "code": "law(pendulum, g, f)",
+  "rel": 1e-05,
+  "expect": {"value": 9.707412944522911, "unit": "m/s^2", "err_rss": 0.1413163637045196},
+  "notes": ["with the slope of T**2 against L. Small"]
+ },
+ {
+  "name": "law pendulum, from a line with the axes the other way round",
+  "source": "The same readings without err. numpy.polyfit: L = 0.243917*T**2 + 0.057160",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0], "unit": "m"},
+   {"op": "assert", "s": "T", "r": "v", "o": [1.2, 1.35, 1.47, 1.63, 1.74, 1.86, 1.97], "unit": "s"},
+   {"op": "eval", "code": "f = fit_line(T**2, L)"}
+  ],
+  "code": "law(pendulum, slope=f_slope)",
+  "rel": 1e-05,
+  "expect": {"value": 9.629454469214558, "unit": "m/s^2"},
+  "notes": ["so its slope was inverted"]
+ },
+ {
+  "name": "law spring_period",
+  "source": "OpenStax, University Physics 1, example 15.2",
+  "setup": [
+   {"op": "assert", "s": "m", "r": "v", "o": 2.0, "unit": "kg"},
+   {"op": "assert", "s": "k", "r": "v", "o": 32.0, "unit": "N/m"}
+  ],
+  "code": "law(spring_period, T, m=m, k=k)",
+  "rel": 0.001,
+  "expect": {"value": 1.57, "unit": "s"}
+ },
+ {
+  "name": "law spring_energy",
+  "source": "OpenStax, University Physics 1, example 8.3",
+  "setup": [
+   {"op": "assert", "s": "k", "r": "v", "o": 4, "unit": "N/cm"},
+   {"op": "assert", "s": "x", "r": "v", "o": 3, "unit": "cm"}
+  ],
+  "code": "law(spring_energy, E, k=k, x=x)",
+  "rel": 1e-09,
+  "expect": {"value": 0.18, "unit": "J"}
+ },
+ {
+  "name": "law orbit_period, the space station",
+  "source": "OpenStax, University Physics 1, example 13.9",
+  "setup": [
+   {"op": "assert", "s": "R", "r": "v", "o": 6370000.0, "unit": "m"},
+   {"op": "assert", "s": "h", "r": "v", "o": 400, "unit": "km"},
+   {"op": "assert", "s": "M", "r": "v", "o": 5.96e+24, "unit": "kg"}
+  ],
+  "code": "law(orbit_period, T, a=R+h, M=M)",
+  "rel": 0.002,
+  "expect": {"value": 5550.0, "unit": "s"}
+ },
+ {
+  "name": "law orbit_period, the mass of the Earth",
+  "source": "OpenStax, University Physics 1, example 13.10",
+  "setup": [
+   {"op": "assert", "s": "T", "r": "v", "o": 2360000.0, "unit": "s"},
+   {"op": "assert", "s": "a", "r": "v", "o": 384000000.0, "unit": "m"}
+  ],
+  "code": "law(kepler, M, T=T, a=a)",
+  "rel": 0.003,
+  "expect": {"value": 6.01e+24, "unit": "kg"}
+ },
+ {
+  "name": "law escape_speed",
+  "source": "OpenStax, University Physics 1, example 13.7",
+  "setup": [
+   {"op": "assert", "s": "M", "r": "v", "o": 5.96e+24, "unit": "kg"},
+   {"op": "assert", "s": "R", "r": "v", "o": 6370000.0, "unit": "m"}
+  ],
+  "code": "law(escape_speed, v, M=M, R=R)",
+  "rel": 0.003,
+  "expect": {"value": 11200.0, "unit": "m/s"}
+ },
+ {
+  "name": "law sound_level",
+  "source": "OpenStax, University Physics 1, example 17.2",
+  "setup": [{"op": "assert", "s": "I", "r": "v", "o": 0.000504, "unit": "W/m^2"}],
+  "code": "law(sound_level, level, I=I)",
+  "rel": 0.001,
+  "expect": {"value": 87.0}
+ },
+ {
+  "name": "law ideal_gas",
+  "source": "OpenStax, University Physics 2, example 2.3: the air in 1 m^3",
+  "setup": [
+   {"op": "assert", "s": "P", "r": "v", "o": 1.0, "unit": "atm"},
+   {"op": "assert", "s": "V", "r": "v", "o": 1.0, "unit": "m^3"},
+   {"op": "assert", "s": "T", "r": "v", "o": 273, "unit": "K"}
+  ],
+  "code": "law(ideal_gas, n, P=P, V=V, T=T)",
+  "rel": 0.02,
+  "expect": {"value": 44.1, "unit": "mol"}
+ },
+ {
+  "name": "law gas_energy",
+  "source": "OpenStax, University Physics 2, example 2.4: 6.07e-21 J per molecule at 20 degC",
+  "setup": [
+   {"op": "assert", "s": "n", "r": "v", "o": 1, "unit": "mol"},
+   {"op": "assert", "s": "T", "r": "v", "o": 20.0, "unit": "degC"}
+  ],
+  "code": "law(gas_energy, E, n=n, T=T)/(n*N_A)",
+  "rel": 0.001,
+  "expect": {"value": 6.07e-21, "unit": "J"}
+ },
+ {
+  "name": "law rms_speed",
+  "source": "OpenStax, University Physics 2, example 2.4: nitrogen",
+  "setup": [{"op": "assert", "s": "T", "r": "v", "o": 20.0, "unit": "degC"}],
+  "code": "law(rms_speed, v, T=T, M=molar_mass(N2))",
+  "rel": 0.001,
+  "expect": {"value": 511.0, "unit": "m/s"}
+ },
+ {
+  "name": "law rms_speed, its temperature",
+  "source": "OpenStax, University Physics 2, example 2.5: helium at the escape speed",
+  "setup": [{"op": "assert", "s": "v", "r": "v", "o": 11.1, "unit": "km/s"}],
+  "code": "law(rms_speed, T, v=v, M=molar_mass(He))",
+  "rel": 0.003,
+  "expect": {"value": 19800.0, "unit": "K"}
+ },
+ {
+  "name": "law thermal_radiation",
+  "source": "OpenStax, University Physics 2, example 1.13: a person loses 99 W to a room",
+  "setup": [
+   {"op": "assert", "s": "A", "r": "v", "o": 1.5, "unit": "m^2"},
+   {"op": "assert", "s": "skin", "r": "v", "o": 306, "unit": "K"},
+   {"op": "assert", "s": "room", "r": "v", "o": 295, "unit": "K"}
+  ],
+  "code": "law(thermal_radiation, P, e=0.97, A=A, T=skin) - law(thermal_radiation, P, e=0.97, A=A, T=room)",
+  "rel": 0.01,
+  "expect": {"value": 99.0, "unit": "W"}
+ },
+ {
+  "name": "law carnot_efficiency",
+  "source": "OpenStax, University Physics 2, example 4.2",
+  "setup": [{"op": "assert", "s": "Tc", "r": "v", "o": 300, "unit": "K"}],
+  "code": "law(carnot_efficiency, Th, eff=0.60, Tc=Tc)",
+  "rel": 1e-09,
+  "expect": {"value": 750.0, "unit": "K"}
+ },
+ {
+  "name": "law coulomb_force",
+  "source": "OpenStax, University Physics 2, example 5.1: the hydrogen atom",
+  "setup": [{"op": "assert", "s": "r", "r": "v", "o": 5.29e-11, "unit": "m"}],
+  "code": "law(coulomb_force, F, q1=e_charge, q2=-e_charge, r=r)",
+  "rel": 0.003,
+  "expect": {"value": -8.25e-08, "unit": "N"}
+ },
+ {
+  "name": "law parallel_resistors",
+  "source": "OpenStax, University Physics 2, example 10.3: three resistors",
+  "setup": [
+   {"op": "assert", "s": "R1", "r": "v", "o": 1.0, "unit": "ohm"},
+   {"op": "assert", "s": "R2", "r": "v", "o": 2.0, "unit": "ohm"},
+   {"op": "assert", "s": "R3", "r": "v", "o": 2.0, "unit": "ohm"}
+  ],
+  "code": "law(parallel_resistors, R, R1=law(parallel_resistors, R, R1=R1, R2=R2), R2=R3)",
+  "rel": 1e-09,
+  "expect": {"value": 0.5, "unit": "ohm"}
+ },
+ {
+  "name": "law capacitor_energy",
+  "source": "OpenStax, University Physics 2, example 8.8",
+  "setup": [
+   {"op": "assert", "s": "C", "r": "v", "o": 12.0, "unit": "uF"},
+   {"op": "assert", "s": "V", "r": "v", "o": 4.0, "unit": "V"}
+  ],
+  "code": "law(capacitor_energy, E, C=C, V=V)",
+  "rel": 1e-09,
+  "expect": {"value": 9.6e-05, "unit": "J"}
+ },
+ {
+  "name": "law capacitor_energy, a defibrillator",
+  "source": "OpenStax, University Physics 2, example 8.9",
+  "setup": [
+   {"op": "assert", "s": "E", "r": "v", "o": 400, "unit": "J"},
+   {"op": "assert", "s": "V", "r": "v", "o": 10000.0, "unit": "V"}
+  ],
+  "code": "law(capacitor_energy, C, E=E, V=V)",
+  "rel": 1e-09,
+  "expect": {"value": 8e-06, "unit": "F"}
+ },
+ {
+  "name": "law capacitor_charge, its time",
+  "source": "OpenStax, University Physics 2, example 10.8: a lamp that flashes at 80 V",
+  "setup": [
+   {"op": "assert", "s": "Vs", "r": "v", "o": 100, "unit": "V"},
+   {"op": "assert", "s": "V", "r": "v", "o": 80, "unit": "V"},
+   {"op": "assert", "s": "R", "r": "v", "o": 101, "unit": "ohm"},
+   {"op": "assert", "s": "C", "r": "v", "o": 50, "unit": "mF"}
+  ],
+  "code": "law(capacitor_charge, t, V=V, Vs=Vs, R=R, C=C)",
+  "rel": 0.001,
+  "expect": {"value": 8.13, "unit": "s"}
+ },
+ {
+  "name": "law capacitor_charge, its resistance",
+  "source": "OpenStax, University Physics 2, example 10.9: intermittent wipers",
+  "setup": [
+   {"op": "assert", "s": "Vs", "r": "v", "o": 12.0, "unit": "V"},
+   {"op": "assert", "s": "V", "r": "v", "o": 10.0, "unit": "V"},
+   {"op": "assert", "s": "t", "r": "v", "o": 10.0, "unit": "s"},
+   {"op": "assert", "s": "C", "r": "v", "o": 10.0, "unit": "mF"}
+  ],
+  "code": "law(capacitor_charge, R, V=V, Vs=Vs, t=t, C=C)",
+  "rel": 1e-05,
+  "expect": {"value": 558.11, "unit": "ohm"}
+ },
+ {
+  "name": "law capacitor_discharge",
+  "source": "OpenStax, University Physics 2, 10.5: after one time constant 0.368 of the voltage is left",
+  "setup": [
+   {"op": "assert", "s": "V0", "r": "v", "o": 10, "unit": "V"},
+   {"op": "assert", "s": "R", "r": "v", "o": 100, "unit": "kohm"},
+   {"op": "assert", "s": "C", "r": "v", "o": 10, "unit": "uF"},
+   {"op": "assert", "s": "t", "r": "v", "o": 1, "unit": "s"}
+  ],
+  "code": "law(capacitor_discharge, V, V0=V0, t=t, R=R, C=C)/V0",
+  "rel": 0.001,
+  "expect": {"value": 0.368}
+ },
+ {
+  "name": "law wire_field",
+  "source": "OpenStax, University Physics 2, example 12.3",
+  "setup": [
+   {"op": "assert", "s": "I", "r": "v", "o": 2, "unit": "A"},
+   {"op": "assert", "s": "r", "r": "v", "o": 1, "unit": "cm"}
+  ],
+  "code": "law(wire_field, B, I=I, r=r)",
+  "rel": 1e-06,
+  "expect": {"value": 4e-05, "unit": "T"}
+ },
+ {
+  "name": "law lc_frequency",
+  "source": "OpenStax, University Physics 2, example 14.6: a period of 2.5e-3 s",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": 0.02, "unit": "H"},
+   {"op": "assert", "s": "C", "r": "v", "o": 8e-06, "unit": "F"}
+  ],
+  "code": "1/law(lc_frequency, f, L=L, C=C)",
+  "rel": 0.01,
+  "expect": {"value": 0.0025, "unit": "s"}
+ },
+ {
+  "name": "law thin_lens, a real image",
+  "source": "OpenStax, University Physics 3, example 2.4",
+  "setup": [
+   {"op": "assert", "s": "f", "r": "v", "o": 10.0, "unit": "cm"},
+   {"op": "assert", "s": "do", "r": "v", "o": 50.0, "unit": "cm"}
+  ],
+  "code": "law(thin_lens, di, f=f, do=do)",
+  "rel": 1e-09,
+  "expect": {"value": 0.125, "unit": "m"}
+ },
+ {
+  "name": "law thin_lens, a virtual image",
+  "source": "OpenStax, University Physics 3, example 2.4",
+  "setup": [
+   {"op": "assert", "s": "f", "r": "v", "o": 10.0, "unit": "cm"},
+   {"op": "assert", "s": "do", "r": "v", "o": 5.0, "unit": "cm"}
+  ],
+  "code": "law(thin_lens, di, f=f, do=do)",
+  "rel": 1e-09,
+  "expect": {"value": -0.1, "unit": "m"}
+ },
+ {
+  "name": "law snell",
+  "source": "OpenStax, University Physics 3, example 1.2",
+  "setup": [
+   {"op": "assert", "s": "a", "r": "v", "o": 30.0, "unit": "deg"},
+   {"op": "assert", "s": "b", "r": "v", "o": 22.0, "unit": "deg"}
+  ],
+  "code": "law(snell, n2, n1=1.00, a1=a, a2=b)",
+  "rel": 0.004,
+  "expect": {"value": 1.33}
+ },
+ {
+  "name": "law snell, an angle",
+  "source": "OpenStax, University Physics 3, example 1.3: diamond",
+  "setup": [
+   {"op": "assert", "s": "a", "r": "v", "o": 30.0, "unit": "deg"},
+   {"op": "assert", "s": "b", "r": "v", "o": 11.9, "unit": "deg"}
+  ],
+  "code": "x = law(snell, a2, n1=1.00, a1=a, n2=2.419); x",
+  "rel": 0.003,
+  "expect": {"value": 0.20769, "bound_vars.x.unit": "rad"}
+ },
+ {
+  "name": "law bragg",
+  "source": "OpenStax, University Physics 3, example 4.7: salt",
+  "setup": [
+   {"op": "assert", "s": "d", "r": "v", "o": 0.252, "unit": "nm"},
+   {"op": "assert", "s": "angle", "r": "v", "o": 18.1, "unit": "deg"}
+  ],
+  "code": "law(bragg, lam, n=1, d=d, angle=angle)",
+  "rel": 0.003,
+  "expect": {"value": 1.57e-10, "unit": "m"}
+ },
+ {
+  "name": "law photon_energy",
+  "source": "OpenStax, University Physics 3, example 6.7",
+  "setup": [
+   {"op": "assert", "s": "lam", "r": "v", "o": 430, "unit": "nm"},
+   {"op": "assert", "s": "one", "r": "v", "o": 1, "unit": "eV"}
+  ],
+  "code": "law(photon_energy, E, lam=lam)/one",
+  "rel": 0.002,
+  "expect": {"value": 2.88}
+ },
+ {
+  "name": "law photoelectric",
+  "source": "OpenStax, University Physics 3, example 6.7: calcium",
+  "setup": [
+   {"op": "assert", "s": "lam", "r": "v", "o": 430, "unit": "nm"},
+   {"op": "assert", "s": "phi", "r": "v", "o": 2.71, "unit": "eV"}
+  ],
+  "code": "law(photoelectric, V, f=c_0/lam, phi=phi)",
+  "rel": 0.03,
+  "expect": {"value": 0.17, "unit": "V"}
+ },
+ {
+  "name": "law photoelectric, its work function",
+  "source": "OpenStax, University Physics 3, example 6.6",
+  "setup": [
+   {"op": "assert", "s": "lam", "r": "v", "o": 180, "unit": "nm"},
+   {"op": "assert", "s": "V", "r": "v", "o": 0.8, "unit": "V"},
+   {"op": "assert", "s": "one", "r": "v", "o": 1, "unit": "eV"}
+  ],
+  "code": "law(photoelectric, phi, f=c_0/lam, V=V)/one",
+  "rel": 0.001,
+  "expect": {"value": 6.09}
+ },
+ {
+  "name": "law de_broglie",
+  "source": "OpenStax, University Physics 3, example 6.11: a basketball",
+  "setup": [
+   {"op": "assert", "s": "m", "r": "v", "o": 0.65, "unit": "kg"},
+   {"op": "assert", "s": "v", "r": "v", "o": 10, "unit": "m/s"}
+  ],
+  "code": "law(de_broglie, lam, m=m, v=v)",
+  "rel": 0.003,
+  "expect": {"value": 1.02e-34, "unit": "m"}
+ },
+ {
+  "name": "law half_life, a date",
+  "source": "OpenStax, University Physics 3, example 10.6: old wood",
+  "setup": [
+   {"op": "assert", "s": "T_half", "r": "v", "o": 2092882.5, "unit": "d"},
+   {"op": "assert", "s": "year", "r": "v", "o": 365.25, "unit": "d"}
+  ],
+  "code": "law(half_life, t, N=0.80, N0=1, T_half=T_half)/year",
+  "rel": 0.001,
+  "expect": {"value": 1844.0}
+ },
+ {
+  "name": "law half_life, an activity",
+  "source": "By definition: two half-lives leave a quarter",
+  "setup": [
+   {"op": "assert", "s": "A0", "r": "v", "o": 800, "unit": "1/s"},
+   {"op": "assert", "s": "t", "r": "v", "o": 12, "unit": "h"},
+   {"op": "assert", "s": "T_half", "r": "v", "o": 6, "unit": "h"}
+  ],
+  "code": "law(half_life, N, N0=A0, t=t, T_half=T_half)",
+  "rel": 1e-12,
+  "expect": {"value": 200.0, "unit": "1/s"}
+ },
+ {
+  "name": "law arrhenius",
+  "source": "OpenStax, Chemistry 2e, 12.5: N2O5, two rate constants",
+  "setup": [
+   {"op": "assert", "s": "T1", "r": "v", "o": 650, "unit": "K"},
+   {"op": "assert", "s": "T2", "r": "v", "o": 700, "unit": "K"}
+  ],
+  "code": "f = fit_line([1/T1, 1/T2, (1/T1+1/T2)/2], [log(1.66), log(7.39), (log(1.66)+log(7.39))/2]); law(arrhenius, Ea, f)",
+  "rel": 0.03,
+  "expect": {"value": 110000.0, "unit": "m^2*kg/(s^2*mol)"}
+ },
+ {
+  "name": "law arrhenius, from a line",
+  "source": "OpenStax, Chemistry 2e, example 12.13: HI",
+  "setup": [
+   {"op": "assert", "s": "T", "r": "v", "o": [555, 575, 645, 700, 781], "unit": "K"},
+   {"op": "assert", "s": "k", "r": "v", "o": [3.52e-07, 1.22e-06, 8.59e-05, 0.00116, 0.0395]},
+   {"op": "eval", "code": "f = fit_line(1/T, log(k))"}
+  ],
+  "code": "law(arrhenius, Ea, f)",
+  "rel": 0.04,
+  "expect": {"value": 180000.0, "unit": "m^2*kg/(s^2*mol)"}
+ },
+ {
+  "name": "law ph",
+  "source": "OpenStax, Chemistry 2e, example 14.4",
+  "setup": [{"op": "assert", "s": "c", "r": "v", "o": 0.0012, "unit": "mol/L"}],
+  "code": "law(ph, pH, c=c)",
+  "rel": 0.001,
+  "expect": {"value": 2.92}
+ },
+ {
+  "name": "law ph, its concentration",
+  "source": "OpenStax, Chemistry 2e, example 14.5",
+  "setup": [],
+  "code": "law(ph, c, pH=7.3)",
+  "rel": 0.05,
+  "expect": {"value": 5e-05, "unit": "mol/m^3"}
+ },
+ {
+  "name": "law with a name that the library lacks",
+  "source": "A call that must be refused",
+  "setup": [],
+  "code": "law(unicorn, x=1)",
+  "error": "ERR_DOMAIN",
+  "contains": "The library has no law 'unicorn'. | HINT: Write the formula yourself, and say in the answer that it does not come from the library."
+ },
+ {
+  "name": "law with a misspelt name",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": 1, "unit": "m"},
+   {"op": "assert", "s": "T", "r": "v", "o": 2, "unit": "s"}
+  ],
+  "code": "law(pendulm, L=L, T=T)",
+  "error": "ERR_DOMAIN",
+  "contains": "The nearest ones are: pendulum: T = 2*pi*sqrt(L/g), with"
+ },
+ {
+  "name": "law with part of a name",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": 1, "unit": "m"},
+   {"op": "assert", "s": "T", "r": "v", "o": 2, "unit": "s"}
+  ],
+  "code": "law(spring, m=L)",
+  "error": "ERR_DOMAIN",
+  "contains": "spring_energy: E = k*x**2/2"
+ },
+ {
+  "name": "law without values",
+  "source": "A call that must be refused",
+  "setup": [],
+  "code": "law(pendulum)",
+  "error": "ERR_DOMAIN",
+  "contains": "law(pendulum) needs the values that you know."
+ },
+ {
+  "name": "law that lacks a value",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": 1, "unit": "m"},
+   {"op": "assert", "s": "T", "r": "v", "o": 2, "unit": "s"}
+  ],
+  "code": "law(pendulum, T, L=L)",
+  "error": "ERR_DOMAIN",
+  "contains": "To calculate T, pendulum also needs g gravity (m/s^2). | HINT: Write law(name, wanted, symbol=value, ...) with symbols of pendulum: T, L, g. On Earth write g=g_0."
+ },
+ {
+  "name": "law that lacks two values",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": 1, "unit": "m"},
+   {"op": "assert", "s": "T", "r": "v", "o": 2, "unit": "s"}
+  ],
+  "code": "law(pendulum, L=L)",
+  "error": "ERR_DOMAIN",
+  "contains": "Without a value: T period of one full swing (s), g gravity (m/s^2)."
+ },
+ {
+  "name": "law with every value",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": 1, "unit": "m"},
+   {"op": "assert", "s": "T", "r": "v", "o": 2, "unit": "s"}
+  ],
+  "code": "law(pendulum, L=L, T=T, g=g_0)",
+  "error": "ERR_DOMAIN",
+  "contains": "Say which one to calculate: law(pendulum, T, ...)."
+ },
+ {
+  "name": "law with a value for what it asks",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": 1, "unit": "m"},
+   {"op": "assert", "s": "T", "r": "v", "o": 2, "unit": "s"}
+  ],
+  "code": "law(pendulum, g, L=L, T=T, g=g_0)",
+  "error": "ERR_DOMAIN",
+  "contains": "law(pendulum) has a value for g, which is what you ask for."
+ },
+ {
+  "name": "law with a symbol that it doesn't have",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": 1, "unit": "m"},
+   {"op": "assert", "s": "T", "r": "v", "o": 2, "unit": "s"},
+   {"op": "assert", "s": "m", "r": "v", "o": 1, "unit": "kg"}
+  ],
+  "code": "law(pendulum, g, L=L, T=T, m=m)",
+  "error": "ERR_DOMAIN",
+  "contains": "The law pendulum has no 'm'. Its symbols are T, L, g."
+ },
+ {
+  "name": "law with a symbol twice",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": 1, "unit": "m"},
+   {"op": "assert", "s": "T", "r": "v", "o": 2, "unit": "s"}
+  ],
+  "code": "law(pendulum, g, L=L, T=T, period=T)",
+  "error": "ERR_DOMAIN",
+  "contains": "law(pendulum) has T twice."
+ },
+ {
+  "name": "law with a name that isn't a symbol",
+  "source": "A call that must be refused",
+  "setup": [{"op": "assert", "s": "x", "r": "v", "o": 1, "unit": "m"}],
+  "code": "law(pendulum, g, x)",
+  "error": "ERR_DOMAIN",
+  "contains": "law(pendulum) has 'x' without its symbol."
+ },
+ {
+  "name": "law with a wrong unit",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": 1, "unit": "m"},
+   {"op": "assert", "s": "T", "r": "v", "o": 2, "unit": "s"}
+  ],
+  "code": "law(pendulum, g, L=T, T=T)",
+  "error": "ERR_DIMENSION_MISMATCH",
+  "contains": "In pendulum, L (length) is in m, and the value given is [s]."
+ },
+ {
+  "name": "law with a value without unit",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": 1, "unit": "m"},
+   {"op": "assert", "s": "T", "r": "v", "o": 2, "unit": "s"}
+  ],
+  "code": "law(pendulum, g, L=0.75, T=T)",
+  "error": "ERR_DIMENSION_MISMATCH",
+  "contains": "In pendulum, L (length) is in m, and the value given is a plain number."
+ },
+ {
+  "name": "law with a unit where there is none",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": 1, "unit": "m"},
+   {"op": "assert", "s": "T", "r": "v", "o": 2, "unit": "s"}
+  ],
+  "code": "law(snell, n1=L, a1=0.1, n2=1)",
+  "error": "ERR_DIMENSION_MISMATCH",
+  "contains": "n1 (index of the first medium) has no unit, and the value given is [m]."
+ },
+ {
+  "name": "law with degrees as radians",
+  "source": "A call that must be refused",
+  "setup": [],
+  "code": "law(snell, n1=1, a1=30, n2=1.33)",
+  "error": "ERR_DOMAIN",
+  "contains": "a1 is an angle of at most 90 deg, and the value given is larger."
+ },
+ {
+  "name": "law with no result",
+  "source": "A call that must be refused",
+  "setup": [{"op": "assert", "s": "a", "r": "v", "o": 80, "unit": "deg"}],
+  "code": "law(snell, n1=1.5, a1=a, n2=1)",
+  "error": "ERR_DOMAIN",
+  "contains": "asin"
+ },
+ {
+  "name": "law with a line that isn't straight",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0], "unit": "m"},
+   {"op": "assert", "s": "T", "r": "v", "o": [1.2, 1.35, 1.47, 1.63, 1.74, 1.86, 1.97], "err": 0.01, "unit": "s"},
+   {"op": "eval", "code": "f = fit_line(L, T)"}
+  ],
+  "code": "law(pendulum, g, f)",
+  "error": "ERR_DIMENSION_MISMATCH",
+  "contains": "its slope is in [s/m]. This one has [s] against [m]. | HINT: Fit f = fit_line(L, T**2), with the lists in their units."
+ },
+ {
+  "name": "law with a line without units",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "x", "r": "v", "o": [1, 2, 3]},
+   {"op": "assert", "s": "y", "r": "v", "o": [2.1, 3.9, 6.0]},
+   {"op": "eval", "code": "f = fit_line(x, y)"}
+  ],
+  "code": "law(pendulum, g, f)",
+  "error": "ERR_DIMENSION_MISMATCH",
+  "contains": "its slope is in [1]."
+ },
+ {
+  "name": "law with a line that gives something else",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0], "unit": "m"},
+   {"op": "assert", "s": "T", "r": "v", "o": [1.2, 1.35, 1.47, 1.63, 1.74, 1.86, 1.97], "err": 0.01, "unit": "s"},
+   {"op": "eval", "code": "f = fit_line(L, T**2)"}
+  ],
+  "code": "law(pendulum, T, f)",
+  "error": "ERR_DOMAIN",
+  "contains": "The slope of T**2 against L doesn't give T in pendulum. It gives g."
+ },
+ {
+  "name": "law whose line needs another value",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "t", "r": "v", "o": [1, 2, 3], "unit": "s"},
+   {"op": "assert", "s": "y", "r": "v", "o": [-0.1, -0.21, -0.29]},
+   {"op": "eval", "code": "f = fit_line(t, y)"}
+  ],
+  "code": "law(capacitor_discharge, R, f)",
+  "error": "ERR_DOMAIN",
+  "contains": "To calculate R, capacitor_discharge also needs C capacitance (F)."
+ },
+ {
+  "name": "law without a line",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0], "unit": "m"},
+   {"op": "assert", "s": "T", "r": "v", "o": [1.2, 1.35, 1.47, 1.63, 1.74, 1.86, 1.97], "err": 0.01, "unit": "s"},
+   {"op": "eval", "code": "f = fit_line(L, T)"}
+  ],
+  "code": "law(thin_lens, f, fit=f)",
+  "error": "ERR_DOMAIN",
+  "contains": "The library has no straight line for thin_lens."
+ },
+ {
+  "name": "law with a fit without a name",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0], "unit": "m"},
+   {"op": "assert", "s": "T", "r": "v", "o": [1.2, 1.35, 1.47, 1.63, 1.74, 1.86, 1.97], "err": 0.01, "unit": "s"}
+  ],
+  "code": "law(pendulum, g, fit=fit_line(L, T**2))",
+  "error": "ERR_DOMAIN",
+  "contains": "Give the fit a name first"
+ },
+ {
+  "name": "law without a name",
+  "source": "A call that must be refused",
+  "setup": [],
+  "code": "law()",
+  "error": "ERR_SYNTAX",
+  "contains": "expects the name of a law first"
+ },
+ {
+  "name": "law with its name in single quotes",
+  "source": "OpenStax, University Physics 1, example 15.3",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": 75.0, "unit": "cm"},
+   {"op": "assert", "s": "T", "r": "v", "o": 1.7357, "unit": "s"}
+  ],
+  "code": "law('pendulum', g, L=L, T=T)",
+  "rel": 1e-05,
+  "expect": {"value": 9.8281, "unit": "m/s^2"}
+ },
+ {
+  "name": "law with a symbol twice, and another without a value",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "v0", "r": "v", "o": 108, "unit": "km/h"},
+   {"op": "assert", "s": "d", "r": "v", "o": 65, "unit": "m"}
+  ],
+  "code": "law(speed_distance, a, v=v0, v=0, d=d)",
+  "error": "ERR_DOMAIN",
+  "contains": "Without a value: v0 initial speed (m/s). | HINT: Write each symbol once: law(speed_distance, a, v=v, v0=v0, d=d)."
+ },
+ {
+  "name": "law with the unknown given as itself",
+  "source": "R2 = 1/(1/120 - 1/470) = 161.1429",
+  "setup": [
+   {"op": "assert", "s": "R1", "r": "v", "o": 470, "unit": "ohm"},
+   {"op": "assert", "s": "Rt", "r": "v", "o": 120, "unit": "ohm"}
+  ],
+  "code": "law(parallel_resistors, R=Rt, R1=R1, R2=R2)",
+  "rel": 1e-06,
+  "expect": {"value": 161.142857, "unit": "ohm"}
+ },
+ {
+  "name": "law with what it is asked for in quotes",
+  "source": "OpenStax, University Physics 1, example 15.3",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": 75.0, "unit": "cm"},
+   {"op": "assert", "s": "T", "r": "v", "o": 1.7357, "unit": "s"}
+  ],
+  "code": "law('pendulum', 'g', L=L, T=T)",
+  "rel": 1e-05,
+  "expect": {"value": 9.8281, "unit": "m/s^2"}
+ },
+ {
+  "name": "law with a plain 0 for a speed",
+  "source": "OpenStax, University Physics 1, example 3.10",
+  "setup": [
+   {"op": "assert", "s": "v0", "r": "v", "o": 30.0, "unit": "m/s"},
+   {"op": "assert", "s": "a", "r": "v", "o": -7.0, "unit": "m/s^2"}
+  ],
+  "code": "law(speed_distance, d, v0=v0, v=0, a=a)",
+  "rel": 0.001,
+  "expect": {"value": 64.3, "unit": "m"}
+ },
+ {
+  "name": "law whose unknown is not what it asks for",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "m", "r": "v", "o": 1200, "unit": "kg"},
+   {"op": "assert", "s": "E", "r": "v", "o": 375, "unit": "kJ"}
+  ],
+  "code": "law(kinetic_energy, E, m=m, v=v)",
+  "error": "ERR_DOMAIN",
+  "contains": "v has no value in law(kinetic_energy), because 'v' is not defined. | HINT: Declare it with assert. If v is what you want, write law(kinetic_energy, v, E=E, m=m)."
+ },
+ {
+  "name": "law with an angle that nothing declared",
+  "source": "A call that must be refused",
+  "setup": [{"op": "assert", "s": "a1", "r": "v", "o": 50, "unit": "deg"}],
+  "code": "law(snell, n1=1, n2=1.52, a1=a1, a2=a2)",
+  "error": "ERR_DOMAIN",
+  "contains": "law(snell) has a value for every symbol."
+ },
+ {
+  "name": "law that asks for a value it has",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "k", "r": "v", "o": 450, "unit": "N/m"},
+   {"op": "assert", "s": "E", "r": "v", "o": 9, "unit": "J"}
+  ],
+  "code": "law(spring_energy, E, k=k, E=E)",
+  "error": "ERR_DOMAIN",
+  "contains": "If you want x, write law(spring_energy, x, E=E, k=k)."
+ },
+ {
+  "name": "law that doesn't calculate what is asked",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "k", "r": "v", "o": 250, "unit": "N/m"},
+   {"op": "assert", "s": "x", "r": "v", "o": 6, "unit": "cm"}
+  ],
+  "code": "law(spring_energy, F, k=k, x=x)",
+  "error": "ERR_DOMAIN",
+  "contains": "spring_energy doesn't calculate F. Its symbols are E, k, x."
+ },
+ {
+  "name": "law with a value for its own constant",
+  "source": "A call that must be refused",
+  "setup": [],
+  "code": "law(sound_level, I, level=95, I0=1e-12)",
+  "error": "ERR_DOMAIN",
+  "contains": "sound_level has the value of I0 already. | HINT: Leave I0 out: law(sound_level, I, level=level)."
+ },
+ {
+  "name": "law with a plain 0 for a temperature",
+  "source": "A call that must be refused",
+  "setup": [{"op": "assert", "s": "Th", "r": "v", "o": 540, "unit": "degC"}],
+  "code": "law(carnot_efficiency, eff, Tc=0, Th=Th)",
+  "error": "ERR_DIMENSION_MISMATCH",
+  "contains": "is in K, and the value given is a plain number"
+ },
+ {
+  "name": "law with a name that is near one",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "v0", "r": "v", "o": 30, "unit": "m/s"},
+   {"op": "assert", "s": "d", "r": "v", "o": 65, "unit": "m"}
+  ],
+  "code": "law(braking, a, v0=v0, v=0, d=d)",
+  "error": "ERR_DOMAIN",
+  "contains": "If that is the law you mean, write law(speed_distance, a, v=v, v0=v0, d=d)."
+ },
+ {
+  "name": "law that asks for what is known",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "k", "r": "v", "o": 450, "unit": "N/m"},
+   {"op": "assert", "s": "E", "r": "v", "o": 9, "unit": "J"}
+  ],
+  "code": "x = law(spring_energy, E, k=k)",
+  "error": "ERR_DOMAIN",
+  "contains": "If you want x, write law(spring_energy, x, E=E, k=k)."
+ },
+ {
+  "name": "law with a temperature converted by hand",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "a", "r": "v", "o": 25, "unit": "degC"},
+   {"op": "assert", "s": "b", "r": "v", "o": 540, "unit": "degC"}
+  ],
+  "code": "law(carnot_efficiency, eff, Tc=a+273.15, Th=b+273.15)",
+  "error": "ERR_DIMENSION_MISMATCH",
+  "contains": "already in K, so leave 273.15 out"
+ },
+ {
+  "name": "law with a wavelength where it takes a frequency",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "lam", "r": "v", "o": 250, "unit": "nm"},
+   {"op": "assert", "s": "phi", "r": "v", "o": 4.3, "unit": "eV"}
+  ],
+  "code": "law(photoelectric, V, lambda=lam, phi=phi)",
+  "error": "ERR_DOMAIN",
+  "contains": "From a wavelength lam write f=c_0/lam."
+ },
+ {
+  "name": "law with a wavelength given as a frequency",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "lam", "r": "v", "o": 250, "unit": "nm"},
+   {"op": "assert", "s": "phi", "r": "v", "o": 4.3, "unit": "eV"}
+  ],
+  "code": "law(photoelectric, V, f=lam, phi=phi)",
+  "error": "ERR_DIMENSION_MISMATCH",
+  "contains": "From a wavelength lam write f=c_0/lam."
+ }
+]

@@ -1,0 +1,325 @@
+[
+ {"name": "free_fall", "field": "motion", "about": ["free fall", "falls from rest", "falls", "fell", "dropped", "drops", "caida libre", "cae ", "caen ", "cayo", "dejar caer", "deja caer", "dejo caer", "suelta"], "hints": ["height", "altura", "stone", "piedra", "ball", "bola", "gravity", "gravedad", "rest", "reposo"],
+  "symbols": [
+   {"s": "d", "is": "distance fallen", "unit": "m", "also": ["h", "y", "height", "distance"]},
+   {"s": "t", "is": "time", "unit": "s"},
+   {"s": "g", "is": "gravity", "unit": "m/s^2", "hint": "On Earth write g=g_0"}],
+  "solve": {"d": "g*t**2/2", "t": "sqrt(2*d/g)", "g": "2*d/t**2"},
+  "lines": [{"y": "d", "x": "t**2", "slope": {"g": "2*slope"}}],
+  "holds": "Dropped from rest, not thrown, and without air resistance",
+  "source": "OpenStax, University Physics 1, 3.5"},
+
+ {"name": "speed_distance", "field": "motion", "about": ["constant acceleration", "aceleracion constante", "accelerat", "aceler", "brak", "fren", "decelerat", "stopping distance", "distancia de parada", "skid"], "hints": ["speed", "velocidad", "distance", "distancia", "stop", "para "],
+  "symbols": [
+   {"s": "v", "is": "final speed", "unit": "m/s"},
+   {"s": "v0", "is": "initial speed", "unit": "m/s", "hint": "From rest, declare v0 as 0 m/s"},
+   {"s": "a", "is": "acceleration", "unit": "m/s^2"},
+   {"s": "d", "is": "distance", "unit": "m"}],
+  "solve": {"v": "sqrt(v0**2 + 2*a*d)", "v0": "sqrt(v**2 - 2*a*d)", "a": "(v**2 - v0**2)/(2*d)", "d": "(v**2 - v0**2)/(2*a)"},
+  "lines": [{"y": "v**2", "x": "d", "slope": {"a": "slope/2"}}],
+  "holds": "Constant acceleration along a straight line; a is negative when it brakes",
+  "source": "OpenStax, University Physics 1, 3.4"},
+
+ {"name": "projectile_range", "field": "motion", "about": ["projectile", "proyectil", "launched at", "lanza con un angulo", "lanzado con un angulo", "thrown at an angle", "golf", "cannon", "canon", "launch angle", "angulo de lanzamiento", "tiro parabolico"], "hints": ["range", "alcance", "angle", "angulo", "horizontal", "land"],
+  "symbols": [
+   {"s": "R", "is": "range", "unit": "m"},
+   {"s": "v0", "is": "launch speed", "unit": "m/s", "also": ["v"]},
+   {"s": "angle", "is": "launch angle above the horizontal", "unit": "rad", "also": ["theta", "a"]},
+   {"s": "g", "is": "gravity", "unit": "m/s^2", "hint": "On Earth write g=g_0"}],
+  "solve": {"R": "v0**2*sin(2*angle)/g", "v0": "sqrt(R*g/sin(2*angle))", "angle": "asin(R*g/v0**2)/2", "g": "v0**2*sin(2*angle)/R"},
+  "lines": [{"y": "R", "x": "v0**2", "slope": {"g": "sin(2*angle)/slope"}}],
+  "holds": "Lands at the height it was launched from, without air resistance. Two angles give the same range, a and 90 deg - a; the smaller one is calculated",
+  "source": "OpenStax, University Physics 1, 4.3"},
+
+ {"name": "kinetic_energy", "field": "motion", "about": ["kinetic energy", "energia cinetica"], "hints": ["speed", "velocidad", "mass", "masa", "moving", "mueve"],
+  "symbols": [
+   {"s": "E", "is": "kinetic energy", "unit": "J", "also": ["K", "Ek", "KE", "Ec"]},
+   {"s": "m", "is": "mass", "unit": "kg"},
+   {"s": "v", "is": "speed", "unit": "m/s"}],
+  "solve": {"E": "m*v**2/2", "m": "2*E/v**2", "v": "sqrt(2*E/m)"},
+  "lines": [{"y": "E", "x": "v**2", "slope": {"m": "2*slope"}}],
+  "holds": "A body that moves without turning, far below the speed of light; one that rolls or spins has more",
+  "source": "OpenStax, University Physics 1, 7.2"},
+
+ {"name": "drag_force", "field": "motion", "about": ["drag", "arrastre", "fuerza del aire", "air resistance", "resistencia del aire", "terminal speed", "terminal velocity", "velocidad terminal", "velocidad limite", "skydiver", "paracaidista", "aerodynamic", "aerodinamic"], "hints": ["force", "fuerza", "air", "aire", "coefficient", "coeficiente"],
+  "symbols": [
+   {"s": "F", "is": "drag force", "unit": "N"},
+   {"s": "Cd", "is": "drag coefficient", "unit": "1", "also": ["C", "c_d", "C_d"]},
+   {"s": "rho", "is": "density of the fluid", "unit": "kg/m^3", "also": ["density"]},
+   {"s": "v", "is": "speed", "unit": "m/s"},
+   {"s": "A", "is": "area facing the flow", "unit": "m^2", "also": ["area"]}],
+  "solve": {"F": "rho*v**2*Cd*A/2", "rho": "2*F/(v**2*Cd*A)", "v": "sqrt(2*F/(rho*Cd*A))", "Cd": "2*F/(rho*v**2*A)", "A": "2*F/(rho*v**2*Cd)"},
+  "lines": [{"y": "F", "x": "v**2", "slope": {"Cd": "2*slope/(rho*A)", "A": "2*slope/(rho*Cd)", "rho": "2*slope/(Cd*A)"}}],
+  "holds": "Empirical: a large body at moderate or high speed, with the Cd measured for its shape. At the terminal speed F is the weight, m*g",
+  "source": "OpenStax, University Physics 1, 6.4"},
+
+ {"name": "pendulum", "field": "oscillations", "alias": ["simple_pendulum", "pendulo", "pendulo_simple"], "about": ["pendul", "swinging"], "hints": ["period", "oscila", "swing", "length", "longitud", "gravity", "gravedad", "cuerda"],
+  "symbols": [
+   {"s": "T", "is": "period of one full swing", "unit": "s", "also": ["period"]},
+   {"s": "L", "is": "length", "unit": "m"},
+   {"s": "g", "is": "gravity", "unit": "m/s^2", "hint": "On Earth write g=g_0"}],
+  "solve": {"T": "2*pi*sqrt(L/g)", "L": "g*T**2/(4*pi**2)", "g": "4*pi**2*L/T**2"},
+  "lines": [{"y": "T**2", "x": "L", "slope": {"g": "4*pi**2/slope"}}],
+  "holds": "Small swings, under about 15 deg, of a small weight on a light string, not of a rod or a plate. T is one full swing: divide the time of several by their number",
+  "source": "OpenStax, University Physics 1, 15.4"},
+
+ {"name": "spring_period", "field": "oscillations", "alias": ["mass_spring"], "about": ["spring", "muelle", "resorte"], "hints": ["period", "oscila", "vibrat", "vibra", "hung", "hang", "colgu", "cuelg", "mass", "masa"],
+  "symbols": [
+   {"s": "T", "is": "period", "unit": "s"},
+   {"s": "m", "is": "mass", "unit": "kg"},
+   {"s": "k", "is": "spring constant", "unit": "N/m"}],
+  "solve": {"T": "2*pi*sqrt(m/k)", "m": "k*T**2/(4*pi**2)", "k": "4*pi**2*m/T**2"},
+  "lines": [{"y": "T**2", "x": "m", "slope": {"k": "4*pi**2/slope"}}],
+  "holds": "A spring that follows Hooke's law, with a mass far below m and no friction",
+  "source": "OpenStax, University Physics 1, 15.1"},
+
+ {"name": "spring_energy", "field": "oscillations", "alias": ["elastic_energy"], "about": ["spring", "muelle", "resorte", "elastic energy", "energia elastica"], "hints": ["energy", "energia", "store", "guarda", "almacena", "compress", "comprim", "stretch", "estir"],
+  "symbols": [
+   {"s": "E", "is": "elastic energy", "unit": "J", "also": ["U"]},
+   {"s": "k", "is": "spring constant", "unit": "N/m"},
+   {"s": "x", "is": "stretch from its natural length", "unit": "m", "also": ["d"]}],
+  "solve": {"E": "k*x**2/2", "k": "2*E/x**2", "x": "sqrt(2*E/k)"},
+  "lines": [{"y": "E", "x": "x**2", "slope": {"k": "2*slope"}}],
+  "holds": "A spring that follows Hooke's law; x is measured from its natural length",
+  "source": "OpenStax, University Physics 1, 8.1"},
+
+ {"name": "orbit_period", "field": "gravity", "alias": ["kepler", "kepler_third_law"], "about": ["orbit", "kepler", "satellite", "satelite", "moon of", "luna de", "goes around the", "da una vuelta a", "gira alrededor"], "hints": ["period", "planet", "mass of", "masa de", "radius", "radio"],
+  "symbols": [
+   {"s": "T", "is": "period", "unit": "s"},
+   {"s": "a", "is": "radius of the orbit, from the centre of M", "unit": "m", "also": ["r", "R"]},
+   {"s": "M", "is": "mass of the body in the centre", "unit": "kg"}],
+  "solve": {"T": "2*pi*sqrt(a**3/(G_grav*M))", "a": "(G_grav*M*T**2/(4*pi**2))**(1/3)", "M": "4*pi**2*a**3/(G_grav*T**2)"},
+  "lines": [{"y": "T**2", "x": "a**3", "slope": {"M": "4*pi**2/(G_grav*slope)"}}],
+  "holds": "The body that orbits is far lighter than M. In an ellipse, a is half of its long axis. a is not the altitude: add the radius of the planet",
+  "source": "OpenStax, University Physics 1, 13.4"},
+
+ {"name": "escape_speed", "field": "gravity", "alias": ["escape_velocity"], "about": ["escape", "velocidad de escape"], "hints": ["planet", "mass", "masa", "radius", "radio", "speed", "moon", "luna"],
+  "symbols": [
+   {"s": "v", "is": "escape speed", "unit": "m/s"},
+   {"s": "M", "is": "mass of the body", "unit": "kg"},
+   {"s": "R", "is": "starting distance from its centre", "unit": "m", "also": ["r"]}],
+  "solve": {"v": "sqrt(2*G_grav*M/R)", "M": "v**2*R/(2*G_grav)", "R": "2*G_grav*M/v**2"},
+  "holds": "Without air and without engines after the launch",
+  "source": "OpenStax, University Physics 1, 13.3"},
+
+ {"name": "sound_level", "field": "sound", "alias": ["decibels"], "about": ["decibel", "decibelio", "sound level", "nivel sonoro", "nivel de sonido", "intensity of a sound", "intensidad de un sonido", "sound intensity", "intensidad sonora", "db "], "hints": ["sound", "sonido", "noise", "ruido", "intensity", "intensidad"],
+  "symbols": [
+   {"s": "level", "is": "sound level in decibels, as a plain number", "unit": "1", "also": ["L", "dB", "beta"]},
+   {"s": "I", "is": "intensity", "unit": "W/m^2"}],
+  "constants": {"I0": [1e-12, "W/m^2"]},
+  "solve": {"level": "10*log10(I/I0)", "I": "I0*10**(level/10)"},
+  "holds": "Level in air, relative to the threshold of hearing, I0 = 1e-12 W/m^2",
+  "source": "OpenStax, University Physics 1, 17.3"},
+
+ {"name": "ideal_gas", "field": "heat and gases", "alias": ["ideal_gas_law"], "about": ["ideal gas", "gas ideal", "moles of gas", "moles de gas", "mol of gas", "mol de gas", "tank", "cylinder of", "bombona", "balloon", "globo"], "hints": ["pressure", "presion", "volume", "volumen", "temperature", "temperatura", "gas", "mol"],
+  "symbols": [
+   {"s": "P", "is": "absolute pressure", "unit": "Pa", "also": ["p"]},
+   {"s": "V", "is": "volume", "unit": "m^3"},
+   {"s": "n", "is": "amount", "unit": "mol"},
+   {"s": "T", "is": "absolute temperature", "unit": "K"}],
+  "solve": {"P": "n*R_gas*T/V", "V": "n*R_gas*T/P", "n": "P*V/(R_gas*T)", "T": "P*V/(n*R_gas)"},
+  "lines": [{"y": "P", "x": "T", "slope": {"n": "slope*V/R_gas", "V": "n*R_gas/slope"}}],
+  "holds": "A gas of low density, far from becoming liquid. P is absolute: add the air pressure to what a gauge shows",
+  "source": "OpenStax, University Physics 2, 2.1"},
+
+ {"name": "gas_energy", "field": "heat and gases", "about": ["internal energy", "energia interna", "monatomic", "monoatomic"], "hints": ["gas", "mol", "temperature", "temperatura", "helium", "helio", "argon"],
+  "symbols": [
+   {"s": "E", "is": "internal energy", "unit": "J", "also": ["U"]},
+   {"s": "n", "is": "amount", "unit": "mol"},
+   {"s": "T", "is": "absolute temperature", "unit": "K"}],
+  "solve": {"E": "3*n*R_gas*T/2", "n": "2*E/(3*R_gas*T)", "T": "2*E/(3*n*R_gas)"},
+  "holds": "An ideal gas of single atoms, such as He or Ar. Air and other molecules hold more",
+  "source": "OpenStax, University Physics 2, 2.2"},
+
+ {"name": "rms_speed", "field": "heat and gases", "alias": ["rms_velocity"], "about": ["rms", "root mean square", "speed of the molecules", "velocidad de las moleculas", "molecular speed", "velocidad cuadratica", "how fast do the molecules", "speed of nitrogen", "speed of oxygen"], "hints": ["gas", "molecul", "temperature", "temperatura", "molar"],
+  "symbols": [
+   {"s": "v", "is": "rms speed", "unit": "m/s", "also": ["v_rms"]},
+   {"s": "T", "is": "absolute temperature", "unit": "K"},
+   {"s": "M", "is": "molar mass", "unit": "kg/mol", "hint": "Write M=molar_mass(N2), with the formula of the gas"}],
+  "solve": {"v": "sqrt(3*R_gas*T/M)", "T": "M*v**2/(3*R_gas)", "M": "3*R_gas*T/v**2"},
+  "lines": [{"y": "v**2", "x": "T", "slope": {"M": "3*R_gas/slope"}}],
+  "holds": "An ideal gas",
+  "source": "OpenStax, University Physics 2, 2.2"},
+
+ {"name": "thermal_radiation", "field": "heat and gases", "alias": ["stefan_boltzmann", "blackbody_power"], "about": ["radiate", "by radiation", "por radiacion", "irradia", "emissivity", "emisividad", "blackbody", "black body", "cuerpo negro", "stefan", "thermal radiation", "radiacion termica", "filament", "filamento"], "hints": ["power", "potencia", "temperature", "temperatura", "surface", "superficie", "star", "estrella"],
+  "symbols": [
+   {"s": "P", "is": "power emitted", "unit": "W"},
+   {"s": "e", "is": "emissivity, 1 for a black body", "unit": "1", "also": ["emissivity", "eps"], "hint": "For a black body write e=1"},
+   {"s": "A", "is": "area of the surface", "unit": "m^2", "also": ["area"]},
+   {"s": "T", "is": "absolute temperature", "unit": "K"}],
+  "solve": {"P": "sigma_sb*e*A*T**4", "e": "P/(sigma_sb*A*T**4)", "A": "P/(sigma_sb*e*T**4)", "T": "(P/(sigma_sb*e*A))**(1/4)"},
+  "lines": [{"y": "P", "x": "T**4", "slope": {"e": "slope/(sigma_sb*A)", "A": "slope/(sigma_sb*e)"}}],
+  "holds": "What the surface emits, not its net loss. For the net loss, subtract the same law with the temperature of the surroundings",
+  "source": "OpenStax, University Physics 2, 1.6"},
+
+ {"name": "carnot_efficiency", "field": "heat and gases", "alias": ["carnot"], "about": ["carnot", "maximum efficiency", "eficiencia maxima", "rendimiento maximo", "heat engine", "maquina termica"], "hints": ["efficien", "eficien", "rendimiento", "reservoir", "foco", "temperature", "temperatura"],
+  "symbols": [
+   {"s": "eff", "is": "efficiency, from 0 to 1", "unit": "1", "also": ["e", "efficiency", "eta"]},
+   {"s": "Tc", "is": "absolute temperature of the cold side", "unit": "K", "also": ["T_c", "T_cold"]},
+   {"s": "Th", "is": "absolute temperature of the hot side", "unit": "K", "also": ["T_h", "T_hot"]}],
+  "solve": {"eff": "1 - Tc/Th", "Tc": "Th*(1 - eff)", "Th": "Tc/(1 - eff)"},
+  "holds": "The most that any engine between the two temperatures can reach; a real one gives less",
+  "source": "OpenStax, University Physics 2, 4.5"},
+
+ {"name": "coulomb_force", "field": "electricity", "alias": ["coulomb", "coulomb_law"], "about": ["coulomb", "point charge", "cargas puntuales", "carga puntual", "two charges", "dos cargas", "charges of", "equal charges", "cargas de", "cargas iguales", "electric force", "fuerza electrica", "electrostatic"], "hints": ["force", "fuerza", "charge", "carga", "attract", "atra", "repel", "repul"],
+  "symbols": [
+   {"s": "F", "is": "force, negative when it attracts", "unit": "N"},
+   {"s": "q1", "is": "one charge", "unit": "C"},
+   {"s": "q2", "is": "the other charge", "unit": "C"},
+   {"s": "r", "is": "distance between them", "unit": "m", "also": ["d"]}],
+  "solve": {"F": "q1*q2/(4*pi*eps_0*r**2)", "q1": "4*pi*eps_0*r**2*F/q2", "q2": "4*pi*eps_0*r**2*F/q1", "r": "sqrt(q1*q2/(4*pi*eps_0*F))"},
+  "lines": [{"y": "F", "x": "1/r**2", "slope": {"q1": "4*pi*eps_0*slope/q2", "q2": "4*pi*eps_0*slope/q1"}}],
+  "holds": "The force, not the energy, between charges at rest in vacuum or air, far smaller than their distance",
+  "source": "OpenStax, University Physics 2, 5.3"},
+
+ {"name": "parallel_resistors", "field": "electricity", "about": ["parallel", "paralelo"], "hints": ["resist", "ohm", "circuit"],
+  "symbols": [
+   {"s": "R", "is": "total resistance", "unit": "ohm", "also": ["Rp", "Req", "R_eq", "R_p"]},
+   {"s": "R1", "is": "one resistance", "unit": "ohm", "also": ["Ra"]},
+   {"s": "R2", "is": "the other resistance", "unit": "ohm", "also": ["Rb"]}],
+  "solve": {"R": "1/(1/R1 + 1/R2)", "R1": "1/(1/R - 1/R2)", "R2": "1/(1/R - 1/R1)"},
+  "holds": "Two resistors side by side between the same two points. For a third one, use the law again with this result as R1",
+  "source": "OpenStax, University Physics 2, 10.2"},
+
+ {"name": "capacitor_energy", "field": "electricity", "about": ["capacitor", "condensador", "defibrillator", "desfibrilador"], "hints": ["energy", "energia", "store", "guarda", "almacena"],
+  "symbols": [
+   {"s": "E", "is": "stored energy", "unit": "J", "also": ["U"]},
+   {"s": "C", "is": "capacitance", "unit": "F"},
+   {"s": "V", "is": "voltage", "unit": "V"}],
+  "solve": {"E": "C*V**2/2", "C": "2*E/V**2", "V": "sqrt(2*E/C)"},
+  "lines": [{"y": "E", "x": "V**2", "slope": {"C": "2*slope"}}],
+  "holds": "A capacitance that does not change with the voltage",
+  "source": "OpenStax, University Physics 2, 8.3"},
+
+ {"name": "capacitor_charge", "field": "electricity", "alias": ["rc_charge", "rc_charging"], "about": ["capacitor", "condensador", "rc circuit", "circuito rc"], "hints": ["charging", "charge through", "charges through", "se carga a traves", "cargando", "resist", "after", "time", "tiempo", "tarda", "how long"],
+  "symbols": [
+   {"s": "V", "is": "voltage of the capacitor after t", "unit": "V"},
+   {"s": "Vs", "is": "voltage of the source", "unit": "V", "also": ["V0", "V_s"]},
+   {"s": "t", "is": "time", "unit": "s"},
+   {"s": "R", "is": "resistance", "unit": "ohm"},
+   {"s": "C", "is": "capacitance", "unit": "F"}],
+  "solve": {"V": "Vs*(1 - exp(-t/(R*C)))", "Vs": "V/(1 - exp(-t/(R*C)))", "t": "-R*C*log(1 - V/Vs)", "R": "-t/(C*log(1 - V/Vs))", "C": "-t/(R*log(1 - V/Vs))"},
+  "holds": "The capacitor starts empty and charges through R",
+  "source": "OpenStax, University Physics 2, 10.5"},
+
+ {"name": "capacitor_discharge", "field": "electricity", "alias": ["rc_discharge"], "about": ["capacitor", "condensador", "rc circuit", "circuito rc"], "hints": ["discharg", "descarga", "resist", "after", "time", "tiempo", "tarda", "how long", "drops to", "baja a"],
+  "symbols": [
+   {"s": "V", "is": "voltage after t", "unit": "V"},
+   {"s": "V0", "is": "initial voltage", "unit": "V"},
+   {"s": "t", "is": "time", "unit": "s"},
+   {"s": "R", "is": "resistance", "unit": "ohm"},
+   {"s": "C", "is": "capacitance", "unit": "F"}],
+  "solve": {"V": "V0*exp(-t/(R*C))", "V0": "V*exp(t/(R*C))", "t": "R*C*log(V0/V)", "R": "t/(C*log(V0/V))", "C": "t/(R*log(V0/V))"},
+  "lines": [{"y": "log(V/V0)", "x": "t", "slope": {"R": "-1/(slope*C)", "C": "-1/(slope*R)"}}],
+  "holds": "The capacitor discharges through R alone; the current is V/R",
+  "source": "OpenStax, University Physics 2, 10.5"},
+
+ {"name": "wire_field", "field": "electricity", "about": ["magnetic field", "campo magnetico", "long wire", "straight wire", "hilo recto", "cable recto"], "hints": ["wire", "cable", "hilo", "current", "corriente", "distance", "distancia"],
+  "symbols": [
+   {"s": "B", "is": "magnetic field", "unit": "T"},
+   {"s": "I", "is": "current", "unit": "A"},
+   {"s": "r", "is": "distance from the wire", "unit": "m", "also": ["d", "R"]}],
+  "solve": {"B": "mu_0*I/(2*pi*r)", "I": "2*pi*r*B/mu_0", "r": "mu_0*I/(2*pi*B)"},
+  "lines": [{"y": "B", "x": "I", "slope": {"r": "mu_0/(2*pi*slope)"}}, {"y": "B", "x": "1/r", "slope": {"I": "2*pi*slope/mu_0"}}],
+  "holds": "One straight wire, not a coil, far longer than r, in air or vacuum",
+  "source": "OpenStax, University Physics 2, 12.2"},
+
+ {"name": "lc_frequency", "field": "electricity", "alias": ["resonant_frequency", "lc_resonance"], "about": ["resonan", "lc circuit", "circuito lc", "inductor", "bobina", "coil"], "hints": ["frequency", "frecuencia", "capacitor", "condensador", "tune", "sinton"],
+  "symbols": [
+   {"s": "f", "is": "frequency", "unit": "Hz"},
+   {"s": "L", "is": "inductance", "unit": "H"},
+   {"s": "C", "is": "capacitance", "unit": "F"}],
+  "solve": {"f": "1/(2*pi*sqrt(L*C))", "L": "1/(4*pi**2*f**2*C)", "C": "1/(4*pi**2*f**2*L)"},
+  "lines": [{"y": "1/f**2", "x": "C", "slope": {"L": "slope/(4*pi**2)"}}],
+  "holds": "Little resistance in the circuit",
+  "source": "OpenStax, University Physics 2, 14.5"},
+
+ {"name": "thin_lens", "field": "light", "alias": ["lens", "lens_equation"], "about": ["lens", "lente"], "hints": ["focal", "image", "imagen", "object", "objeto"],
+  "symbols": [
+   {"s": "f", "is": "focal length, negative if it diverges", "unit": "m"},
+   {"s": "do", "is": "distance to the object", "unit": "m", "also": ["d_o", "u", "object_distance"]},
+   {"s": "di", "is": "distance to the image, negative if virtual", "unit": "m", "also": ["d_i", "image_distance"]}],
+  "solve": {"f": "1/(1/do + 1/di)", "do": "1/(1/f - 1/di)", "di": "1/(1/f - 1/do)"},
+  "holds": "A lens far thinner than the distances; the image is di/do times as tall as the object. A negative di is a virtual image, on the side of the object",
+  "source": "OpenStax, University Physics 3, 2.4"},
+
+ {"name": "snell", "field": "light", "alias": ["refraction", "snell_law"], "about": ["refract", "refracc", "snell", "index of refraction", "indice de refraccion"], "hints": ["angle", "angulo", "light", "luz", "water", "agua", "glass", "vidrio", "ray", "rayo"],
+  "symbols": [
+   {"s": "n1", "is": "index of the first medium", "unit": "1", "hint": "In air write n1=1"},
+   {"s": "a1", "is": "angle in the first medium, from the perpendicular", "unit": "rad", "also": ["theta1", "angle1"]},
+   {"s": "n2", "is": "index of the second medium", "unit": "1", "hint": "In air write n2=1"},
+   {"s": "a2", "is": "angle in the second medium, from the perpendicular", "unit": "rad", "also": ["theta2", "angle2"]}],
+  "solve": {"n1": "n2*sin(a2)/sin(a1)", "a1": "asin(n2*sin(a2)/n1)", "n2": "n1*sin(a1)/sin(a2)", "a2": "asin(n1*sin(a1)/n2)"},
+  "holds": "Angles measured from the perpendicular to the surface. No result means that all the light is reflected",
+  "source": "OpenStax, University Physics 3, 1.3"},
+
+ {"name": "bragg", "field": "light", "alias": ["bragg_law", "xray_diffraction"], "about": ["bragg", "x ray", "rayos x", "crystal", "cristal"], "hints": ["angle", "angulo", "plane", "plano", "spacing", "wavelength", "longitud de onda", "difrac", "diffrac"],
+  "symbols": [
+   {"s": "n", "is": "order, 1 for the first", "unit": "1", "also": ["m"], "hint": "For the first maximum write n=1"},
+   {"s": "lam", "is": "wavelength", "unit": "m", "also": ["lambda", "wl", "λ"]},
+   {"s": "d", "is": "distance between the planes", "unit": "m"},
+   {"s": "angle", "is": "angle between the ray and the planes", "unit": "rad", "also": ["theta"]}],
+  "solve": {"n": "2*d*sin(angle)/lam", "lam": "2*d*sin(angle)/n", "d": "n*lam/(2*sin(angle))", "angle": "asin(n*lam/(2*d))"},
+  "holds": "The angle is measured from the planes, not from their perpendicular. Diffractometers give twice the angle",
+  "source": "OpenStax, University Physics 3, 4.6"},
+
+ {"name": "photon_energy", "field": "atoms", "about": ["photon", "foton"], "hints": ["energy", "energia", "wavelength", "longitud de onda", "light", "luz", "laser"],
+  "symbols": [
+   {"s": "E", "is": "energy of one photon", "unit": "J"},
+   {"s": "lam", "is": "wavelength in vacuum", "unit": "m", "also": ["lambda", "wl", "λ"]}],
+  "solve": {"E": "h_planck*c_0/lam", "lam": "h_planck*c_0/E"},
+  "holds": "Energy of a single photon",
+  "source": "OpenStax, University Physics 3, 6.2"},
+
+ {"name": "photoelectric", "field": "atoms", "alias": ["photoelectric_effect"], "about": ["photoelectr", "fotoelectr", "stopping potential", "stopping voltage", "potencial de frenado", "work function", "funcion de trabajo", "planck"], "hints": ["frequency", "frecuencia", "metal", "electron", "light", "luz"],
+  "symbols": [
+   {"s": "V", "is": "stopping voltage", "unit": "V", "also": ["Vs", "V_s", "V_stop"]},
+   {"s": "f", "is": "frequency of the light, c_0/wavelength", "unit": "Hz", "hint": "From a wavelength lam write f=c_0/lam"},
+   {"s": "phi", "is": "work function", "unit": "J", "also": ["W", "Phi", "φ"]},
+   {"s": "h", "is": "Planck constant", "unit": "J*s", "default": "h_planck"}],
+  "solve": {"V": "(h*f - phi)/e_charge", "f": "(e_charge*V + phi)/h", "phi": "h*f - e_charge*V", "h": "(e_charge*V + phi)/f"},
+  "lines": [{"y": "V", "x": "f", "slope": {"h": "e_charge*slope"}}, {"y": "e_charge*V", "x": "f", "slope": {"h": "slope"}}],
+  "holds": "The fastest electrons, whose energy is e_charge*V. A negative V means that no electron leaves the metal",
+  "source": "OpenStax, University Physics 3, 6.2"},
+
+ {"name": "de_broglie", "field": "atoms", "alias": ["matter_wave"], "about": ["de broglie", "broglie", "matter wave", "onda de materia", "wavelength of an electron", "wavelength of the electron", "longitud de onda de un electron", "longitud de onda del electron"], "hints": ["wavelength", "longitud de onda", "electron", "speed", "velocidad", "mass"],
+  "symbols": [
+   {"s": "lam", "is": "wavelength", "unit": "m", "also": ["lambda", "wl", "λ"]},
+   {"s": "m", "is": "mass", "unit": "kg", "hint": "An electron has m=m_e, a proton m=m_p"},
+   {"s": "v", "is": "speed", "unit": "m/s"}],
+  "solve": {"lam": "h_planck/(m*v)", "m": "h_planck/(lam*v)", "v": "h_planck/(m*lam)"},
+  "lines": [{"y": "lam", "x": "1/v", "slope": {"m": "h_planck/slope"}}],
+  "holds": "Speeds far below that of light",
+  "source": "OpenStax, University Physics 3, 6.5"},
+
+ {"name": "half_life", "field": "atoms", "alias": ["radioactive_decay", "decay"], "about": ["half life", "semivida", "vida media", "periodo de semidesintegracion", "radioactiv", "radiactiv", "decay", "desintegra", "carbon 14", "carbono 14", "isotope", "isotopo"], "hints": ["sample", "muestra", "left", "queda", "remain", "after", "activity", "actividad"],
+  "symbols": [
+   {"s": "N", "is": "amount or activity left after t", "unit": "any", "also": ["A"]},
+   {"s": "N0", "is": "initial amount or activity, in the same unit", "unit": "any", "also": ["A0"]},
+   {"s": "t", "is": "time", "unit": "s"},
+   {"s": "T_half", "is": "half-life", "unit": "s", "also": ["T", "t_half", "thalf"]}],
+  "solve": {"N": "N0*2**(-t/T_half)", "N0": "N*2**(t/T_half)", "t": "T_half*log(N0/N)/log(2)", "T_half": "t*log(2)/log(N0/N)"},
+  "lines": [{"y": "log(N)", "x": "t", "slope": {"T_half": "-log(2)/slope"}}],
+  "holds": "One isotope, with many atoms left, and no background in the counts; the mean life is T_half/log(2)",
+  "source": "OpenStax, University Physics 3, 10.3"},
+
+ {"name": "arrhenius", "field": "chemistry", "alias": ["arrhenius_equation"], "about": ["arrhenius", "activation energy", "energia de activacion", "rate constant", "constante de velocidad", "frequency factor"], "hints": ["reaction", "reaccion", "temperature", "temperatura", "rate"],
+  "symbols": [
+   {"s": "k", "is": "rate constant", "unit": "any"},
+   {"s": "A", "is": "frequency factor, in the unit of k", "unit": "any"},
+   {"s": "Ea", "is": "activation energy", "unit": "J/mol", "also": ["E_a", "E"]},
+   {"s": "T", "is": "absolute temperature", "unit": "K"}],
+  "solve": {"k": "A*exp(-Ea/(R_gas*T))", "A": "k*exp(Ea/(R_gas*T))", "Ea": "R_gas*T*log(A/k)", "T": "Ea/(R_gas*log(A/k))"},
+  "lines": [{"y": "log(k)", "x": "1/T", "slope": {"Ea": "-R_gas*slope"}}],
+  "holds": "Empirical: one reaction step, in the range of temperatures that was measured",
+  "source": "OpenStax, Chemistry 2e, 12.5"},
+
+ {"name": "ph", "field": "chemistry", "about": ["ph ", "hydronium", "hidronio", "h3o", "acidity", "acidez"], "hints": ["concentration", "concentracion", "acid", "solution", "disolucion"],
+  "symbols": [
+   {"s": "pH", "is": "pH, a plain number", "unit": "1", "also": ["ph"]},
+   {"s": "c", "is": "concentration of H3O+ ions", "unit": "mol/L", "also": ["H", "conc"]}],
+  "constants": {"c0": [1, "mol/L"]},
+  "solve": {"pH": "-log10(c/c0)", "c": "c0*10**(-pH)"},
+  "holds": "c is that of H3O+, not of OH-, in a dilute solution, below about 0.1 mol/L. It equals that of the acid only if the acid is strong",
+  "source": "OpenStax, Chemistry 2e, 14.2"}
+]

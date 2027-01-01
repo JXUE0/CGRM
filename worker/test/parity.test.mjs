@@ -43,7 +43,7 @@ function agree(web, native, path, size = 0) {
 
 // The cases that the Python and Rust tests already share: published datasets, fits, tests, functions and past faults.
 const read = (file) => JSON.parse(readFileSync(new URL(`../../tests/${file}`, import.meta.url), "utf8"));
-const files = ["data_cases.json", "engine_cases.json", "uncertainty_cases.json"];
+const files = ["data_cases.json", "engine_cases.json", "uncertainty_cases.json", "laws_cases.json"];
 for (const { name, setup = [], code, command, repeat } of files.flatMap(read)) {
   cases[`shared: ${name}`] = [...setup, command ?? { op: "eval", code, ...(repeat ? { repeat } : {}) }];
 }
