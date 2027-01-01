@@ -6,7 +6,6 @@ It needs the package foundry-local-sdk and downloads a small model of the same f
 """
 from __future__ import annotations
 
-import subprocess
 import sys
 from pathlib import Path
 
@@ -14,11 +13,11 @@ from foundry_local_sdk import Configuration, FoundryLocalManager
 
 CLOUD = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(CLOUD))
-from providers import WAYS, KeepsThinking, Message, OpenAIStyle, Thinks  # noqa: E402
+from providers import WAYS, KeepsThinking, Message, OpenAIStyle  # noqa: E402
 
 
 def main() -> int:
-    FoundryLocalManager.initialize(Configuration(app_name="CGRM benchmark"))
+    FoundryLocalManager.initialize(Configuration(app_name="cgrm-benchmark"))
     manager = FoundryLocalManager.instance
     for m in manager.catalog.list_models():
         if "qwen3" in m.alias:
@@ -35,7 +34,7 @@ def main() -> int:
         provider.quiet = way
         try:
             r = provider.ask("You are a helpful assistant.", list(puzzle), 400)
-            print(f"{way or 'no order'}: thinking {len(r.thinking)} letters, answer {len(r.text)} letters, {r.tokens_out} tokens, cut {r.cut}: {r.text[:120]!r}")
+            print(f"{way or 'no order'}: thinking {len(r.thinking)} letters, answer {len(r.text)} letters, {r.tokens_in} tokens in, {r.tokens_out} out, cut {r.cut}: {r.text[:120]!r}")
         except Exception as e:  # noqa: BLE001
             print(f"{way or 'no order'}: {type(e).__name__} {e}")
     try:
@@ -44,9 +43,11 @@ def main() -> int:
     except KeepsThinking as e:
         print("It goes on thinking:", e)
         return 1
-    run = [sys.executable, str(CLOUD / "run.py"), "--provider", "url", "--url", url, "--model", model.id, "--yes", "--budget", "600",
-           "--only", "cgrm-control,logic-control"]
-    return subprocess.run(run).returncode
+    # A conversation of two turns, as the ones with a backpack are.
+    talk = [Message("user", "Write the word red and nothing else.")]
+    talk += [Message("model", provider.ask("You are a helpful assistant.", talk, 200).text), Message("user", "Now write the word blue and nothing else.")]
+    print("Second turn:", repr(provider.ask("You are a helpful assistant.", talk, 200).text[:80]))
+    return 0
 
 
 if __name__ == "__main__":
