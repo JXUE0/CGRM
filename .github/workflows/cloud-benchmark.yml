@@ -1,0 +1,128 @@
+name: Cloud benchmark
+
+# Builds the six programs, checks the questions with them, rehearses the whole test with a made-up model
+# and packs it for Windows. It calls no paid model and has no key.
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - ".github/workflows/cloud-benchmark.yml"
+      - "benchmarks/cloud/**"
+      - "benchmarks/grading.py"
+  pull_request:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  questions:
+    name: Questions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python benchmarks/cloud/source/make_questions.py --check
+
+  foundry:
+    name: Foundry Local ${{ matrix.version }}, ${{ matrix.model }}
+    # The engine that Atomic Chat runs its ONNX models with: does it obey when it is told not to think?
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {version: "2.1.0", model: qwen3-0.6b}
+          - {version: "2.4.0", model: qwen3.5-9b}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python -m pip install --quiet foundry-local-sdk==${{ matrix.version }}
+          python benchmarks/cloud/source/try_foundry.py ${{ matrix.model }}
+
+  test:
+    name: Test (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            # Without this the programs need the Visual C++ runtime, which not every PC has.
+            flags: -C target-feature=+crt-static
+          - name: Linux
+            os: ubuntu-latest
+            flags: ""
+    runs-on: ${{ matrix.os }}
+    env:
+      RUSTFLAGS: ${{ matrix.flags }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Programs, from the cache when nothing changed
+        id: programs
+        uses: actions/cache@v4
+        with:
+          path: |
+            benchmarks/cloud/programs
+            benchmarks/cloud/build.json
+          key: programs-${{ matrix.os }}-${{ hashFiles('benchmarks/cloud/source/build_programs.py') }}
+      - name: Build the programs
+        if: steps.programs.outputs.cache-hit != 'true'
+        run: python benchmarks/cloud/source/build_programs.py
+      - name: The engines agree with the answers
+        run: |
+          python benchmarks/cloud/source/check_programs.py
+          python benchmarks/cloud/run.py --estimate
+      - name: Rehearse the whole test
+        if: always()
+        run: python benchmarks/cloud/rehearse.py
+      - name: Rehearse it through OpenCode
+        if: always()
+        run: |
+          npm install --global --no-audit --no-fund opencode-ai
+          python benchmarks/cloud/rehearse.py --only cgrm --opencode
+      - name: Try it with a real small model in Ollama
+        if: always() && runner.os == 'Linux'
+        run: |
+          docker run -d --name ollama -p 11434:11434 ollama/ollama
+          for i in $(seq 30); do curl -sf http://127.0.0.1:11434/api/tags && break; sleep 1; done
+          docker exec ollama ollama pull -q qwen3:0.6b || docker exec ollama ollama pull qwen3:0.6b
+          # Through its own API and through the one that other programs have too. It is a model that thinks unless it is told not to.
+          python benchmarks/cloud/run.py --provider ollama --model qwen3:0.6b --yes --budget 800 --only cgrm-control,logic-control,picture-control
+          python benchmarks/cloud/run.py --provider url --url http://127.0.0.1:11434/v1 --model qwen3:0.6b --yes --budget 800 --only cgrm-control,logic-control
+          cat benchmarks/cloud/results/*/answers.jsonl | cut -c1-1500
+          rm -r benchmarks/cloud/results
+      - name: Pack it for Windows
+        if: runner.os == 'Windows'
+        run: |
+          python benchmarks/cloud/source/pack_windows.py package
+          # The packed Python and programs, and nothing else of this computer.
+          cd package
+          python/python.exe benchmarks/cloud/rehearse.py --only logic,picture
+          cmd //c "START.bat --estimate" < /dev/null
+          find . -name __pycache__ -prune -exec rm -r {} +
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: cloud-benchmark-windows
+          path: package/
+          if-no-files-found: error

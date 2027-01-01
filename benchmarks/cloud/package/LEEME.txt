@@ -1,0 +1,33 @@
+PRUEBA DE UN MODELO CON Y SIN LAS MOCHILAS CGRM
+
+1. Descomprime toda la carpeta. No la abras desde dentro del ZIP.
+2. Haz doble clic en START.bat. No instala nada.
+   Si Windows dice que protegió el equipo: Más información > Ejecutar de todas formas. Los programas no llevan firma.
+3. Elige dónde está el modelo:
+   1  Ollama    gratis, en este PC. Ollama tiene que estar abierto.
+   2  Gemini    con tu clave. Cuesta dinero, salvo que la clave sea gratuita.
+   3  OpenCode  usa los modelos que ya tienes en él. Algunos son gratis.
+   4  Atomic Chat, LM Studio u otro programa con servidor local. Gratis, en este PC. Tiene que estar en marcha.
+4. Te dice el coste probable y el máximo, y te pregunta cuánto permites gastar. No empieza hasta que escribes s.
+5. Hace primero una prueba corta, te dice lo que ha costado y lo que tardaría el resto, y vuelve a preguntar.
+6. Al terminar crea un ZIP en benchmarks\cloud\results. Ese es el archivo que hay que enviar.
+
+LA CLAVE DE GEMINI
+Te la pide al empezar: pégala con el botón derecho. No se ve y no se guarda.
+Si no quieres pegarla cada vez, ponla en la variable de entorno GEMINI_API_KEY, o en un archivo gemini-key.txt dentro de benchmarks\cloud.
+La clave solo viaja a Google. No aparece en los resultados, y el ZIP no se crea si la encuentra dentro.
+
+MODELOS QUE RAZONAN
+Los modelos de este PC contestan sin razonar, igual en los dos lados. Uno pequeño puede gastar todos sus tokens pensando y no contestar.
+Antes de empezar, la prueba le hace una pregunta mínima para ver si de verdad ha dejado de razonar. Si no, se para en menos de un minuto y te dice qué cambiar.
+Cada lado puede escribir hasta 4.096 tokens por pregunta. Los resultados dicen que no razonó y van en una carpeta aparte de los de otras pruebas.
+Para medirlo razonando, que tarda horas, abre una terminal aquí y escribe: START.bat --think
+Si dice que el servidor cortó la respuesta, súbele el contexto al modelo en su programa.
+
+SI SE PARA
+Ctrl+C la para. Al abrir START.bat otra vez con el mismo modelo, sigue donde estaba y no repite lo ya pagado.
+
+QUÉ PASA CON TUS DATOS
+Las 78 preguntas son inventadas y no llevan nada tuyo.
+Con una clave gratuita, Google puede usar las preguntas y las respuestas, y puede leerlas una persona. Con una de pago, no.
+Varios modelos gratuitos de OpenCode también guardan o usan lo que se les pregunta.

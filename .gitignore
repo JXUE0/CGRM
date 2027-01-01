@@ -29,3 +29,8 @@ Thumbs.db
 .remember/
 .wrangler/
 *.log
+
+# The cloud benchmark: a key and results stay on the computer that runs it
+benchmarks/cloud/gemini-key.txt
+benchmarks/cloud/results/
+benchmarks/cloud/programs/
