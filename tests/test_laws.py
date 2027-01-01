@@ -2,6 +2,7 @@
 
 The worked examples of ``laws_cases.json`` run in ``test_data.py``. ``cgrm-rs/tests/laws.rs`` checks the native core.
 """
+import importlib.util
 import json
 import math
 import re
@@ -139,6 +140,13 @@ def _dims(eng, text: str, ones) -> tuple:
     local = {name: Quantity(1.0, dims) if dims != ZERO_DIMS else 1.0 for name, dims in ones.items()}
     value = eng._eval_node(laws.formula(text), loop_vars=local)
     return value.dims if isinstance(value, Quantity) else ZERO_DIMS
+
+
+def test_the_table_is_up_to_date():
+    spec = importlib.util.spec_from_file_location("table", ROOT / "scripts" / "write_laws_table.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert (ROOT / "LAWS.md").read_text(encoding="utf-8") == module.table(), "run python scripts/write_laws_table.py"
 
 
 def test_names_are_not_shared():

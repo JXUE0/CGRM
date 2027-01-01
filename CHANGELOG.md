@@ -42,6 +42,7 @@ The first nineteen returned `ok: true` with a wrong value, or with no warning, i
 - **`unit` on a relational triple is an error in Python,** as it already was in Rust.
 
 ### Added
+- **A library of known laws:** `law(pendulum, g, L=L, T=T)` writes the formula of a law, solved for `g`, and `law(pendulum, g, f)` takes it from the line `f = fit_line(L, T**2)`. The result says which formula was used and when it holds. A name, value or unit that is missing or wrong is an error that says what to write. It has 32 laws, with their sources, in [LAWS.md](LAWS.md). `cgrm::guide::laws_for` gives a model the laws that its question is about, at most three.
 - **Functions:** `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `gamma`, `erf`, `erfc`, `min` and `max`, with units and uncertainty, in both engines. Angles are in radians.
 - **Lists of data:** `o` in `assert` takes up to 512 numbers that share a unit, and `err` takes one value or one per number. Arithmetic goes value by value, and `x[0]` is the first value.
 - **Statistics:** `len`, `sum`, `mean`, `median`, `stdev`, `variance`, `pstdev`, `pvariance` and `sem`.
