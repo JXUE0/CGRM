@@ -58,7 +58,7 @@ class Brain:
 
     def expected(self, q: dict, side: str) -> str:
         odd = self.odd.get((q["id"], side))
-        if odd == "cut":
+        if odd in ("cut", "only thinks"):
             return "cut off"
         if odd == "unreadable":
             return "unreadable"
@@ -79,6 +79,10 @@ class Brain:
         odd = self.odd.get((q["id"], side))
         if odd == "blocked once" and self.starts[q["id"], side] <= 4:
             return "", False, True
+        if odd == "only thinks":
+            return f"<think>It could be that ANSWER: {q['truth']}, but", True, False
+        if odd == "small memory once" and self.starts[q["id"], side] == 1:
+            return "<think>I start with", True, False
         if odd == "cut":
             return "I start with", True, False
         if odd == "unreadable":
@@ -177,8 +181,15 @@ class Server(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
             base = {"id": "x", "object": "chat.completion.chunk", "created": 1, "model": body["model"]}
-            for piece in ({"choices": [{"index": 0, "delta": {"role": "assistant", "content": text}, "finish_reason": None}]},
-                          {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+            # Cut at the limit of the test and with no word about it, or cut before by the server.
+            early = text == "<think>I start with"
+            if cut:
+                tokens = tokens[0], 2048 if early else body["max_tokens"]
+            thought = {} if text.startswith("<think>") else {"reasoning_content": "A thought."}
+            for piece in ({"choices": [{"index": 0, "delta": {"role": "assistant", "content": "", **thought}, "finish_reason": None}]},
+                          {"choices": [{"index": 0, "delta": {"content": text[:9]}, "finish_reason": None}]},
+                          {"choices": [{"index": 0, "delta": {"content": text[9:]}, "finish_reason": None}]},
+                          {"choices": [{"index": 0, "delta": {}, "finish_reason": "length" if early else "stop"}],
                            "usage": {"prompt_tokens": tokens[0], "completion_tokens": tokens[1], "total_tokens": sum(tokens)}}):
                 self.wfile.write(b"data: " + json.dumps({**base, **piece}).encode() + b"\n\n")
             self.wfile.write(b"data: [DONE]\n\n")
@@ -322,9 +333,20 @@ class Rehearsal:
     def address_of_your_own(self) -> None:
         print("An OpenAI-style server")
         brain = Server.brain = Brain()
-        done = self.run("url", "--lang", "es", typed=f"4\n{self.address}/v1\n1\ns\ns\ns\n")
+        hard = [q["id"] for q in self.questions if q["id"] in CHECKS]
+        brain.odd = {(hard[0], "alone"): "only thinks", (hard[1], "with"): "only thinks", (hard[2], "alone"): "small memory once"}
+        typed = f"4\n{self.address}/v1\n1\ns\ns\ns\n"
+        done = self.run("url", "--lang", "es", typed=typed)
+        self.check("a reply that the server cut too soon is the server's fault, and it says so", "cut the reply at 2048 tokens" in done.stdout
+                   and sum(r["verdict"] == "error" for r in self.rows("url")) == 1, done.stdout[-1500:])
+        done = self.run("url", "--lang", "es", typed=typed)
         self.check("it ends", done.returncode == 0, done.stdout[-900:] + done.stderr[-900:])
         self.grades("url", brain, ["alone", "with"])
+        both = self.summary("url")["all"]["both_answered"]["questions"]
+        self.check("the questions where one side only thought are left out of the clean comparison", both == len(hard) - 2, both)
+        self.check("thinking is kept apart and is never read as an answer", all("<think>" not in t.get("model", "") for r in self.rows("url") for t in r["talk"])
+                   and any(t.get("thinking") for r in self.rows("url") for t in r["talk"]))
+        print(done.stdout[done.stdout.index("# small"):])
 
     def with_opencode(self) -> None:
         print("OpenCode, with the made-up model behind it")

@@ -5,6 +5,7 @@ Each one takes the same messages and gives back a Reply. None of them writes the
 from __future__ import annotations
 
 import base64
+import http.client as http_client
 import json
 import os
 import re
@@ -47,6 +48,11 @@ class Failed(Exception):
         self.billed = billed
 
 
+class TooSmall(Failed):
+    """The server ended the reply, or refused the conversation, before the limit of the test: its memory for the model is smaller.
+    That says nothing about the model, so the question is not counted, and it is asked again on the next start."""
+
+
 class Stop(Exception):
     """No other call will work now: a bad key, a daily limit, a model that isn't there."""
 
@@ -78,6 +84,59 @@ def http(url: str, body: dict | None = None, headers: dict | None = None, timeou
         raise Failed(f"no connection: {e.reason}", billed=isinstance(e.reason, TimeoutError)) from None
     except (OSError, ValueError) as e:
         raise Failed(f"broken answer: {type(e).__name__}", billed=True) from None
+
+
+def http_stream(url: str, body: dict, headers: dict, timeout: float) -> dict[str, Any]:
+    """The same call with the reply in pieces, put together as if it had come whole. A program between this one and the model can close
+    a connection that stays silent for minutes while the model thinks."""
+    req = urllib.request.Request(url, json.dumps({**body, "stream": True, "stream_options": {"include_usage": True}}).encode(),
+                                 {"Content-Type": "application/json", **headers})
+    text, thinking, reason, use = [], [], None, None
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if "json" in (resp.headers.get("Content-Type") or ""):
+                return json.load(resp)
+            for line in resp:
+                if not line.startswith(b"data:"):
+                    continue
+                data = line[5:].strip()
+                if data == b"[DONE]":
+                    break
+                piece = json.loads(data)
+                if piece.get("error"):
+                    raise Failed(f"the server stopped: {str(piece['error'])[:300]}", billed=True)
+                use = piece.get("usage") or use
+                for choice in piece.get("choices") or []:
+                    said = choice.get("delta") or {}
+                    text.append(said.get("content") or "")
+                    thinking.append(said.get("reasoning_content") or said.get("reasoning") or "")
+                    reason = choice.get("finish_reason") or reason
+    except urllib.error.HTTPError as e:
+        said = e.read().decode("utf-8", "replace")
+        try:
+            error = json.loads(said)
+        except ValueError:
+            error = {}
+        raise _refused(e.code, error, said, e.headers.get("Retry-After")) from None
+    except TimeoutError:
+        raise Failed("no answer in time", billed=True) from None
+    except urllib.error.URLError as e:
+        raise Failed(f"no connection: {e.reason}", billed=isinstance(e.reason, TimeoutError)) from None
+    except (OSError, ValueError, http_client.HTTPException) as e:
+        raise Failed(f"broken answer: {type(e).__name__}", billed=True) from None
+    if reason is None and use is None:
+        raise Failed("the answer ended in the middle", billed=True)
+    return {"choices": [{"message": {"content": "".join(text), "reasoning_content": "".join(thinking)}, "finish_reason": reason}], "usage": use}
+
+
+def without_thinking(text: str) -> tuple[str, str]:
+    """The reply and the thinking that some servers leave inside it, also when it was cut before its end mark."""
+    inside = re.findall(r"<think>(.*?)(?:</think>|\Z)", text, re.S)
+    text = re.sub(r"<think>.*?(?:</think>|\Z)", "", text, flags=re.S)
+    if "</think>" in text:  # the start mark was part of the question
+        before, text = text.rsplit("</think>", 1)
+        inside.append(before)
+    return text, "\n".join(inside)
 
 
 def _refused(code: int, error: Any, text: str, after: str | None) -> Exception:
@@ -204,8 +263,11 @@ class Ollama(Provider):
         data = http(f"{self.base}/api/chat", {"model": self.model, "messages": turns, "stream": False, "options": options, "keep_alive": "15m"},
                     timeout=3600)
         said = data.get("message") or {}
-        return Reply(said.get("content") or "", int(data.get("prompt_eval_count") or 0), int(data.get("eval_count") or 0),
-                     cut=data.get("done_reason") == "length", thinking=said.get("thinking") or "")
+        text, inside = without_thinking(said.get("content") or "")
+        wrote, cut = int(data.get("eval_count") or 0), data.get("done_reason") == "length"
+        if cut and wrote < 0.9 * room:
+            raise TooSmall(f"Ollama cut the reply at {wrote} tokens, because the conversation filled the memory of the model ({self.context} tokens).")
+        return Reply(text, int(data.get("prompt_eval_count") or 0), wrote, cut=cut, thinking=(said.get("thinking") or "") + inside)
 
 
 class OpenAIStyle(Provider):
@@ -236,19 +298,22 @@ class OpenAIStyle(Provider):
             turns.append({"role": "assistant" if m.role == "model" else "user", "content": content})
         head = {"Authorization": f"Bearer {self.key}"} if self.key else {}
         try:
-            data = http(self.url, {"model": self.model, "messages": turns, "max_tokens": room}, head, timeout=3600 if self.local else 600)
+            data = http_stream(self.url, {"model": self.model, "messages": turns, "max_tokens": room}, head, timeout=3600 if self.local else 600)
         except Stop as e:
-            # The conversation no longer fits in the memory that the server gave the model.
             if re.search(r"HTTP 400.*(context|n_ctx|too long)", str(e), re.I | re.S):
-                return Reply("", 0, 0, cut=True)
+                raise TooSmall(f"The conversation does not fit in the memory that the server gives the model. {e}") from None
             raise
         choice = (data.get("choices") or [{}])[0]
         said = choice.get("message") or {}
-        text = said.get("content") or ""
+        text, inside = without_thinking(said.get("content") or "")
+        thinking = (said.get("reasoning_content") or said.get("reasoning") or "") + inside
         use = data.get("usage") or {}
-        return Reply(re.sub(r"<think>.*?</think>", "", text, flags=re.S), int(use.get("prompt_tokens") or 0),
-                     int(use.get("completion_tokens") or max(1, len(text) // 4)), cut=choice.get("finish_reason") == "length",
-                     thinking=said.get("reasoning_content") or said.get("reasoning") or "")
+        wrote = int(use.get("completion_tokens") or max(1, (len(text) + len(thinking)) // 4))
+        # Not every server says that it was the limit that ended the reply.
+        cut = choice.get("finish_reason") == "length" or wrote >= room
+        if cut and use.get("completion_tokens") and wrote < 0.9 * room:
+            raise TooSmall(f"The server cut the reply at {wrote} tokens and the test allows {room}. Give the model more memory (context) in its program.")
+        return Reply(text, int(use.get("prompt_tokens") or 0), wrote, cut=cut, thinking=thinking)
 
 
 class OpenCode(Provider):

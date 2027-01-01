@@ -17,6 +17,12 @@ Te la pide al empezar: pégala con el botón derecho. No se ve y no se guarda.
 Si no quieres pegarla cada vez, ponla en la variable de entorno GEMINI_API_KEY, o en un archivo gemini-key.txt dentro de benchmarks\cloud.
 La clave solo viaja a Google. No aparece en los resultados, y el ZIP no se crea si la encuentra dentro.
 
+MODELOS QUE RAZONAN
+La prueba no les pide que dejen de razonar: lo hacen igual en los dos lados, y cada lado puede escribir hasta 16.384 tokens por pregunta.
+En un PC puede tardar varios minutos por respuesta. La prueba corta te dice cuánto tardaría el resto.
+Una respuesta que se queda sin tokens no cuenta como mal, y el resumen da aparte la cuenta de las preguntas contestadas en los dos lados.
+Si dice que el servidor cortó la respuesta, súbele el contexto al modelo en su programa: 32.000 tokens es lo mejor.
+
 SI SE PARA
 Ctrl+C la para. Al abrir START.bat otra vez con el mismo modelo, sigue donde estaba y no repite lo ya pagado.
 

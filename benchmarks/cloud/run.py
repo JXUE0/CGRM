@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import packs  # noqa: E402
 import report  # noqa: E402
 from grade import grade, svg_in  # noqa: E402
-from providers import Failed, Gemini, Message, Ollama, OpenAIStyle, OpenCode, Provider, Reply, Stop, Unusable, Wait  # noqa: E402
+from providers import Failed, Gemini, Message, Ollama, OpenAIStyle, OpenCode, Provider, Reply, Stop, TooSmall, Unusable, Wait  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 RESULTS = Path(os.environ.get("CGRM_BENCH_RESULTS") or HERE / "results")
@@ -168,6 +168,8 @@ class Talk:
             except Failed as e:
                 attempt += 1
                 self.faults.append(SECRETS.clean(str(e)))
+                if isinstance(e, TooSmall):
+                    raise  # it would end in the same place
                 if isinstance(e, Unusable):
                     self.count(e.reply)
                 elif e.billed:
@@ -461,6 +463,8 @@ def go(todo: list[tuple[dict, str]], provider: Provider, meter: Meter, args: arg
         where = {"alone": tr("alone", "solo"), "with": tr("with backpack", "con mochila"), "code": tr("own code", "su código")}[side]
         money = f"  {meter.spent:.3f} $" if meter.price or meter.spent else ""
         show(f"{n:>4}/{total}  {q['id']:<26} {where:<14} {label}{money}")
+        if row["verdict"] == "error":
+            show(f"          {row['remark']}")
         yield row
         broken = broken + 1 if row["verdict"] == "error" else 0
         if broken == 4:
@@ -584,6 +588,10 @@ def main(argv: list[str] | None = None) -> int:
                                 f"La prueba corta ha costado {meter.spent:.3f} $. A ese ritmo, el resto cuesta {likely:.2f} $. Tu límite es {limit:.2f} $."))
                     show(tr(f"The {len(todo)} that are left take about {time_left(todo, rows)}. You can stop with Ctrl+C at any moment and go on another day.",
                             f"Las {len(todo)} que faltan tardan unas {time_left(todo, rows)}. Puedes parar con Ctrl+C cuando quieras y seguir otro día."))
+                    short = sum(r["verdict"] == "cut off" for r in rows)
+                    if short:
+                        show(tr(f"{short} of {len(rows)} answers ran out of their {args.budget} tokens. They are not counted as wrong, but those questions compare nothing.",
+                                f"{short} de {len(rows)} respuestas agotaron sus {args.budget} tokens. No cuentan como mal, pero esas preguntas no comparan nada."))
                     if not agreed(args, tr(f"Go on with the {len(todo)} that are left? [y/N] ", f"¿Sigo con las {len(todo)} que faltan? [s/N] ")):
                         todo = []
             rows += go(todo, provider, meter, args, folder, len(steps) - len(todo))

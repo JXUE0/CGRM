@@ -27,8 +27,12 @@ def count(questions: list[dict], got: dict, sides: list[str]) -> dict[str, Any]:
     asked = [q for q in questions if any((q["id"], s) in got for s in sides)]
     whole = [q for q in asked if has(q, "alone") and has(q, "with")]
     right = {s: {q["id"] for q in whole if has(q, s) and got[q["id"], s]["verdict"] == "right"} for s in sides}
-    out: dict[str, Any] = {"compared": len(whole), "right": {s: len(right[s]) for s in sides}, "answered": {s: sum(has(q, s) for q in whole) for s in sides},
-                           "right_only_with": len(right["with"] - right["alone"]), "right_only_alone": len(right["alone"] - right["with"])}
+    out: dict[str, Any] = {"compared": len(whole), "right": {s: len(right[s]) for s in sides}, "answered": {s: sum(has(q, s) for q in whole) for s in sides}}
+    # A reply that ran out of tokens says nothing about whether the model knew, so these are the questions that compare two answers.
+    ended = [q for q in whole if all(got[q["id"], s]["verdict"] in ("right", "wrong") for s in ("alone", "with"))]
+    out["both_answered"] = {"questions": len(ended), **{s: sum(got[q["id"], s]["verdict"] == "right" for q in ended) for s in ("alone", "with")}}
+    won = {s: right[s] & {q["id"] for q in ended} for s in ("alone", "with")}
+    out |= {"right_only_with": len(won["with"] - won["alone"]), "right_only_alone": len(won["alone"] - won["with"])}
     rest = [q for q in asked if q not in whole and got.get((q["id"], "with"), {}).get("verdict") not in (None, "error")]
     if rest:
         out["with_only"] = {"asked": len(rest), "right": sum(got[q["id"], "with"]["verdict"] == "right" for q in rest)}
@@ -73,6 +77,13 @@ def write(folder: Path, questions: list[dict], lang: str = "en") -> str:
     lines += [row("**Total**", data["all"]), "",
               (f"Solo acierta con mochila: {data['all']['right_only_with']}. Solo acierta sin ella: {data['all']['right_only_alone']}." if es
                else f"Right only with the backpack: {data['all']['right_only_with']}. Right only without it: {data['all']['right_only_alone']}.")]
+    b = data["all"]["both_answered"]
+    if b["questions"] < data["all"]["compared"]:
+        lines.insert(-1, (f"**Con respuesta en los dos lados: {b['questions']} preguntas. Solo acierta {b['alone']} y con mochila {b['with']}.** "
+                          "En el resto, un lado se quedó sin tokens o sin respuesta, y eso no es un fallo de cálculo." if es else
+                          f"**Answered on both sides: {b['questions']} questions, {b['alone']} right alone and {b['with']} right with the backpack.** "
+                          "In the others one side ran out of tokens or gave no answer, which is not a wrong calculation."))
+        lines.insert(-1, "")
     c = data["controls"]
     if c["compared"]:
         text = ", ".join(f"{label[x].lower()} {c['right'][x]}" for x in sides)
