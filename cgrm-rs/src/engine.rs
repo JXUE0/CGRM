@@ -11,6 +11,7 @@ use crate::clock::Instant;
 use crate::data::{self, add_note, DataList, Notes, Record, TestArg};
 use crate::dsl::{parse_dsl_program, DslExpr, DslStatement};
 use crate::dual::{DualNumber, Uncertainty as Uncertain};
+use crate::laws::{self, Fitted, Law, Line, Symbol};
 use crate::model::{
     dot_slice, mat_t_vec_mul, mat_vec_mul, normalize_vec, round4, round6, vec_norm, wedge_norm,
     CgrmModel,
@@ -21,7 +22,8 @@ use crate::schema::{
 };
 use crate::science::{
     codata_sigmas, compute_molar_mass_kg_per_mol, dims_add, dims_neg, dims_scale, dims_sqrt,
-    dims_sub, format_dims, lookup_codata, molar_mass_note, Dims, GAUSS_LEGENDRE_16, ZERO_DIMS,
+    dims_sub, format_dims, lookup_codata, molar_mass_note, parse_unit, Dims, UnitSpec, GAUSS_LEGENDRE_16,
+    ZERO_DIMS,
 };
 use crate::spread::{Curve, Effort};
 
@@ -309,6 +311,8 @@ fn dsl_op(node: &DslExpr) -> Option<&str> {
     match node {
         DslExpr::Ast(a) => ast_op(a),
         DslExpr::Un { op, .. } | DslExpr::Bin { op, .. } => Some(op),
+        // Its result is an angle, as that of an inverse sine.
+        DslExpr::Law { name, args } if laws::gives_angle(name, args) => Some("asin"),
         _ => None,
     }
 }
@@ -340,6 +344,43 @@ fn lift_dual(v: &EvalValue) -> Option<(DualNumber, Dims)> {
         EvalValue::Scalar(x, dm) => Some((DualNumber::constant(*x), *dm)),
         _ => None,
     }
+}
+
+fn law_unit(unit: &str) -> Result<UnitSpec, CgrmError> {
+    parse_unit(unit).map_err(unit_mismatch)
+}
+
+/// The value of a symbol has its unit. An angle in degrees that lost its unit is a silent error, so it is refused.
+fn check_law_value(law: &Law, sym: &Symbol, value: &EvalValue) -> Result<(), CgrmError> {
+    let (numbers, dims) = match value {
+        EvalValue::List(list) => (list.values(), list.dims),
+        single => {
+            let (single, dims) = number(single, &format!("{} in law({})", sym.s, law.name))?;
+            (vec![single.val], dims)
+        }
+    };
+    if sym.unit == "any" {
+        return Ok(());
+    }
+    let wanted = law_unit(&sym.unit)?.dims;
+    let what = format!("In {}, {}", law.name, sym.s);
+    if dims != wanted {
+        let got = if dims == ZERO_DIMS { "a plain number".to_string() } else { format!("[{}]", format_dims(dims)) };
+        let unit = if wanted == ZERO_DIMS { "has no unit".to_string() } else { format!("is in {}", sym.unit) };
+        return Err(CgrmError::new(
+            "ERR_DIMENSION_MISMATCH",
+            format!("{what} ({}) {unit}, and the value given is {got}.", sym.meaning),
+            Some("Declare the value with assert and its unit, or check which symbol it belongs to.".into()),
+        ));
+    }
+    if sym.unit == "rad" && numbers.iter().any(|x| x.abs() > std::f64::consts::FRAC_PI_2 + 1e-9) {
+        return Err(CgrmError::new(
+            "ERR_DOMAIN",
+            format!("{what} is an angle of at most 90 deg, and the value given is larger."),
+            Some("Declare an angle in degrees with assert and \"unit\":\"deg\".".into()),
+        ));
+    }
+    Ok(())
 }
 
 pub struct CgrmEngine {
@@ -1124,6 +1165,7 @@ impl CgrmEngine {
             DslExpr::List(items) => self.eval_list(items, trace_log, local_vars),
             DslExpr::DataCall { name, args } => self.eval_data_call(name, args, trace_log, local_vars),
             DslExpr::FitCurve { y, model, start } => self.eval_fit_curve(y, model, start, local_vars),
+            DslExpr::Law { name, args } => self.eval_law(name, args, trace_log, local_vars),
             DslExpr::IndexedVar { base, index } => {
                 let iv = self.eval_dsl(index, false, None, local_vars)?;
                 let EvalValue::Scalar(idx_f, idx_dims) = iv else {
@@ -1325,6 +1367,130 @@ impl CgrmEngine {
         let record = data::fit_curve(&y, evaluate, &first, &self.merged_sigmas(), &allow, &mut notes)?;
         self.with_notes(|all| notes.into_iter().for_each(|note| add_note(all, note)));
         Ok(EvalValue::Record(record))
+    }
+
+    // --- Known laws ---
+
+    /// The fit that a name belongs to: `f` and `f_slope` are both of `f`.
+    fn fit_named(&self, name: &str) -> Option<String> {
+        let fit = name.strip_suffix("_slope").unwrap_or(name);
+        let parts = self.model.record_store.get(fit)?;
+        parts.contains(&format!("{fit}_slope")).then(|| fit.to_string())
+    }
+
+    /// A law of the library, solved for what was asked and evaluated as any other formula.
+    fn eval_law(
+        &self,
+        name: &str,
+        args: &[(Option<String>, DslExpr)],
+        mut trace_log: Option<&mut Vec<Value>>,
+        local_vars: Option<&HashMap<String, EvalValue>>,
+    ) -> Result<EvalValue, CgrmError> {
+        let call = laws::read(name, args, |name| self.fit_named(name))?;
+        let law = call.law;
+        let mut given: HashMap<String, EvalValue> = HashMap::new();
+        let (wanted, text, line) = match &call.fit {
+            None => {
+                let wanted = call.wanted_symbol()?;
+                (wanted, &law.solve[wanted], None)
+            }
+            Some(fit) => {
+                let (slope, line, turned) = self.law_line(law, fit, trace_log.as_deref_mut(), local_vars)?;
+                let wanted = call.slope_gives(line)?;
+                given.insert("slope".into(), slope);
+                (wanted, &line.slope[wanted], Some((line, turned)))
+            }
+        };
+        call.check_values(wanted, text)?;
+        for sym in &law.symbols {
+            if let Some(expr) = call.values.get(sym.s.as_str()) {
+                let value = self.eval_dsl(expr, false, trace_log.as_deref_mut(), local_vars)?;
+                check_law_value(law, sym, &value)?;
+                given.insert(sym.s.clone(), value);
+            } else if let Some(constant) = &sym.default {
+                given.insert(sym.s.clone(), self.lookup_var(constant, false, None)?);
+            }
+        }
+        for (name, (number, unit)) in &law.constants {
+            let spec = law_unit(unit)?;
+            given.insert(name.clone(), EvalValue::Scalar(number * spec.scale, spec.dims));
+        }
+        let result = self.eval_dsl(&laws::formula(text)?, false, trace_log, Some(&given))?;
+        self.with_notes(|notes| add_note(notes, call.note(wanted, text, line)));
+        Ok(result)
+    }
+
+    /// The slope of a fit, the line of the law that it belongs to, and whether its axes are swapped.
+    fn law_line(
+        &self,
+        law: &'static Law,
+        fit: &Fitted,
+        trace_log: Option<&mut Vec<Value>>,
+        local_vars: Option<&HashMap<String, EvalValue>>,
+    ) -> Result<(EvalValue, &'static Line, bool), CgrmError> {
+        let (slope, y_dims) = match fit {
+            Fitted::Named(name) => {
+                let intercept = self.lookup_var(&format!("{name}_intercept"), false, None)?;
+                let (_, y_dims) = number(&intercept, "The intercept")?;
+                (self.lookup_var(&format!("{name}_slope"), false, None)?, Some(y_dims))
+            }
+            Fitted::Slope(expr) => (self.eval_dsl(expr, false, trace_log, local_vars)?, None),
+        };
+        if matches!(slope, EvalValue::Record(_)) {
+            let message = format!("law({}) has a fit without a name.", law.name);
+            return Err(CgrmError::new("ERR_DOMAIN", message, Some(laws::NAME_FIT.into())));
+        }
+        let (_, slope_dims) = number(&slope, &format!("The slope in law({})", law.name))?;
+        if law.lines.is_empty() {
+            return Err(CgrmError::new(
+                "ERR_DOMAIN",
+                format!("The library has no straight line for {}.", law.name),
+                Some(format!("Give it values: {}", law.describe(true))),
+            ));
+        }
+        let mut ones: HashMap<String, EvalValue> = HashMap::new();
+        for sym in &law.symbols {
+            let dims = if sym.unit == "any" { ZERO_DIMS } else { law_unit(&sym.unit)?.dims };
+            ones.insert(sym.s.clone(), EvalValue::Scalar(1.0, dims));
+        }
+        let dims_of = |text: &str| {
+            let value = self.eval_dsl(&laws::formula(text)?, false, None, Some(&ones))?;
+            number(&value, "A line of a law").map(|(_, dims)| dims)
+        };
+        let mut found = Vec::new();
+        for line in &law.lines {
+            let (y, x) = (dims_of(&line.y)?, dims_of(&line.x)?);
+            for (turned, up, across) in [(false, y, x), (true, x, y)] {
+                if dims_sub(up, across).is_ok_and(|dims| dims == slope_dims) && y_dims.is_none_or(|dims| dims == up) {
+                    found.push((line, turned));
+                }
+            }
+        }
+        let [(line, turned)] = found[..] else {
+            if found.len() > 1 {
+                return Err(CgrmError::new(
+                    "ERR_DOMAIN",
+                    format!("The slope fits several lines of {}.", law.name),
+                    Some(format!("Name the fit: f = {}.", law.lines_text())),
+                ));
+            }
+            let axes = match y_dims.map(|y| (y, dims_sub(y, slope_dims))) {
+                Some((y, Ok(x))) => format!(" This one has [{}] against [{}].", format_dims(y), format_dims(x)),
+                _ => String::new(),
+            };
+            let unit = format_dims(slope_dims);
+            return Err(CgrmError::new(
+                "ERR_DIMENSION_MISMATCH",
+                format!("That is not a straight line of {}: its slope is in [{unit}].{axes}", law.name),
+                Some(format!("Fit f = {}, with the lists in their units.", law.lines_text())),
+            ));
+        };
+        let slope = if turned {
+            self.apply_binary("div", EvalValue::Scalar(1.0, ZERO_DIMS), slope, None)?
+        } else {
+            slope
+        };
+        Ok((slope, line, turned))
     }
 
     /// Newton-Raphson root. Converges on the step relative to x, so equations in tiny units work.

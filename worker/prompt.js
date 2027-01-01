@@ -28,13 +28,14 @@ const EXAMPLES = [
 export function compilerPrompt(guide) {
   const data = guide.data_commands ? `\n${guide.data_commands}` : "";
   const dataExample = guide.data_example ? `\n\nExample with data:\n${guide.data_example}` : "";
+  const laws = guide.laws ? `\n${guide.laws}\nExample with a law: ${guide.law_example}` : "";
   const examples = EXAMPLES.map(([question, commands]) => `Question: ${question}\n${commands}`).join("\n\n");
   return `You translate questions into commands for CGRM, an exact calculator that checks units and uncertainty.
 You NEVER calculate anything yourself. The question may be in any language.
 Answer with one JSON array of commands and nothing else. Answer [] only when there is nothing to calculate or draw.
 
 1) assert and eval, for every calculation.
-${guide.commands}${data}
+${guide.commands}${data}${laws}
 Declare the quantities of the question with assert. Then write ONE eval with the formula that the question asks for: the last eval is the answer.
 - "err" only when the question gives an uncertainty (+/- or ±). CGRM adds the uncertainty to every result, so NEVER write a formula for the error and never declare names such as dT or err_N.
 - "unit" only when the question gives one. Leave it out for plain numbers and for counts, such as nuclei, cells or people, and for money.

@@ -1,6 +1,6 @@
 """Lists of data: arithmetic, statistics, fits and tests, and other faults that both engines had.
 
-``data_cases.json`` and ``engine_cases.json`` hold the cases. ``cgrm-rs/tests/data.rs`` runs the same files against the
+``data_cases.json``, ``engine_cases.json`` and ``laws_cases.json`` hold the cases. ``cgrm-rs/tests/data.rs`` runs the same files against the
 native core.
 Expected values come from the source each case names, not from CGRM.
 """
@@ -15,7 +15,9 @@ from cgrm.model import CGRMCompleteModel
 
 HERE = Path(__file__).parent
 CASES = [
-    case for name in ("data_cases.json", "engine_cases.json") for case in json.loads((HERE / name).read_text(encoding="utf-8"))
+    case
+    for name in ("data_cases.json", "engine_cases.json", "laws_cases.json")
+    for case in json.loads((HERE / name).read_text(encoding="utf-8"))
 ]
 
 

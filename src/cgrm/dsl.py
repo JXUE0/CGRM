@@ -10,6 +10,7 @@ Zero Python eval() or exec(). Supports:
   - Lists of data [1.2, 1.4], element by element arithmetic, x[i], and functions of lists: len, sum, mean, median,
     stdev, variance, pstdev, pvariance, sem, min, max, fit_line, fit_poly, fit_curve, t_test, t_test_pooled,
     t_test_paired, chi2_test, anova
+  - Known laws: law(pendulum, g, L=L, T=T), with the laws of laws.json
   - Multi-statement programs separated by ';' or newlines with assignments (`var = expr`)
 """
 from __future__ import annotations
@@ -33,6 +34,7 @@ _DATA_FUNCS = {
     "fit_line": 2, "fit_poly": 3, "t_test": 2, "t_test_pooled": 2, "t_test_paired": 2, "chi2_test": 2, "anova": None,
 }
 _FIT_CURVE_USAGE = "fit_curve(y, model, a=1, b=2) expects the y data, a model that uses the x data, and starting values."
+_LAW_USAGE = "law(name, wanted, symbol=value, ...) expects the name of a law first, as in law(pendulum, g, L=L, T=T)."
 MAX_FIT_PARAMS = 10
 
 # Names a model may know from other languages, and what to write here.
@@ -132,6 +134,14 @@ class FitCurveNode:
 
 
 @dataclass(frozen=True)
+class LawNode:
+    """law(pendulum, g, L=L, T=T) -> a law of the library, solved for g. Arguments without a symbol have None."""
+
+    name: str
+    args: tuple[tuple[str | None, Any], ...]
+
+
+@dataclass(frozen=True)
 class DSLStatement:
     target: str | None  # Variable name to bind, or None for expression statement
     expr: Any  # ASTExpr (may contain IndexedVarNode)
@@ -189,6 +199,8 @@ def _check_chain(root: Any) -> None:
             children = node.args
         elif isinstance(node, FitCurveNode):
             children = (node.y, node.model, *(x0 for _, x0 in node.start))
+        elif isinstance(node, LawNode):
+            children = tuple(value for _, value in node.args)
         else:
             children = ()
         pending.extend((child, depth + 1) for child in children)
@@ -396,6 +408,23 @@ class _Parser:
             raise DSLSyntaxError(_FIT_CURVE_USAGE)
         return FitCurveNode(y=data[0], model=data[1], start=tuple(start))
 
+    def _parse_law(self) -> LawNode:
+        tok = self._peek()
+        if tok[0] not in ("IDENT", "STR"):
+            raise DSLSyntaxError(_LAW_USAGE)
+        self._eat()
+        name = tok[1].strip('"')
+        args: list[tuple[str | None, Any]] = []
+        while self._peek() == ("OP", ","):
+            self._eat("OP", ",")
+            key = None
+            if self._peek(0)[0] == "IDENT" and self._peek(1) == ("OP", "="):
+                key = self._eat("IDENT")[1]
+                self._eat("OP", "=")
+            args.append((key, self._parse_or()))
+        self._eat("OP", ")")
+        return LawNode(name=name, args=tuple(args))
+
     def _parse_call(self, name: str) -> Any:
         self._eat("OP", "(")
         if name == "molar_mass":
@@ -411,6 +440,8 @@ class _Parser:
 
         if name == "fit_curve":
             return self._parse_fit_curve()
+        if name == "law":
+            return self._parse_law()
         args = self._parse_args(")")
 
         if name == "solve":
@@ -448,7 +479,7 @@ class _Parser:
         if name in _OTHER_NAMES:
             raise DSLSyntaxError(f"Unknown DSL function '{name}'. Use {_OTHER_NAMES[name]}.")
         raise DSLSyntaxError(
-            f"Unknown DSL function '{name}'. Supported: {sorted(_UNARY_FUNCS | _BINARY_FUNCS | _VARIADIC_FUNCS | _DATA_FUNCS.keys() | {'molar_mass', 'solve', 'integrate', 'fit_curve'})}"
+            f"Unknown DSL function '{name}'. Supported: {sorted(_UNARY_FUNCS | _BINARY_FUNCS | _VARIADIC_FUNCS | _DATA_FUNCS.keys() | {'molar_mass', 'solve', 'integrate', 'fit_curve', 'law'})}"
         )
 
 

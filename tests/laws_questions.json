@@ -1,0 +1,22 @@
+[
+ {"question": "Medí una oscilación de un péndulo con siete longitudes. Calcula g con su incertidumbre.", "laws": ["pendulum"]},
+ {"question": "A 2 kg block hangs from a spring of 50 N/m. What is its period?", "laws": ["spring_period", "spring_energy"]},
+ {"question": "¿Cuánta energía guarda un muelle de 200 N/m comprimido 5 cm?", "laws": ["spring_energy", "spring_period"]},
+ {"question": "A stone falls from rest for 2.5 s. How far does it fall, with g = 9.81 m/s^2?", "laws": ["free_fall"]},
+ {"question": "Un condensador de 47 uF se carga a 12 V. ¿Cuánta energía guarda?", "laws": ["capacitor_energy"]},
+ {"question": "A 10 uF capacitor at 9 V discharges through 47 kohm. What voltage is left after 0.5 s?", "laws": ["capacitor_discharge"]},
+ {"question": "¿Cuál es la velocidad de escape de Marte?", "laws": ["escape_speed"]},
+ {"question": "A satellite orbits the Earth at 7000 km from its centre. What is its period?", "laws": ["orbit_period"]},
+ {"question": "How much kinetic energy does a 1200 kg car have at 90 km/h?", "laws": ["kinetic_energy"]},
+ {"question": "¿Qué resistencia dan 220 ohm y 330 ohm en paralelo?", "laws": ["parallel_resistors"]},
+ {"question": "¿Cuál es la velocidad rms del oxígeno a 25 degC?", "laws": ["rms_speed"]},
+ {"question": "What is the pH of a solution with 0.003 mol/L of H3O+?", "laws": ["ph"]},
+ {"question": "El carbono-14 tiene una semivida de 5730 años. ¿Qué edad tiene una muestra con el 30 %?", "laws": ["half_life"]},
+ {"question": "Light enters water at 40 degrees. What is the angle of refraction?", "laws": ["snell"]},
+ {"question": "A converging lens of 15 cm has an object at 40 cm. Where is the image?", "laws": ["thin_lens"]},
+ {"question": "How much power does a black body of 2 m^2 radiate at 500 K?", "laws": ["thermal_radiation"]},
+ {"question": "¿Qué me recomiendas leer si me gustó Rayuela?", "laws": []},
+ {"question": "A ring weighs 7.72 g and takes up 0.40 cm^3. What is its density?", "laws": []},
+ {"question": "How many metres does a snail at 5 cm/min crawl in 3 h?", "laws": []},
+ {"question": "¿Cuánto es 73 por 89 más 14?", "laws": []}
+]

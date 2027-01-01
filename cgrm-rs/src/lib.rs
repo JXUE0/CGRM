@@ -12,6 +12,7 @@ pub mod dsl;
 pub mod dual;
 pub mod engine;
 pub mod guide;
+pub mod laws;
 pub mod mcp;
 pub mod model;
 #[cfg(not(target_arch = "wasm32"))]

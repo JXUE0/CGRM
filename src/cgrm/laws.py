@@ -1,0 +1,332 @@
+"""The library of known laws: what each one says, how to ask for it, and which ones a question is about.
+
+``laws.json`` holds the laws. The Rust crate has the same file, and a test compares both copies. This module has no
+numbers: the engine evaluates the formulas, so units and uncertainty go through them as through any other.
+"""
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from functools import lru_cache
+from importlib.resources import files
+from typing import Any
+
+from cgrm.dsl import LawNode, parse_dsl_program
+from cgrm.schema import BinaryNode, UnaryNode, VarNode
+
+MAX_FOUND = 3  # laws given for one question, so that the text for the model doesn't grow with the library
+
+USAGE = "law(name, wanted, symbol=value, ...)"
+NOT_HERE = "Write the formula yourself, and say in the answer that it does not come from the library."
+NAME_FIT = "Give the fit a name first: f = fit_line(x, y); then write f in law()."
+
+
+class LawError(ValueError):
+    """A law that can't be used as it was asked for, with what to write instead."""
+
+    def __init__(self, message: str, hint: str | None = None):
+        super().__init__(message)
+        self.message = message
+        self.hint = hint
+
+
+@dataclass(frozen=True)
+class Symbol:
+    s: str
+    meaning: str
+    unit: str
+    also: tuple[str, ...] = ()
+    default: str | None = None  # a constant of nature, used unless the question gives another value
+    hint: str | None = None
+
+    def __str__(self) -> str:
+        unit = {"1": "", "any": "", "rad": " (angle)"}.get(self.unit, f" ({self.unit})")
+        return f"{self.s} {self.meaning}{unit}"
+
+
+@dataclass(frozen=True)
+class Line:
+    """Two quantities of a law that form a straight line, and what its slope says."""
+
+    y: str
+    x: str
+    slope: dict[str, str]
+
+
+@dataclass(frozen=True)
+class Law:
+    name: str
+    field: str
+    symbols: tuple[Symbol, ...]
+    solve: dict[str, str]
+    holds: str
+    source: str
+    alias: tuple[str, ...] = ()
+    about: tuple[str, ...] = ()
+    hints: tuple[str, ...] = ()
+    lines: tuple[Line, ...] = ()
+    constants: dict[str, tuple[float, str]] = field(default_factory=dict)
+
+    def symbol(self, name: str) -> Symbol | None:
+        """The symbol with this name, or with this meaning: ``L``, ``length``."""
+        for sym in self.symbols:
+            if sym.s == name:
+                return sym
+        words = plain(name)
+        for sym in self.symbols:
+            if name in sym.also or plain(sym.meaning.split(",")[0]) == words:
+                return sym
+        return None
+
+    @property
+    def names(self) -> str:
+        return ", ".join(sym.s for sym in self.symbols)
+
+    @property
+    def main(self) -> str:
+        """The law as people know it: its first symbol, solved."""
+        first = self.symbols[0].s
+        return f"{first} = {self.solve[first]}"
+
+    def describe(self, fits: bool = True) -> str:
+        text = f"{self.name}: {self.main}, with {'; '.join(map(str, self.symbols))}."
+        if fits and self.lines:
+            line = self.lines[0]
+            first = self.gives(line)[0]
+            needed = needs(line.slope[first])
+            rest = "".join(f", {sym.s}={sym.s}" for sym in self.symbols if sym.s in needed)
+            text += f" From a line: f = fit_line({line.x}, {line.y}); law({self.name}, {first}, f{rest})."
+        return text
+
+    def gives(self, line: Line) -> list[str]:
+        """What the slope of a line gives, in the order of the symbols."""
+        return [sym.s for sym in self.symbols if sym.s in line.slope]
+
+    def lines_text(self) -> str:
+        return " or ".join(f"fit_line({line.x}, {line.y})" for line in self.lines)
+
+
+def plain(text: str) -> str:
+    """Lower case, without accents, and with one space between words."""
+    letters = (c for c in unicodedata.normalize("NFD", text.lower()) if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", " ", "".join(letters)).strip()
+
+
+@lru_cache(maxsize=1)
+def library() -> tuple[Law, ...]:
+    raw = json.loads(files("cgrm").joinpath("laws.json").read_text(encoding="utf-8"))
+    laws = []
+    for law in raw:
+        symbols = tuple(
+            Symbol(x["s"], x["is"], x["unit"], tuple(x.get("also", ())), x.get("default"), x.get("hint")) for x in law["symbols"]
+        )
+        laws.append(
+            Law(
+                name=law["name"],
+                field=law["field"],
+                symbols=symbols,
+                solve=law["solve"],
+                holds=law["holds"],
+                source=law["source"],
+                alias=tuple(law.get("alias", ())),
+                about=tuple(law.get("about", ())),
+                hints=tuple(law.get("hints", ())),
+                lines=tuple(Line(**line) for line in law.get("lines", ())),
+                constants={k: tuple(v) for k, v in law.get("constants", {}).items()},
+            )
+        )
+    return tuple(laws)
+
+
+@lru_cache(maxsize=1024)
+def formula(text: str) -> Any:
+    """A formula of the library as the engine reads it."""
+    return parse_dsl_program(text)[0].expr
+
+
+@lru_cache(maxsize=1024)
+def needs(text: str) -> frozenset[str]:
+    """The names in a formula."""
+    found: set[str] = set()
+    pending = [formula(text)]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, VarNode):
+            found.add(node.name)
+        elif isinstance(node, UnaryNode):
+            pending.append(node.a)
+        elif isinstance(node, BinaryNode):
+            pending += [node.a, node.b]
+    return frozenset(found)
+
+
+# --- Finding a law ---
+
+
+def find(name: str) -> Law | None:
+    """The law with exactly this name. Spaces, hyphens, accents and capitals don't count."""
+    key = plain(name)
+    return next((law for law in library() if key in (plain(x) for x in (law.name, *law.alias))), None)
+
+
+def search(text: str, limit: int = MAX_FOUND) -> list[Law]:
+    """The laws that a text is about, the closest ones first. Empty if it names none."""
+    padded = f" {plain(text)} "
+
+    def count(words: Sequence[str]) -> int:
+        return sum(f" {word}" in padded for word in words)
+
+    scored = []
+    for law in library():
+        about = count(law.about) + 2 * (f" {plain(law.name)} " in padded)
+        if about:
+            scored.append((-(2 * about + count(law.hints)), law))
+    scored.sort(key=lambda item: item[0])
+    return [law for _, law in scored[:limit]]
+
+
+def _distance(a: str, b: str) -> int:
+    """How many letters have to change to go from one word to the other."""
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        last, row[0] = row[0], i
+        for j, y in enumerate(b, 1):
+            last, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, last + (x != y))
+    return row[-1]
+
+
+def unknown(name: str) -> LawError:
+    """Say that a law isn't in the library, and which ones have a name or a subject near it."""
+    key = plain(name)
+    near = [law for law in library() if _distance(plain(law.name), key) <= 2]
+    near += [law for law in search(name) if law not in near]
+    words = set(key.split())
+    near += [law for law in library() if law not in near and words & set(plain(law.name).split())]
+    hint = NOT_HERE
+    if near:
+        listed = " ".join(law.describe(fits=False) for law in near[:MAX_FOUND])
+        hint = f"The nearest ones are: {listed} If none is the law you mean: {NOT_HERE[0].lower()}{NOT_HERE[1:]}"
+    return LawError(f"The library has no law '{name}'.", hint)
+
+
+def for_question(text: str, fits: bool = True) -> str:
+    """The laws that a question may need, one per line, for the instructions of a model. Empty if there are none."""
+    return "\n".join(f"- {law.describe(fits)}" for law in search(text))
+
+
+# --- Reading a call ---
+
+
+@dataclass(frozen=True)
+class Call:
+    law: Law
+    wanted: str | None
+    values: dict[str, Any]  # symbol -> expression
+    fit: Any = None  # name of a fit, or the expression of a slope
+
+
+def read(node: LawNode, fit_named: Callable[[str], str | None]) -> Call:
+    """Sort the arguments of ``law()``. ``fit_named`` says which fit a name belongs to: ``f`` and ``f_slope`` are of ``f``."""
+    law = find(node.name)
+    if law is None:
+        raise unknown(node.name)
+    example = f"Write {USAGE}. {law.describe()}"
+    if not node.args:
+        raise LawError(f"law({law.name}) needs the values that you know.", example)
+    wanted: str | None = None
+    values: dict[str, Any] = {}
+    fit: Any = None
+    for i, (key, expr) in enumerate(node.args):
+        name = expr.name if isinstance(expr, VarNode) else None
+        if key is None:
+            sym = law.symbol(name) if name is not None else None
+            if sym is not None and i == 0:
+                wanted = sym.s
+                continue
+            fitted = fit_named(name) if name is not None else None
+            if fitted is not None:
+                key, name = "fit", fitted
+            elif sym is not None:
+                key = sym.s
+            else:
+                what = f"'{name}'" if name is not None else "a value"
+                raise LawError(f"law({law.name}) has {what} without its symbol.", example)
+        elif key in ("fit", "slope") or name is not None and fit_named(name) is not None and law.symbol(key) is None:
+            key = "fit"
+        if key == "fit":
+            if fit is not None:
+                raise LawError(f"law({law.name}) takes one fit.", example)
+            fitted = fit_named(name) if name is not None else None
+            fit = fitted if fitted is not None else expr
+            continue
+        sym = law.symbol(key)
+        if sym is None:
+            raise LawError(f"The law {law.name} has no '{key}'. Its symbols are {law.names}.", law.describe(fits=False))
+        if sym.s in values:
+            raise LawError(f"law({law.name}) has {sym.s} twice.", example)
+        values[sym.s] = expr
+    if wanted in values:
+        raise LawError(
+            f"law({law.name}) has a value for {wanted}, which is what you ask for.",
+            f"Take {wanted}=... out, or ask for another symbol: {law.names}.",
+        )
+    return Call(law, wanted, values, fit)
+
+
+def wanted_symbol(call: Call) -> str:
+    """What a call without a fit asks for: the symbol it names, or the only one without a value."""
+    if call.wanted is not None:
+        return call.wanted
+    law = call.law
+    empty = [sym for sym in law.symbols if sym.s not in call.values]
+    if len([sym for sym in empty if sym.default is None]) == 1:
+        return next(sym.s for sym in empty if sym.default is None)
+    if len(empty) == 1:
+        return empty[0].s
+    if not empty:
+        raise LawError(f"law({law.name}) has a value for every symbol.", f"Say which one to calculate: law({law.name}, {law.symbols[0].s}, ...).")
+    missing = ", ".join(map(str, empty))
+    raise LawError(
+        f"law({law.name}) needs to know what to calculate, and the other values. Without a value: {missing}.",
+        _ask_for(law, [s for s in empty if s.hint]),
+    )
+
+
+def _ask_for(law: Law, symbols: Sequence[Symbol]) -> str:
+    hints = "".join(f" {sym.hint}." for sym in symbols if sym.hint)
+    return f"Write {USAGE} with symbols of {law.name}: {law.names}.{hints}"
+
+
+def check_values(call: Call, wanted: str, text: str) -> None:
+    """Raise if the formula needs a symbol that has no value. Nothing is assumed."""
+    law = call.law
+    needed = needs(text)
+    missing = [s for s in law.symbols if s.s in needed and s.s not in call.values and s.default is None]
+    if missing:
+        listed = ", ".join(map(str, missing))
+        raise LawError(f"To calculate {wanted}, {law.name} also needs {listed}.", _ask_for(law, missing))
+
+
+def note(call: Call, wanted: str, text: str, line: Line | None = None, turned: bool = False) -> str:
+    """What was calculated and when it holds, to be told with the result."""
+    how = ""
+    if line is not None:
+        how = f", with the slope of {line.y} against {line.x}"
+        if turned:
+            how += " (the fit has the axes the other way round, so its slope was inverted)"
+    return f"{call.law.name}: {wanted} = {text}{how}. {call.law.holds}"
+
+
+def gives_angle(node: Any) -> bool:
+    """Whether a call asks for an angle, which the result shows in radians."""
+    if not isinstance(node, LawNode):
+        return False
+    try:
+        call = read(node, lambda name: None)
+        sym = call.law.symbol(wanted_symbol(call))
+    except LawError:
+        return False
+    return sym is not None and sym.unit == "rad"

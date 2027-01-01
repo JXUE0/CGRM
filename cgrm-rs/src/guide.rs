@@ -27,6 +27,22 @@ f = fit_curve(y, A*exp(-k*x), A=1, k=0.1) needs starting values and creates f_A 
 pub const DATA_EXAMPLE: &str = "\
 [{\"op\":\"assert\",\"s\":\"t\",\"r\":\"v\",\"o\":[1,2,3],\"unit\":\"s\"},{\"op\":\"assert\",\"s\":\"d\",\"r\":\"v\",\"o\":[2.1,3.9,6.2],\"unit\":\"m\"},{\"op\":\"eval\",\"code\":\"f = fit_line(t, d)\"}]";
 
+/// How to use the library of laws. Given with the laws that a question is about, which `laws_for` finds.
+pub const LAW_COMMANDS: &str = "\
+CGRM knows these laws. Use law() instead of writing their formula: it solves the law for the symbol that you want, and \
+checks the units. First the name, then the symbol you want, then symbol=value for the others.";
+
+/// The instructions for the laws that a question may need: at most three, however many the library has.
+/// `None` if the library has nothing about it, and then the model writes the formula.
+pub fn laws_for(text: &str) -> Option<String> {
+    let found = crate::laws::for_question(text, needs_data_tools(text));
+    (!found.is_empty()).then(|| format!("{LAW_COMMANDS}\n{found}"))
+}
+
+/// A law used with values, and one used with a line.
+pub const LAW_EXAMPLE: &str = "\
+[{\"op\":\"assert\",\"s\":\"m\",\"r\":\"v\",\"o\":1200,\"unit\":\"kg\"},{\"op\":\"assert\",\"s\":\"v\",\"r\":\"v\",\"o\":90,\"unit\":\"km/h\"},{\"op\":\"eval\",\"code\":\"E = law(kinetic_energy, E, m=m, v=v)\"}]";
+
 /// Words that ask for statistics, in English and Spanish.
 const DATA_KEYWORDS: &[&str] = &[
     "standard deviation", "standard error", "regression", "least squares", "best fit", "fit a line", "fit a curve",

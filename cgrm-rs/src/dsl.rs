@@ -32,6 +32,8 @@ const DATA_FUNCS: &[(&str, usize)] = &[
 const FIT_CURVE_USAGE: &str =
     "fit_curve(y, model, a=1, b=2) expects the y data, a model that uses the x data, and starting values.";
 const MAX_FIT_PARAMS: usize = 10;
+const LAW_USAGE: &str =
+    "law(name, wanted, symbol=value, ...) expects the name of a law first, as in law(pendulum, g, L=L, T=T).";
 
 const STDEV: &str = "stdev (sample, n - 1) or pstdev (population, n)";
 const FIT_LINE: &str = "fit_line(x, y), which also gives r";
@@ -85,6 +87,8 @@ pub enum DslExpr {
     DataCall { name: String, args: Vec<DslExpr> },
     /// `fit_curve(y, model, a=1, b=2)`: least-squares fit of any expression with named parameters
     FitCurve { y: Box<DslExpr>, model: Box<DslExpr>, start: Vec<(String, DslExpr)> },
+    /// `law(pendulum, g, L=L, T=T)`: a law of the library, solved for g. Arguments without a symbol have `None`.
+    Law { name: String, args: Vec<(Option<String>, DslExpr)> },
     Un { op: String, a: Box<DslExpr> },
     Bin { op: String, a: Box<DslExpr>, b: Box<DslExpr> },
 }
@@ -251,6 +255,7 @@ fn check_chain(root: &DslExpr) -> Result<(), String> {
             DslExpr::FitCurve { y, model, start } => {
                 [&**y, &**model].into_iter().chain(start.iter().map(|(_, x0)| x0)).collect()
             }
+            DslExpr::Law { args, .. } => args.iter().map(|(_, value)| value).collect(),
             DslExpr::Ast(_) | DslExpr::MolarMass { .. } => vec![],
         };
         pending.extend(children.into_iter().map(|child| (child, depth + 1)));
@@ -585,6 +590,25 @@ impl Parser {
         Ok(DslExpr::FitCurve { y, model, start })
     }
 
+    fn parse_law(&mut self) -> Result<DslExpr, String> {
+        let (Tok::Ident(name) | Tok::Str(name)) = self.eat() else { return Err(LAW_USAGE.into()) };
+        let mut args = Vec::new();
+        while matches!(self.peek(0), Tok::Op(s) if s == ",") {
+            self.eat();
+            let mut key = None;
+            if let (Tok::Ident(symbol), Tok::Op(eq)) = (self.peek(0).clone(), self.peek(1).clone()) {
+                if eq == "=" {
+                    self.eat();
+                    self.eat();
+                    key = Some(symbol);
+                }
+            }
+            args.push((key, self.parse_or()?));
+        }
+        self.expect_op(")")?;
+        Ok(DslExpr::Law { name, args })
+    }
+
     fn parse_call(&mut self, name: &str) -> Result<DslExpr, String> {
         self.expect_op("(")?;
         if name == "molar_mass" {
@@ -603,6 +627,9 @@ impl Parser {
 
         if name == "fit_curve" {
             return self.parse_fit_curve();
+        }
+        if name == "law" {
+            return self.parse_law();
         }
         let mut args = self.parse_args(")")?;
 
