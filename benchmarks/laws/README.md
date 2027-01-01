@@ -16,13 +16,15 @@ Right answers, each model with its weights cut to 4 bits (Q4_K_M), on January 1,
 | Questions | | Qwen2.5 Coder 7B | | Qwen3.5 4B | |
 | :--- | ---: | ---: | ---: | ---: | ---: |
 | | | without | with | without | with |
-| `library`: about a law that it has | 42 | 16 | **29** | 20 | **31** |
-| `second`: the same, in other words | 20 | 14 | **18** | 14 | **15** |
-| `fresh`: written after the last change to the calls | 16 | 10 | **13** | 11 | **13** |
-| **Total** | **78** | **40** | **60** | **45** | **59** |
+| **Never used to correct the library** | | | | | |
+| `fresh`: about a law that it has | 16 | 10 | **13** | 11 | **13** |
+| **Read while correcting it** | | | | | |
+| `library`: about a law that it has | 42 | 16 | 29 | 20 | 31 |
+| `second`: the same, in other words | 20 | 14 | 18 | 14 | 15 |
 | `outside` and `near`: about a law that it lacks | 20 | 8 | 8 | 11 | 9 |
 
-- **It helps with the laws that it has.** In the questions that it was never adjusted to (`fresh`) the gain is smaller than in those that showed its faults (`library`).
+- **Only `fresh` is a clean measure, and it is small:** 2 or 3 more right answers of 16 for each model, which is too few to prove much. One of the 13 of Coder 7B is an angle in degrees, where the question leaves the unit open.
+- **The gain in `library` and `second` is not a prediction.** The failures in those questions showed what to correct, so the total of 78 questions (40 to 60, and 45 to 59) overstates what the library does with a new one.
 - **It doesn't help with a law that it lacks, and it can mislead.** With only the kinetic energy of a body that moves, both models used it for a ball that also rolls. CGRM can't see that, because the units are right. A condition in the description prevents some of these, and more laws prevent more.
 - **What is left is the model's:** it changes the result of `law()` afterwards, types a wrong unit, or repeats a refused call.
 - These are few questions, and one run of each. A difference of one or two is not a result.
