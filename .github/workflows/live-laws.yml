@@ -33,7 +33,7 @@ jobs:
         model:
           - { name: Coder 7B, hf: "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF:Q4_K_M" }
           - { name: Qwen3.5 4B, hf: "unsloth/Qwen3.5-4B-GGUF:Q4_K_M" }
-        part: [0, 1, 2, 3, 4]
+        part: [0, 1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -47,6 +47,6 @@ jobs:
         run: |
           docker run -d --name model -p 127.0.0.1:8080:8080 ghcr.io/ggml-org/llama.cpp:server -hf ${{ matrix.model.hf }} --no-mmproj -c 8192 -np 1 --host 0.0.0.0
           for i in $(seq 240); do curl -sf localhost:8080/health && break; sleep 5; done
-      - run: node benchmarks/laws/run.mjs --groups next --part ${{ matrix.part }}/5
+      - run: node benchmarks/laws/run.mjs --groups library,outside,second,near --part ${{ matrix.part }}/7
       - if: always()
         run: docker logs model 2>&1 | tail -5

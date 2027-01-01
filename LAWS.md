@@ -87,7 +87,7 @@ Each law has a worked example from its source in [`tests/laws_cases.json`](tests
 | Law | Formula | Symbols | Line | Holds for |
 | :--- | :--- | :--- | :--- | :--- |
 | `photon_energy` | `E = h_planck*c_0/lam` | `E` energy of one photon, J<br>`lam` wavelength in vacuum, m |  | Energy of a single photon. <br>*OpenStax, University Physics 3, 6.2* |
-| `photoelectric` | `V = (h*f - phi)/e_charge` | `V` stopping voltage, V<br>`f` frequency of the light, Hz<br>`phi` work function, J<br>`h` Planck constant, J*s | `V` against `f` gives h<br>`e_charge*V` against `f` gives h | The fastest electrons, whose energy is e_charge*V. A negative V means that no electron leaves the metal. <br>*OpenStax, University Physics 3, 6.2* |
+| `photoelectric` | `V = (h*f - phi)/e_charge` | `V` stopping voltage, V<br>`f` frequency of the light, c_0/wavelength, Hz<br>`phi` work function, J<br>`h` Planck constant, J*s | `V` against `f` gives h<br>`e_charge*V` against `f` gives h | The fastest electrons, whose energy is e_charge*V. A negative V means that no electron leaves the metal. <br>*OpenStax, University Physics 3, 6.2* |
 | `de_broglie` | `lam = h_planck/(m*v)` | `lam` wavelength, m<br>`m` mass, kg<br>`v` speed, m/s | `lam` against `1/v` gives m | Speeds far below that of light. <br>*OpenStax, University Physics 3, 6.5* |
 | `half_life` | `N = N0*2**(-t/T_half)` | `N` amount or activity left after t<br>`N0` initial amount or activity, in the same unit<br>`t` time, s<br>`T_half` half-life, s | `log(N)` against `t` gives T_half | One isotope, with many atoms left, and no background in the counts; the mean life is T_half/log(2). <br>*OpenStax, University Physics 3, 10.3* |
 

@@ -87,6 +87,8 @@ fn the_text_for_a_model_does_not_grow() {
     );
     let asked = laws_for("How long is the swing of a pendulum?").unwrap();
     assert!(asked.starts_with(LAW_COMMANDS) && !asked.contains("fit_line"), "{asked}");
+    let with_data = laws_for("A pendulum: L = 0.4, 0.5, 0.6, 0.7 m. Fit a line to T**2 against L.").unwrap();
+    assert!(with_data.contains("give the fit to the law"), "{with_data}");
 }
 
 #[test]

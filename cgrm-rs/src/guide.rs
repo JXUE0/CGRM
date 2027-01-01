@@ -33,11 +33,15 @@ CGRM knows these laws. Use law() instead of writing their formula: it solves the
 checks the units. First the name, then the symbol you want, then symbol=value for the others. If the question is about \
 another law, or a law doesn't hold for it, write the right formula yourself.";
 
+/// Added for a question with a line. Small models work out the slope by themselves if nothing says otherwise.
+const LAW_LINES: &str = " After fit_line, don't work out what the slope is: give the fit to the law, as in law(name, wanted, f).";
+
 /// The instructions for the laws that a question may need: at most three, however many the library has.
 /// `None` if the library has nothing about it, and then the model writes the formula.
 pub fn laws_for(text: &str) -> Option<String> {
-    let found = crate::laws::for_question(text, needs_data_tools(text));
-    (!found.is_empty()).then(|| format!("{LAW_COMMANDS}\n{found}"))
+    let data = needs_data_tools(text);
+    let found = crate::laws::for_question(text, data);
+    (!found.is_empty()).then(|| format!("{LAW_COMMANDS}{}\n{found}", if data { LAW_LINES } else { "" }))
 }
 
 /// A law used with values, and one used with a line.

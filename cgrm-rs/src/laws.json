@@ -274,7 +274,7 @@
  {"name": "photoelectric", "field": "atoms", "alias": ["photoelectric_effect"], "about": ["photoelectr", "fotoelectr", "stopping potential", "stopping voltage", "potencial de frenado", "work function", "funcion de trabajo", "planck"], "hints": ["frequency", "frecuencia", "metal", "electron", "light", "luz"],
   "symbols": [
    {"s": "V", "is": "stopping voltage", "unit": "V", "also": ["Vs", "V_s", "V_stop"]},
-   {"s": "f", "is": "frequency of the light", "unit": "Hz", "hint": "From a wavelength, f = c_0/lam"},
+   {"s": "f", "is": "frequency of the light, c_0/wavelength", "unit": "Hz", "hint": "From a wavelength lam write f=c_0/lam"},
    {"s": "phi", "is": "work function", "unit": "J", "also": ["W", "Phi", "φ"]},
    {"s": "h", "is": "Planck constant", "unit": "J*s", "default": "h_planck"}],
   "solve": {"V": "(h*f - phi)/e_charge", "f": "(e_charge*V + phi)/h", "phi": "h*f - e_charge*V", "h": "(e_charge*V + phi)/f"},

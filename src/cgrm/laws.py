@@ -271,7 +271,7 @@ def read(node: LawNode, fit_named: Callable[[str], str | None]) -> Call:
             continue
         sym = law.symbol(key)
         if sym is None:
-            raise LawError(f"The law {law.name} has no '{key}'. Its symbols are {law.names}.", law.describe(fits=False))
+            raise LawError(f"The law {law.name} has no '{key}'. Its symbols are {law.names}.", law.describe(fits=False) + hints(law.symbols))
         if sym.s in values:
             given = {s.s for s in map(law.symbol, (k for k, _ in node.args if k is not None)) if s is not None}
             empty = [s for s in law.symbols if s.s not in given | {wanted}]
@@ -316,9 +316,12 @@ def wanted_symbol(call: Call, defined: Callable[[Any], bool]) -> str:
     )
 
 
+def hints(symbols: Sequence[Symbol]) -> str:
+    return "".join(f" {sym.hint}." for sym in symbols if sym.hint)
+
+
 def _ask_for(law: Law, symbols: Sequence[Symbol]) -> str:
-    hints = "".join(f" {sym.hint}." for sym in symbols if sym.hint)
-    return f"Write {USAGE} with symbols of {law.name}: {law.names}.{hints}"
+    return f"Write {USAGE} with symbols of {law.name}: {law.names}.{hints(symbols)}"
 
 
 def check_values(call: Call, wanted: str, text: str) -> None:

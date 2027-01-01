@@ -379,7 +379,10 @@ fn check_law_value(law: &Law, sym: &Symbol, value: &EvalValue) -> Result<(), Cgr
         return Err(CgrmError::new(
             "ERR_DIMENSION_MISMATCH",
             format!("{what} ({}) {unit}, and the value given is {got}.", sym.meaning),
-            Some("Declare the value with assert and its unit, or check which symbol it belongs to.".into()),
+            Some(format!(
+                "Declare the value with assert and its unit, or check which symbol it belongs to.{}",
+                laws::hints([sym].into_iter())
+            )),
         ));
     }
     if sym.unit == "rad" && numbers.iter().any(|x| x.abs() > std::f64::consts::FRAC_PI_2 + 1e-9) {

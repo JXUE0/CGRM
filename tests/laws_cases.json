@@ -837,5 +837,27 @@
   "code": "law(carnot_efficiency, eff, Tc=a+273.15, Th=b+273.15)",
   "error": "ERR_DIMENSION_MISMATCH",
   "contains": "already in K, so leave 273.15 out"
+ },
+ {
+  "name": "law with a wavelength where it takes a frequency",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "lam", "r": "v", "o": 250, "unit": "nm"},
+   {"op": "assert", "s": "phi", "r": "v", "o": 4.3, "unit": "eV"}
+  ],
+  "code": "law(photoelectric, V, lambda=lam, phi=phi)",
+  "error": "ERR_DOMAIN",
+  "contains": "From a wavelength lam write f=c_0/lam."
+ },
+ {
+  "name": "law with a wavelength given as a frequency",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "lam", "r": "v", "o": 250, "unit": "nm"},
+   {"op": "assert", "s": "phi", "r": "v", "o": 4.3, "unit": "eV"}
+  ],
+  "code": "law(photoelectric, V, f=lam, phi=phi)",
+  "error": "ERR_DIMENSION_MISMATCH",
+  "contains": "From a wavelength lam write f=c_0/lam."
  }
 ]

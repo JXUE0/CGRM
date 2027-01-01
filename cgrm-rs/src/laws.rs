@@ -122,8 +122,7 @@ impl Law {
     }
 
     fn ask_for<'a>(&self, symbols: impl Iterator<Item = &'a Symbol>) -> String {
-        let hints: String = symbols.filter_map(|sym| sym.hint.as_ref()).map(|hint| format!(" {hint}.")).collect();
-        format!("Write {USAGE} with symbols of {}: {}.{hints}", self.name, self.names())
+        format!("Write {USAGE} with symbols of {}: {}.{}", self.name, self.names(), hints(symbols))
     }
 
     /// How to ask for a symbol: `law(pendulum, g, L=L, T=T)`.
@@ -141,6 +140,11 @@ impl Law {
     fn example(&self) -> String {
         format!("Write {USAGE}. {}", self.describe(true))
     }
+}
+
+/// What to write for symbols that often lack a value.
+pub fn hints<'a>(symbols: impl Iterator<Item = &'a Symbol>) -> String {
+    symbols.filter_map(|sym| sym.hint.as_ref()).map(|hint| format!(" {hint}.")).collect()
 }
 
 /// Lower case, without accents, and with one space between words.
@@ -314,7 +318,7 @@ pub fn read<'a>(
             let key = key.as_deref().unwrap_or_default();
             return Err(fault(
                 format!("The law {} has no '{key}'. Its symbols are {}.", law.name, law.names()),
-                law.describe(false),
+                law.describe(false) + &hints(law.symbols.iter()),
             ));
         };
         if call.values.insert(&sym.s, expr).is_some() {

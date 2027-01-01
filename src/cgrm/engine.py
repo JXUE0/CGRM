@@ -1099,7 +1099,7 @@ class CGRMEngine:
             unit = "has no unit" if wanted == ZERO_DIMS else f"is in {sym.unit}"
             raise _DimensionError(
                 f"In {law.name}, {sym.s} ({sym.meaning}) {unit}, and the value given is {got}.",
-                hint="Declare the value with assert and its unit, or check which symbol it belongs to.",
+                hint=f"Declare the value with assert and its unit, or check which symbol it belongs to.{laws.hints([sym])}",
             )
         if sym.unit == "rad" and any(abs(x) > math.pi / 2 + 1e-9 for x in numbers):
             raise _DomainError(
