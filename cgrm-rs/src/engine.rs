@@ -43,8 +43,17 @@ const ZERO_INTEGRAND_NOTE: &str = "WARNING: the integrand is 0 at every point wh
 
 const DIMENSIONLESS_HINT: &str =
     "Divide by a matching reference unit or convert angles to rad/deg before applying transcendental functions.";
-const SAME_DIMENSIONS_HINT: &str =
-    "Convert both operands to matching SI dimensions before adding or subtracting.";
+/// Kelvin and 273.15 mean a conversion that the engine has already made.
+fn same_dimensions_hint(a: (f64, Dims), b: (f64, Dims)) -> &'static str {
+    let converted = |(_, dims): (f64, Dims), (number, other): (f64, Dims)| {
+        format_dims(dims) == "K" && other == ZERO_DIMS && number.abs().round() == 273.0
+    };
+    if converted(a, b) || converted(b, a) {
+        "A temperature declared in degC is already in K, so leave 273.15 out."
+    } else {
+        "Convert both operands to matching SI dimensions before adding or subtracting."
+    }
+}
 
 const POWER_HINT: &str = "^ is bitwise XOR. Write ** for a power, as in x**2.";
 const XOR_NOTE: &str = "WARNING: ^ is bitwise XOR here, so 3^2 is 1. Write ** for a power";
@@ -1391,7 +1400,7 @@ impl CgrmEngine {
         let mut given: HashMap<String, EvalValue> = HashMap::new();
         let (wanted, text, line) = match &call.fit {
             None => {
-                let wanted = call.wanted_symbol()?;
+                let wanted = call.wanted_symbol(|expr| self.eval_dsl(expr, false, None, local_vars).is_ok())?;
                 (wanted, &law.solve[wanted], None)
             }
             Some(fit) => {
@@ -2144,7 +2153,7 @@ impl CgrmEngine {
                         return Err(CgrmError::new(
                             "ERR_DIMENSION_MISMATCH",
                             format!("Cannot {op} incompatible SI dimensions [{}] and [{}].", format_dims(dma), format_dims(dmb)),
-                            Some(SAME_DIMENSIONS_HINT.into()),
+                            Some(same_dimensions_hint((da.val, dma), (db.val, dmb)).into()),
                         ));
                     }
                     let r = if op == "sub" { da.sub(&db) } else { da.add(&db) };
@@ -2156,7 +2165,7 @@ impl CgrmEngine {
                                 return Err(CgrmError::new(
                                     "ERR_DIMENSION_MISMATCH",
                                     format!("Cannot {op} incompatible SI dimensions [{}] and [{}].", format_dims(dma), format_dims(dmb)),
-                                    Some(SAME_DIMENSIONS_HINT.into()),
+                                    Some(same_dimensions_hint((x, dma), (y, dmb)).into()),
                                 ));
                             }
                             let res = if op == "sub" { x - y } else { x + y };

@@ -82,7 +82,7 @@ fn the_text_for_a_model_does_not_grow() {
     assert_eq!(
         for_question("How long is the swing of a pendulum?", true),
         "- pendulum: T = 2*pi*sqrt(L/g), with T period of one full swing (s); L length (m); g gravity (m/s^2). \
-         Small swings, under about 15 deg, of a small weight on a light string. \
+         Small swings, under about 15 deg, of a small weight on a light string, not of a rod or a plate. \
          From a line: f = fit_line(L, T**2); law(pendulum, g, f)."
     );
     let asked = laws_for("How long is the swing of a pendulum?").unwrap();

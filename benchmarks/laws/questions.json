@@ -966,5 +966,85 @@
   "question": "A rocket of 5000 kg burns 3500 kg of fuel with an exhaust speed of 3.0 km/s. What speed does it gain, away from gravity?",
   "truth": 3611.918412977808,
   "within": 0.01
+ },
+ {
+  "id": "near-122",
+  "group": "near",
+  "law": null,
+  "question": "A ball rolls off a table 1.25 m high at 3 m/s, horizontally. How far from the table does it land? g = 9.81 m/s^2.",
+  "truth": 1.5144563320384568,
+  "within": 0.01
+ },
+ {
+  "id": "near-123",
+  "group": "near",
+  "law": null,
+  "question": "Dos muelles de 200 N/m y 300 N/m se unen uno a continuación del otro. ¿Cuál es la constante del conjunto?",
+  "truth": 120.0,
+  "within": 0.01
+ },
+ {
+  "id": "near-124",
+  "group": "near",
+  "law": null,
+  "question": "A satellite of 800 kg orbits at a radius of 7000 km around the Earth, of 5.972e24 kg. What is its orbital speed?",
+  "truth": 7545.946840144431,
+  "within": 0.01
+ },
+ {
+  "id": "near-125",
+  "group": "near",
+  "law": null,
+  "question": "Un condensador de 100 uF cargado a 9 V se descarga por una resistencia de 20 kohm. ¿Qué corriente pasa a los 3 s?",
+  "truth": 0.00010040857206679341,
+  "within": 0.01
+ },
+ {
+  "id": "near-126",
+  "group": "near",
+  "law": null,
+  "question": "What is the electric potential energy of two charges of 2 uC and 5 uC that are 30 cm apart?",
+  "truth": 0.29958505953902664,
+  "within": 0.01
+ },
+ {
+  "id": "near-127",
+  "group": "near",
+  "law": null,
+  "question": "¿Qué resistencia total tienen una de 220 ohm y otra de 470 ohm en serie?",
+  "truth": 690.0,
+  "within": 0.01
+ },
+ {
+  "id": "near-128",
+  "group": "near",
+  "law": null,
+  "question": "A solution has a concentration of OH- of 0.0020 mol/L at 25 degC. What is its pH?",
+  "truth": 11.301029995663981,
+  "within": 0.01
+ },
+ {
+  "id": "near-129",
+  "group": "near",
+  "law": null,
+  "question": "Un isótopo tiene una vida media (tiempo promedio que vive un núcleo) de 12 días. ¿Qué fracción queda después de 30 días?",
+  "truth": 0.0820849986238988,
+  "within": 0.01
+ },
+ {
+  "id": "near-130",
+  "group": "near",
+  "law": null,
+  "question": "A black plate of 0.5 m^2 at 90 degC stands in a room at 20 degC. What net power does it lose by radiation?",
+  "truth": 283.7067447293593,
+  "within": 0.01
+ },
+ {
+  "id": "near-131",
+  "group": "near",
+  "law": null,
+  "question": "¿Cuál es la velocidad más probable de las moléculas de N2 a 300 K? Su masa molar es 28.014 g/mol.",
+  "truth": 421.9929111901482,
+  "within": 0.01
  }
 ]

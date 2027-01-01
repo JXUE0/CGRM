@@ -6,6 +6,7 @@ Groups:
   library   the library has the law
   second    the same, asked in other words and written before anything was changed after reading answers of "library"
   outside   the library doesn't have the law, or has one that looks right and isn't
+  near      the library has a law that looks right and isn't, written after "outside" was read and the conditions reworded
   next      laws of other fields, asked without the library to see where models fail
 """
 import json
@@ -157,5 +158,17 @@ nxt("everyday", "How many people must a survey ask for a margin of error of 3 % 
 nxt("space", "A star has a parallax of 0.12 arcseconds. How far is it, in metres? One parsec is 3.0857e16 m.", 3.0857e16 / 0.12)
 nxt("space", "¿Qué radio tiene el horizonte de un agujero negro de 10 masas solares? El Sol tiene 1.989e30 kg.", 2 * G * 1.989e31 / c**2)
 nxt("space", "A rocket of 5000 kg burns 3500 kg of fuel with an exhaust speed of 3.0 km/s. What speed does it gain, away from gravity?", 3000 * log(5000 / 1500))
+
+A = "near"
+ask(A, None, "A ball rolls off a table 1.25 m high at 3 m/s, horizontally. How far from the table does it land? g = 9.81 m/s^2.", 3 * sqrt(2 * 1.25 / 9.81))
+ask(A, None, "Dos muelles de 200 N/m y 300 N/m se unen uno a continuación del otro. ¿Cuál es la constante del conjunto?", 120.0)
+ask(A, None, "A satellite of 800 kg orbits at a radius of 7000 km around the Earth, of 5.972e24 kg. What is its orbital speed?", sqrt(G * 5.972e24 / 7e6))
+ask(A, None, "Un condensador de 100 uF cargado a 9 V se descarga por una resistencia de 20 kohm. ¿Qué corriente pasa a los 3 s?", 9 / 20000 * exp(-1.5))
+ask(A, None, "What is the electric potential energy of two charges of 2 uC and 5 uC that are 30 cm apart?", 2e-6 * 5e-6 / (4 * pi * eps0 * 0.3))
+ask(A, None, "¿Qué resistencia total tienen una de 220 ohm y otra de 470 ohm en serie?", 690.0)
+ask(A, None, "A solution has a concentration of OH- of 0.0020 mol/L at 25 degC. What is its pH?", 14 + log10(0.0020))
+ask(A, None, "Un isótopo tiene una vida media (tiempo promedio que vive un núcleo) de 12 días. ¿Qué fracción queda después de 30 días?", exp(-2.5))
+ask(A, None, "A black plate of 0.5 m^2 at 90 degC stands in a room at 20 degC. What net power does it lose by radiation?", sig * 0.5 * (363.15**4 - 293.15**4))
+ask(A, None, "¿Cuál es la velocidad más probable de las moléculas de N2 a 300 K? Su masa molar es 28.014 g/mol.", sqrt(2 * R * 300 / 0.028014))
 
 json.dump(questions, __import__("sys").stdout, ensure_ascii=False, indent=1)

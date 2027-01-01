@@ -141,13 +141,13 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
             i += 1;
             continue;
         }
-        if c == '"' {
+        if c == '"' || c == '\'' {
             i += 1;
             let start = i;
-            while i < n && chars[i] != '"' && chars[i] != '\n' {
+            while i < n && chars[i] != c && chars[i] != '\n' {
                 i += 1;
             }
-            if i >= n || chars[i] != '"' {
+            if i >= n || chars[i] != c {
                 return Err("Unclosed string literal in DSL.".into());
             }
             let s: String = chars[start..i].iter().collect();

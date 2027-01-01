@@ -782,5 +782,60 @@
   "code": "law()",
   "error": "ERR_SYNTAX",
   "contains": "expects the name of a law first"
+ },
+ {
+  "name": "law with its name in single quotes",
+  "source": "OpenStax, University Physics 1, example 15.3",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": 75.0, "unit": "cm"},
+   {"op": "assert", "s": "T", "r": "v", "o": 1.7357, "unit": "s"}
+  ],
+  "code": "law('pendulum', g, L=L, T=T)",
+  "rel": 1e-05,
+  "expect": {"value": 9.8281, "unit": "m/s^2"}
+ },
+ {
+  "name": "law with a symbol twice, and another without a value",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "v0", "r": "v", "o": 108, "unit": "km/h"},
+   {"op": "assert", "s": "d", "r": "v", "o": 65, "unit": "m"}
+  ],
+  "code": "law(speed_distance, a, v=v0, v=0, d=d)",
+  "error": "ERR_DOMAIN",
+  "contains": "Without a value: v0 initial speed (m/s). | HINT: Write each symbol once: law(speed_distance, a, v=v, v0=v0, d=d)."
+ },
+ {
+  "name": "law with a value that nothing declared",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "R1", "r": "v", "o": 470, "unit": "ohm"},
+   {"op": "assert", "s": "Rt", "r": "v", "o": 120, "unit": "ohm"}
+  ],
+  "code": "law(parallel_resistors, R=Rt, R1=R1, R2=R2)",
+  "error": "ERR_DOMAIN",
+  "contains": "R2 has no value in law(parallel_resistors), because 'R2' is not defined. | HINT: If it is what you want, write law(parallel_resistors, R2, R=R, R1=R1)."
+ },
+ {
+  "name": "law that asks for what is known",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "k", "r": "v", "o": 450, "unit": "N/m"},
+   {"op": "assert", "s": "E", "r": "v", "o": 9, "unit": "J"}
+  ],
+  "code": "x = law(spring_energy, E, k=k)",
+  "error": "ERR_DOMAIN",
+  "contains": "If you want x, write law(spring_energy, x, E=E, k=k)."
+ },
+ {
+  "name": "law with a temperature converted by hand",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "a", "r": "v", "o": 25, "unit": "degC"},
+   {"op": "assert", "s": "b", "r": "v", "o": 540, "unit": "degC"}
+  ],
+  "code": "law(carnot_efficiency, eff, Tc=a+273.15, Th=b+273.15)",
+  "error": "ERR_DIMENSION_MISMATCH",
+  "contains": "already in K, so leave 273.15 out"
  }
 ]

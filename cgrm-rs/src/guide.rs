@@ -30,7 +30,8 @@ pub const DATA_EXAMPLE: &str = "\
 /// How to use the library of laws. Given with the laws that a question is about, which `laws_for` finds.
 pub const LAW_COMMANDS: &str = "\
 CGRM knows these laws. Use law() instead of writing their formula: it solves the law for the symbol that you want, and \
-checks the units. First the name, then the symbol you want, then symbol=value for the others.";
+checks the units. First the name, then the symbol you want, then symbol=value for the others. If the question is about \
+another law, or a law doesn't hold for it, write the right formula yourself.";
 
 /// The instructions for the laws that a question may need: at most three, however many the library has.
 /// `None` if the library has nothing about it, and then the model writes the formula.

@@ -6,7 +6,7 @@
    {"s": "g", "is": "gravity", "unit": "m/s^2", "hint": "On Earth write g=g_0"}],
   "solve": {"d": "g*t**2/2", "t": "sqrt(2*d/g)", "g": "2*d/t**2"},
   "lines": [{"y": "d", "x": "t**2", "slope": {"g": "2*slope"}}],
-  "holds": "From rest, without air resistance",
+  "holds": "Dropped from rest, not thrown, and without air resistance",
   "source": "OpenStax, University Physics 1, 3.5"},
 
  {"name": "speed_distance", "field": "motion", "about": ["constant acceleration", "aceleracion constante", "accelerat", "aceler", "brak", "fren", "decelerat", "stopping distance", "distancia de parada", "skid"], "hints": ["speed", "velocidad", "distance", "distancia", "stop", "para "],
@@ -38,7 +38,7 @@
    {"s": "v", "is": "speed", "unit": "m/s"}],
   "solve": {"E": "m*v**2/2", "m": "2*E/v**2", "v": "sqrt(2*E/m)"},
   "lines": [{"y": "E", "x": "v**2", "slope": {"m": "2*slope"}}],
-  "holds": "Speeds far below that of light",
+  "holds": "A body that moves without turning, far below the speed of light; one that rolls or spins has more",
   "source": "OpenStax, University Physics 1, 7.2"},
 
  {"name": "drag_force", "field": "motion", "about": ["drag", "air resistance", "resistencia del aire", "terminal speed", "terminal velocity", "velocidad terminal", "velocidad limite", "skydiver", "paracaidista", "aerodynamic", "aerodinamic"], "hints": ["force", "fuerza", "air", "aire", "coefficient", "coeficiente"],
@@ -60,7 +60,7 @@
    {"s": "g", "is": "gravity", "unit": "m/s^2", "hint": "On Earth write g=g_0"}],
   "solve": {"T": "2*pi*sqrt(L/g)", "L": "g*T**2/(4*pi**2)", "g": "4*pi**2*L/T**2"},
   "lines": [{"y": "T**2", "x": "L", "slope": {"g": "4*pi**2/slope"}}],
-  "holds": "Small swings, under about 15 deg, of a small weight on a light string. T is one full swing: divide the time of several by their number",
+  "holds": "Small swings, under about 15 deg, of a small weight on a light string, not of a rod or a plate. T is one full swing: divide the time of several by their number",
   "source": "OpenStax, University Physics 1, 15.4"},
 
  {"name": "spring_period", "field": "oscillations", "alias": ["mass_spring"], "about": ["spring", "muelle", "resorte"], "hints": ["period", "oscila", "vibrat", "vibra", "hung", "hang", "colgu", "cuelg", "mass", "masa"],
@@ -149,7 +149,7 @@
    {"s": "T", "is": "absolute temperature", "unit": "K"}],
   "solve": {"P": "sigma_sb*e*A*T**4", "e": "P/(sigma_sb*A*T**4)", "A": "P/(sigma_sb*e*T**4)", "T": "(P/(sigma_sb*e*A))**(1/4)"},
   "lines": [{"y": "P", "x": "T**4", "slope": {"e": "slope/(sigma_sb*A)", "A": "slope/(sigma_sb*e)"}}],
-  "holds": "What the surface emits. For the net loss, subtract the same law with the temperature of the surroundings",
+  "holds": "What the surface emits, not its net loss. For the net loss, subtract the same law with the temperature of the surroundings",
   "source": "OpenStax, University Physics 2, 1.6"},
 
  {"name": "carnot_efficiency", "field": "heat and gases", "alias": ["carnot"], "about": ["carnot", "maximum efficiency", "eficiencia maxima", "rendimiento maximo", "heat engine", "maquina termica"], "hints": ["efficien", "eficien", "rendimiento", "reservoir", "foco", "temperature", "temperatura"],
@@ -169,7 +169,7 @@
    {"s": "r", "is": "distance between them", "unit": "m", "also": ["d"]}],
   "solve": {"F": "q1*q2/(4*pi*eps_0*r**2)", "q1": "4*pi*eps_0*r**2*F/q2", "q2": "4*pi*eps_0*r**2*F/q1", "r": "sqrt(q1*q2/(4*pi*eps_0*F))"},
   "lines": [{"y": "F", "x": "1/r**2", "slope": {"q1": "4*pi*eps_0*slope/q2", "q2": "4*pi*eps_0*slope/q1"}}],
-  "holds": "Charges at rest in vacuum or air, far smaller than their distance",
+  "holds": "The force, not the energy, between charges at rest in vacuum or air, far smaller than their distance",
   "source": "OpenStax, University Physics 2, 5.3"},
 
  {"name": "parallel_resistors", "field": "electricity", "about": ["parallel", "paralelo"], "hints": ["resist", "ohm", "circuit"],
@@ -211,7 +211,7 @@
    {"s": "C", "is": "capacitance", "unit": "F"}],
   "solve": {"V": "V0*exp(-t/(R*C))", "V0": "V*exp(t/(R*C))", "t": "R*C*log(V0/V)", "R": "t/(C*log(V0/V))", "C": "t/(R*log(V0/V))"},
   "lines": [{"y": "log(V/V0)", "x": "t", "slope": {"R": "-1/(slope*C)", "C": "-1/(slope*R)"}}],
-  "holds": "The capacitor discharges through R alone",
+  "holds": "The capacitor discharges through R alone; the current is V/R",
   "source": "OpenStax, University Physics 2, 10.5"},
 
  {"name": "wire_field", "field": "electricity", "about": ["magnetic field", "campo magnetico", "long wire", "straight wire", "hilo recto", "cable recto"], "hints": ["wire", "cable", "hilo", "current", "corriente", "distance", "distancia"],
@@ -221,7 +221,7 @@
    {"s": "r", "is": "distance from the wire", "unit": "m", "also": ["d", "R"]}],
   "solve": {"B": "mu_0*I/(2*pi*r)", "I": "2*pi*r*B/mu_0", "r": "mu_0*I/(2*pi*B)"},
   "lines": [{"y": "B", "x": "I", "slope": {"r": "mu_0/(2*pi*slope)"}}, {"y": "B", "x": "1/r", "slope": {"I": "2*pi*slope/mu_0"}}],
-  "holds": "A straight wire far longer than r, in air or vacuum",
+  "holds": "One straight wire, not a coil, far longer than r, in air or vacuum",
   "source": "OpenStax, University Physics 2, 12.2"},
 
  {"name": "lc_frequency", "field": "electricity", "alias": ["resonant_frequency", "lc_resonance"], "about": ["resonan", "lc circuit", "circuito lc", "inductor", "bobina", "coil"], "hints": ["frequency", "frecuencia", "capacitor", "condensador", "tune", "sinton"],
@@ -240,7 +240,7 @@
    {"s": "do", "is": "distance to the object", "unit": "m", "also": ["d_o", "u", "object_distance"]},
    {"s": "di", "is": "distance to the image, negative if virtual", "unit": "m", "also": ["d_i", "image_distance"]}],
   "solve": {"f": "1/(1/do + 1/di)", "do": "1/(1/f - 1/di)", "di": "1/(1/f - 1/do)"},
-  "holds": "A lens far thinner than the distances. A negative di is a virtual image, on the side of the object",
+  "holds": "A lens far thinner than the distances; the image is di/do times as tall as the object. A negative di is a virtual image, on the side of the object",
   "source": "OpenStax, University Physics 3, 2.4"},
 
  {"name": "snell", "field": "light", "alias": ["refraction", "snell_law"], "about": ["refract", "refracc", "snell", "index of refraction", "indice de refraccion"], "hints": ["angle", "angulo", "light", "luz", "water", "agua", "glass", "vidrio", "ray", "rayo"],
@@ -300,7 +300,7 @@
    {"s": "T_half", "is": "half-life", "unit": "s", "also": ["T", "t_half", "thalf"]}],
   "solve": {"N": "N0*2**(-t/T_half)", "N0": "N*2**(t/T_half)", "t": "T_half*log(N0/N)/log(2)", "T_half": "t*log(2)/log(N0/N)"},
   "lines": [{"y": "log(N)", "x": "t", "slope": {"T_half": "-log(2)/slope"}}],
-  "holds": "One isotope, with many atoms left, and no background in the counts",
+  "holds": "One isotope, with many atoms left, and no background in the counts; the mean life is T_half/log(2)",
   "source": "OpenStax, University Physics 3, 10.3"},
 
  {"name": "arrhenius", "field": "chemistry", "alias": ["arrhenius_equation"], "about": ["arrhenius", "activation energy", "energia de activacion", "rate constant", "constante de velocidad", "frequency factor"], "hints": ["reaction", "reaccion", "temperature", "temperatura", "rate"],
@@ -320,6 +320,6 @@
    {"s": "c", "is": "concentration of H3O+ ions", "unit": "mol/L", "also": ["H", "conc"]}],
   "constants": {"c0": [1, "mol/L"]},
   "solve": {"pH": "-log10(c/c0)", "c": "c0*10**(-pH)"},
-  "holds": "Dilute solutions, below about 0.1 mol/L. c is that of H3O+, which equals that of the acid only if it is strong",
+  "holds": "c is that of H3O+, not of OH-, in a dilute solution, below about 0.1 mol/L. It equals that of the acid only if the acid is strong",
   "source": "OpenStax, Chemistry 2e, 14.2"}
 ]

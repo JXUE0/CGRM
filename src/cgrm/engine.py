@@ -1055,7 +1055,7 @@ class CGRMEngine:
         line, turned = None, False
         given: dict[str, EvalValue] = {}
         if call.fit is None:
-            wanted = laws.wanted_symbol(call)
+            wanted = laws.wanted_symbol(call, lambda expr: self._has_value(expr, loop_vars))
             text = law.solve[wanted]
         else:
             slope, line, turned = self._law_line(call, trace_log, loop_vars)
@@ -1076,6 +1076,13 @@ class CGRMEngine:
         result = self._eval_node(laws.formula(text), prefer_vector=False, trace_log=trace_log, loop_vars=given)
         self._note(laws.note(call, wanted, text, line, turned))
         return result
+
+    def _has_value(self, expr: Any, loop_vars: dict[str, EvalValue] | None) -> bool:
+        try:
+            self._eval_node(expr, prefer_vector=False, loop_vars=loop_vars)
+        except _DomainError:
+            return False
+        return True
 
     def _check_law_value(self, law: laws.Law, sym: laws.Symbol, value: EvalValue) -> None:
         """The value of a symbol has its unit. An angle in degrees that lost its unit is a silent error, so it is refused."""
@@ -1554,6 +1561,15 @@ class CGRMEngine:
         self._record_trace(trace_log, op, node, wrapped, path)
         return wrapped
 
+    @staticmethod
+    def _same_dimensions_hint(a: Any, da: Dims, b: Any, db: Dims) -> str:
+        """Kelvin and 273.15 mean a conversion that the engine has already made."""
+        for dims, other, other_dims in ((da, b, db), (db, a, da)):
+            number = other.val if isinstance(other, DualNumber) else float(other)
+            if format_dims(dims) == "K" and other_dims == ZERO_DIMS and round(abs(number)) == 273:
+                return "A temperature declared in degC is already in K, so leave 273.15 out."
+        return "Convert both operands to matching SI dimensions before adding or subtracting."
+
     def _apply_binary(self, op: str, a: EvalValue, b: EvalValue) -> tuple[EvalValue, str]:
         """Result of an operator on two values, and the numerical path that computed it."""
         self._reject_record(a, b)
@@ -1582,7 +1598,7 @@ class CGRMEngine:
                 if da != db:
                     raise _DimensionError(
                         f"Cannot {op} incompatible SI dimensions [{format_dims(da)}] and [{format_dims(db)}].",
-                        hint="Convert both operands to matching SI dimensions before adding or subtracting.",
+                        hint=self._same_dimensions_hint(a, da, b, db),
                     )
                 out_dims = da
                 if isinstance(a, DualNumber) or isinstance(b, DualNumber):

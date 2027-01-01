@@ -56,7 +56,7 @@ _TOKEN_RX = re.compile(
     r"""
     (?P<WS>[ \t\r]+)
     | (?P<SEP>[;\n]+)
-    | (?P<STR>"[^"\n]{1,64}")
+    | (?P<STR>"[^"\n]{1,64}"|'[^'\n]{1,64}')
     | (?P<HEX>0[xX][0-9a-fA-F]+)
     | (?P<NUM>(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)
     | (?P<OP>\*\*|==|<=|>=|[+\-*/^&|~<>()\[\],=])
@@ -413,7 +413,7 @@ class _Parser:
         if tok[0] not in ("IDENT", "STR"):
             raise DSLSyntaxError(_LAW_USAGE)
         self._eat()
-        name = tok[1].strip('"')
+        name = tok[1].strip("\"'")
         args: list[tuple[str | None, Any]] = []
         while self._peek() == ("OP", ","):
             self._eat("OP", ",")

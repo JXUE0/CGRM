@@ -126,6 +126,18 @@ impl Law {
         format!("Write {USAGE} with symbols of {}: {}.{hints}", self.name, self.names())
     }
 
+    /// How to ask for a symbol: `law(pendulum, g, L=L, T=T)`.
+    fn call(&self, wanted: &str) -> String {
+        let needed = needs(&self.solve[wanted]);
+        let values: String = self
+            .symbols
+            .iter()
+            .filter(|sym| needed.contains(&sym.s) && sym.default.is_none())
+            .map(|sym| format!(", {0}={0}", sym.s))
+            .collect();
+        format!("law({}, {wanted}{values})", self.name)
+    }
+
     fn example(&self) -> String {
         format!("Write {USAGE}. {}", self.describe(true))
     }
@@ -306,7 +318,21 @@ pub fn read<'a>(
             ));
         };
         if call.values.insert(&sym.s, expr).is_some() {
-            return Err(fault(format!("law({}) has {} twice.", law.name, sym.s), law.example()));
+            let given: Vec<&str> =
+                args.iter().filter_map(|(key, _)| law.symbol(key.as_deref()?)).map(|sym| sym.s.as_str()).collect();
+            let empty: Vec<String> = law
+                .symbols
+                .iter()
+                .filter(|sym| !given.contains(&sym.s.as_str()) && call.wanted != Some(sym.s.as_str()))
+                .map(|sym| sym.to_string())
+                .collect();
+            let missing =
+                if empty.is_empty() { String::new() } else { format!(" Without a value: {}.", empty.join(", ")) };
+            let usage = call.wanted.map_or(USAGE.to_string(), |wanted| law.call(wanted));
+            return Err(fault(
+                format!("law({}) has {} twice.{missing}", law.name, sym.s),
+                format!("Write each symbol once: {usage}. {}", law.describe(false)),
+            ));
         }
     }
     if let Some(wanted) = call.wanted.filter(|wanted| call.values.contains_key(wanted)) {
@@ -320,7 +346,8 @@ pub fn read<'a>(
 
 impl Call<'_> {
     /// What a call without a fit asks for: the symbol it names, or the only one without a value.
-    pub fn wanted_symbol(&self) -> Result<&'static str, CgrmError> {
+    /// `defined` says whether a variable has a value: `R2=R2` gives none when nothing declared `R2`.
+    pub fn wanted_symbol(&self, defined: impl Fn(&DslExpr) -> bool) -> Result<&'static str, CgrmError> {
         if let Some(wanted) = self.wanted {
             return Ok(wanted);
         }
@@ -334,6 +361,23 @@ impl Call<'_> {
             }
         }
         if empty.is_empty() {
+            let unknowns: Vec<(&Symbol, &String)> = law
+                .symbols
+                .iter()
+                .filter_map(|sym| match self.values[sym.s.as_str()] {
+                    expr @ DslExpr::Ast(AstExpr::Var { name }) if !defined(expr) => Some((sym, name)),
+                    _ => None,
+                })
+                .collect();
+            if let [(sym, name)] = unknowns[..] {
+                return Err(fault(
+                    format!("{} has no value in law({}), because '{name}' is not defined.", sym.s, law.name),
+                    format!(
+                        "If it is what you want, write {}. If you know it, declare it with assert.",
+                        law.call(&sym.s)
+                    ),
+                ));
+            }
             return Err(fault(
                 format!("law({}) has a value for every symbol.", law.name),
                 format!("Say which one to calculate: law({}, {}, ...).", law.name, law.symbols[0].s),
@@ -386,10 +430,11 @@ impl Call<'_> {
             return Ok(());
         }
         let listed = missing.iter().map(|sym| sym.to_string()).collect::<Vec<_>>().join(", ");
-        Err(fault(
-            format!("To calculate {wanted}, {} also needs {listed}.", self.law.name),
-            self.law.ask_for(missing.into_iter()),
-        ))
+        let mut hint = self.law.ask_for(missing.iter().copied());
+        if let (None, [sym]) = (&self.fit, &missing[..]) {
+            hint += &format!(" If you want {}, write {}.", sym.s, self.law.call(&sym.s));
+        }
+        Err(fault(format!("To calculate {wanted}, {} also needs {listed}.", self.law.name), hint))
     }
 
     /// What was calculated and when it holds, to be told with the result.
@@ -405,6 +450,6 @@ impl Call<'_> {
 /// Whether a call asks for an angle, which the result shows in radians.
 pub fn gives_angle(name: &str, args: &[(Option<String>, DslExpr)]) -> bool {
     read(name, args, |_| None)
-        .and_then(|call| call.wanted_symbol().map(|wanted| call.law.symbol(wanted).is_some_and(|sym| sym.unit == "rad")))
+        .and_then(|call| call.wanted_symbol(|_| true).map(|wanted| call.law.symbol(wanted).is_some_and(|sym| sym.unit == "rad")))
         .unwrap_or(false)
 }
