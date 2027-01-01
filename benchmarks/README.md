@@ -50,3 +50,7 @@ When you publish totals, publish that file too, and say which model, which commi
 - They read the last number in the reply, so `-27/7` was read as `7`.
 - The model alone had 450 tokens in the Qwen runs. With CGRM it had 600 per try, and up to three tries.
 - They didn't save the replies, so the grades can't be checked.
+
+## Laws
+
+[`laws/`](laws/README.md) asks small local models questions about known laws, with and without the library of laws.

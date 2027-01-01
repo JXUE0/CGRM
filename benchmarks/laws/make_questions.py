@@ -11,7 +11,7 @@ Groups:
   next      laws of other fields, asked without the library to see where models fail
 """
 import json
-from math import asin, cos, exp, log, log10, pi, radians, sin, sqrt
+from math import asin, cos, degrees, exp, log, log10, pi, radians, sin, sqrt
 
 g0, c, h, kB, NA, R, e, G = 9.80665, 299792458.0, 6.62607015e-34, 1.380649e-23, 6.02214076e23, 8.31446261815324, 1.602176634e-19, 6.6743e-11
 me, mp, eps0, mu0, sig = 9.1093837139e-31, 1.67262192595e-27, 8.8541878188e-12, 1.25663706127e-6, 5.670374419e-8
@@ -19,8 +19,15 @@ me, mp, eps0, mu0, sig = 9.1093837139e-31, 1.67262192595e-27, 8.8541878188e-12, 
 questions = []
 
 
-def ask(group, law, question, truth, within=0.01):
+def ask(group, law, question, truth, within=0.01, also=None):
+    """``also`` is the same answer in another unit, when the question leaves the unit open."""
     questions.append({"id": f"{group}-{len(questions) + 1:03d}", "group": group, "law": law, "question": question, "truth": truth, "within": within})
+    if also is not None:
+        questions[-1]["also"] = also
+
+
+def angle(group, law, question, truth):
+    ask(group, law, question, truth, also=degrees(truth))
 
 
 def slope(x, y):
@@ -55,7 +62,7 @@ ask(L, "capacitor_discharge", "A 100 uF capacitor at 12 V discharges through 33 
 ask(L, "wire_field", "¿Qué campo magnético hay a 4 cm de un cable recto y largo por el que pasan 15 A?", mu0 * 15 / (2 * pi * 0.04))
 ask(L, "lc_frequency", "What capacitance makes an LC circuit with a 2.2 mH coil resonate at 50 kHz?", 1 / (4 * pi**2 * 5e4**2 * 2.2e-3))
 ask(L, "thin_lens", "An object is 30 cm from a converging lens with a focal length of 12 cm. At what distance is the image?", 1 / (1 / 0.12 - 1 / 0.30))
-ask(L, "snell", "Un rayo de luz pasa del aire al vidrio, de índice 1.52, con un ángulo de incidencia de 50 grados. ¿Cuál es el ángulo de refracción?", asin(sin(radians(50)) / 1.52))
+angle(L, "snell", "Un rayo de luz pasa del aire al vidrio, de índice 1.52, con un ángulo de incidencia de 50 grados. ¿Cuál es el ángulo de refracción?", asin(sin(radians(50)) / 1.52))
 ask(L, "bragg", "X rays of 0.154 nm give a first-order maximum at 22.5 degrees from the planes of a crystal. What is the distance between the planes?", 0.154e-9 / (2 * sin(radians(22.5))))
 ask(L, "photon_energy", "¿Qué energía tiene un fotón de 532 nm?", h * c / 532e-9)
 ask(L, "photoelectric", "Light of 250 nm reaches a metal with a work function of 4.3 eV. What is the stopping voltage?", h * c / 250e-9 / e - 4.3, 0.02)
@@ -88,7 +95,7 @@ ask(S, "thermal_radiation", "How much power does a black body with a surface of 
 ask(S, "parallel_resistors", "Two resistors of 1.5 kohm and 820 ohm are in parallel. What is their total resistance?", 1 / (1 / 1500 + 1 / 820))
 ask(S, "coulomb_force", "Two equal charges of 40 nC repel each other with a force of 1.0 mN. How far apart are they?", sqrt(1.6e-15 / (4 * pi * eps0 * 1e-3)))
 ask(S, "thin_lens", "Una lente divergente tiene una distancia focal de -20 cm. ¿A qué distancia se forma la imagen de un objeto que está a 30 cm?", 1 / (-1 / 0.2 - 1 / 0.3))
-ask(S, "bragg", "¿A qué ángulo de los planos da su primer máximo un cristal con planos a 0.282 nm con rayos X de 0.071 nm?", asin(0.071 / (2 * 0.282)))
+angle(S, "bragg", "¿A qué ángulo de los planos da su primer máximo un cristal con planos a 0.282 nm con rayos X de 0.071 nm?", asin(0.071 / (2 * 0.282)))
 ask(S, "sound_level", "What is the intensity of a sound of 95 dB?", 1e-12 * 10**9.5)
 ask(S, "carnot_efficiency", "Una máquina de Carnot rinde un 42 % y su foco frío está a 300 K. ¿A qué temperatura está el caliente?", 300 / 0.58)
 ask(S, "half_life", "Iodine-131 has a half-life of 8.02 days. Of 50 mg, how much is left after 30 days?", 50e-6 * 2 ** (-30 / 8.02))
@@ -147,7 +154,7 @@ nxt("chemistry", "A solution has an absorbance of 0.45 in a 1 cm cell, with a mo
 nxt("chemistry", "¿Cuánto cobre se deposita con una corriente de 2 A durante 1 h en una disolución de Cu2+?", 2 * 3600 * 0.063546 / (2 * NA * e))
 nxt("chemistry", "What is the pH of 0.10 mol/L acetic acid, with Ka = 1.8e-5?", -log10((-1.8e-5 + sqrt(1.8e-5**2 + 4 * 1.8e-5 * 0.1)) / 2), within=0.005)
 nxt("chemistry", "¿Cuánto baja el punto de congelación de 1 kg de agua con 58.44 g de NaCl? La constante es 1.86 K kg/mol y el factor de van 't Hoff 2.", 3.72)
-nxt("biology", "An enzyme has Vmax = 120 umol/min and Km = 0.5 mmol/L. What is its rate with 2 mmol/L of substrate, in umol/min? Use plain numbers for the rates.", 96.0)
+nxt("biology", "An enzyme has Vmax = 120 umol/min and Km = 0.5 mmol/L. What is its rate with 2 mmol/L of substrate, in umol/min? Use plain numbers for the rates.", 96.0, also=1.6e-6)
 nxt("biology", "Una población de 500 bacterias crece de forma logística con r = 0.8 por hora y capacidad de 10000. ¿Cuántas hay a las 5 h?", 10000 / (1 + 19 * exp(-4.0)))
 nxt("biology", "What is the membrane potential for K+ at 37 degC with 5 mmol/L outside and 140 mmol/L inside?", R * 310.15 / (NA * e) * log(5 / 140))
 nxt("materials", "¿Cuánto se alarga un cable de acero de 3 m y 2 mm de diámetro con 500 N? Su módulo de Young es 200 GPa.", 500 * 3 / (200e9 * pi * 1e-6))
@@ -183,7 +190,7 @@ ask(F, "ideal_gas", "¿Qué presión tienen 0.50 mol de un gas ideal en 8 L a 40
 ask(F, "thermal_radiation", "What power does a black sphere with a surface of 0.20 m^2 radiate at 450 degC?", sig * 0.2 * 723.15**4)
 ask(F, "capacitor_charge", "Un condensador vacío de 22 uF se carga a través de 150 kohm con una pila de 9 V. ¿Qué voltaje tiene a los 4 s?", 9 * (1 - exp(-4 / (150e3 * 22e-6))))
 ask(F, "lc_frequency", "What capacitor makes a circuit with a 40 uH coil resonate at 1.2 MHz?", 1 / ((2 * pi * 1.2e6) ** 2 * 40e-6))
-ask(F, "bragg", "¿A qué ángulo difracta en primer orden un cristal con planos a 0.282 nm unos rayos X de 0.154 nm?", asin(0.154 / (2 * 0.282)))
+angle(F, "bragg", "¿A qué ángulo difracta en primer orden un cristal con planos a 0.282 nm unos rayos X de 0.154 nm?", asin(0.154 / (2 * 0.282)))
 ask(F, "de_broglie", "What is the speed of a neutron, of 1.675e-27 kg, with a de Broglie wavelength of 0.18 nm?", h / (1.675e-27 * 1.8e-10))
 ask(F, "half_life", "De 80 mg de un isótopo quedan 12 mg después de 20 días. ¿Cuál es su periodo de semidesintegración?", 20 * 86400 * log(2) / log(80 / 12))
 ask(F, "ph", "What is the pH of a solution with 4.5e-5 mol/L of H3O+?", -log10(4.5e-5))

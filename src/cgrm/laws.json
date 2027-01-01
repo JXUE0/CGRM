@@ -41,7 +41,7 @@
   "holds": "A body that moves without turning, far below the speed of light; one that rolls or spins has more",
   "source": "OpenStax, University Physics 1, 7.2"},
 
- {"name": "drag_force", "field": "motion", "about": ["drag", "air resistance", "resistencia del aire", "terminal speed", "terminal velocity", "velocidad terminal", "velocidad limite", "skydiver", "paracaidista", "aerodynamic", "aerodinamic"], "hints": ["force", "fuerza", "air", "aire", "coefficient", "coeficiente"],
+ {"name": "drag_force", "field": "motion", "about": ["drag", "arrastre", "fuerza del aire", "air resistance", "resistencia del aire", "terminal speed", "terminal velocity", "velocidad terminal", "velocidad limite", "skydiver", "paracaidista", "aerodynamic", "aerodinamic"], "hints": ["force", "fuerza", "air", "aire", "coefficient", "coeficiente"],
   "symbols": [
    {"s": "F", "is": "drag force", "unit": "N"},
    {"s": "Cd", "is": "drag coefficient", "unit": "1", "also": ["C", "c_d", "C_d"]},
@@ -141,7 +141,7 @@
   "holds": "An ideal gas",
   "source": "OpenStax, University Physics 2, 2.2"},
 
- {"name": "thermal_radiation", "field": "heat and gases", "alias": ["stefan_boltzmann", "blackbody_power"], "about": ["radiates", "radiated", "irradia", "emissivity", "emisividad", "blackbody", "black body", "cuerpo negro", "stefan", "thermal radiation", "radiacion termica", "filament", "filamento"], "hints": ["power", "potencia", "temperature", "temperatura", "surface", "superficie", "star", "estrella"],
+ {"name": "thermal_radiation", "field": "heat and gases", "alias": ["stefan_boltzmann", "blackbody_power"], "about": ["radiate", "by radiation", "por radiacion", "irradia", "emissivity", "emisividad", "blackbody", "black body", "cuerpo negro", "stefan", "thermal radiation", "radiacion termica", "filament", "filamento"], "hints": ["power", "potencia", "temperature", "temperatura", "surface", "superficie", "star", "estrella"],
   "symbols": [
    {"s": "P", "is": "power emitted", "unit": "W"},
    {"s": "e", "is": "emissivity, 1 for a black body", "unit": "1", "also": ["emissivity", "eps"], "hint": "For a black body write e=1"},

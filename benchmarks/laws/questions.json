@@ -213,7 +213,8 @@
   "law": "snell",
   "question": "Un rayo de luz pasa del aire al vidrio, de índice 1.52, con un ángulo de incidencia de 50 grados. ¿Cuál es el ángulo de refracción?",
   "truth": 0.5281966852112151,
-  "within": 0.01
+  "within": 0.01,
+  "also": 30.26344081540273
  },
  {
   "id": "library-028",
@@ -453,7 +454,8 @@
   "law": "bragg",
   "question": "¿A qué ángulo de los planos da su primer máximo un cristal con planos a 0.282 nm con rayos X de 0.071 nm?",
   "truth": 0.12622141462032987,
-  "within": 0.01
+  "within": 0.01,
+  "also": 7.231954341915766
  },
  {
   "id": "second-058",
@@ -877,7 +879,8 @@
   "law": "biology",
   "question": "An enzyme has Vmax = 120 umol/min and Km = 0.5 mmol/L. What is its rate with 2 mmol/L of substrate, in umol/min? Use plain numbers for the rates.",
   "truth": 96.0,
-  "within": 0.01
+  "within": 0.01,
+  "also": 1.6e-06
  },
  {
   "id": "next-111",
@@ -1133,7 +1136,8 @@
   "law": "bragg",
   "question": "¿A qué ángulo difracta en primer orden un cristal con planos a 0.282 nm unos rayos X de 0.154 nm?",
   "truth": 0.27656172157230524,
-  "within": 0.01
+  "within": 0.01,
+  "also": 15.845819420965265
  },
  {
   "id": "fresh-143",

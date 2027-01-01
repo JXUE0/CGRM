@@ -18,5 +18,7 @@
  {"question": "¿Qué me recomiendas leer si me gustó Rayuela?", "laws": []},
  {"question": "A ring weighs 7.72 g and takes up 0.40 cm^3. What is its density?", "laws": []},
  {"question": "How many metres does a snail at 5 cm/min crawl in 3 h?", "laws": []},
- {"question": "¿Cuánto es 73 por 89 más 14?", "laws": []}
+ {"question": "¿Cuánto es 73 por 89 más 14?", "laws": []},
+ {"question": "What power does a black sphere with a surface of 0.20 m^2 radiate at 450 degC?", "laws": ["thermal_radiation"]},
+ {"question": "Medí la fuerza del aire sobre un disco. Calcula el coeficiente de arrastre.", "laws": ["drag_force"]}
 ]

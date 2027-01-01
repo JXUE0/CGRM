@@ -101,7 +101,7 @@ async function answer(question, side) {
   }
   // A law in the answer may be used, refused or left aside. All three are worth knowing.
   const used = rounds.at(-1).text.match(/law\(\s*"?([^,")]+)/)?.[1] ?? null;
-  return { id: question.id, group: question.group, law: question.law, side, right: near(value, question.truth, question.within), value, truth: question.truth, used, tries: rounds.length, rounds };
+  return { id: question.id, group: question.group, law: question.law, side, right: [question.truth, question.also].some((truth) => truth !== undefined && near(value, truth, question.within)), value, truth: question.truth, used, tries: rounds.length, rounds };
 }
 
 const questions = JSON.parse(readFileSync(new URL("questions.json", import.meta.url), "utf8"))
