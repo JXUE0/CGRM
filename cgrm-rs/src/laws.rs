@@ -227,7 +227,7 @@ fn distance(a: &str, b: &str) -> usize {
 }
 
 /// Say that a law isn't in the library, and which ones have a name or a subject near it.
-fn unknown(name: &str) -> CgrmError {
+fn unknown(name: &str, args: &[(Option<String>, DslExpr)]) -> CgrmError {
     let key = plain(name);
     let mut near: Vec<&Law> = library().iter().filter(|law| distance(&plain(&law.name), &key) <= 2).collect();
     let words: Vec<&str> = key.split(' ').collect();
@@ -241,9 +241,14 @@ fn unknown(name: &str) -> CgrmError {
     let hint = if listed.is_empty() {
         "Write the formula yourself, and say in the answer that it does not come from the library.".to_string()
     } else {
+        let wanted = match (&near[..], args.first()) {
+            ([law], Some((None, DslExpr::Ast(AstExpr::Var { name })))) => law.symbol(name).map(|sym| law.call(&sym.s)),
+            _ => None,
+        };
+        let call = wanted.map_or(String::new(), |call| format!(" If that is the law you mean, write {call}."));
         format!(
-            "The nearest ones are: {} If none is the law you mean: write the formula yourself, and say in the answer \
-             that it does not come from the library.",
+            "The nearest ones are: {}{call} If none is the law you mean: write the formula yourself, and say in the \
+             answer that it does not come from the library.",
             listed.join(" ")
         )
     };
@@ -278,7 +283,7 @@ pub fn read<'a>(
     args: &'a [(Option<String>, DslExpr)],
     fit_named: impl Fn(&str) -> Option<String>,
 ) -> Result<Call<'a>, CgrmError> {
-    let law = find(name).ok_or_else(|| unknown(name))?;
+    let law = find(name).ok_or_else(|| unknown(name, args))?;
     if args.is_empty() {
         return Err(fault(format!("law({}) needs the values that you know.", law.name), law.example()));
     }
@@ -296,6 +301,16 @@ pub fn read<'a>(
                     continue;
                 }
                 is_fit = fitted.is_some();
+                if let (false, None, 0, Some(name)) = (is_fit, symbol, i, name) {
+                    return Err(fault(
+                        format!("{} doesn't calculate {name}. Its symbols are {}.", law.name, law.names()),
+                        format!(
+                            "{} If none of them is what the question asks for, it needs another law: write its formula \
+                             yourself.",
+                            law.describe(false)
+                        ),
+                    ));
+                }
                 if !is_fit && symbol.is_none() {
                     let what = name.map_or("a value".to_string(), |name| format!("'{name}'"));
                     return Err(fault(format!("law({}) has {what} without its symbol.", law.name), law.example()));
@@ -316,6 +331,13 @@ pub fn read<'a>(
         }
         let Some(sym) = symbol else {
             let key = key.as_deref().unwrap_or_default();
+            if law.constants.contains_key(key) {
+                let usage = call.wanted.map_or(USAGE.to_string(), |wanted| law.call(wanted));
+                return Err(fault(
+                    format!("{} has the value of {key} already.", law.name),
+                    format!("Leave {key} out: {usage}."),
+                ));
+            }
             return Err(fault(
                 format!("The law {} has no '{key}'. Its symbols are {}.", law.name, law.names()),
                 law.describe(false) + &hints(law.symbols.iter()),
@@ -340,15 +362,34 @@ pub fn read<'a>(
         }
     }
     if let Some(wanted) = call.wanted.filter(|wanted| call.values.contains_key(wanted)) {
+        let empty: Vec<&Symbol> =
+            law.symbols.iter().filter(|sym| !call.values.contains_key(sym.s.as_str()) && sym.default.is_none()).collect();
+        let others = match empty[..] {
+            [sym] => format!("If you want {}, write {}.", sym.s, law.call(&sym.s)),
+            _ => format!("Its symbols are {}.", law.names()),
+        };
         return Err(fault(
             format!("law({}) has a value for {wanted}, which is what you ask for.", law.name),
-            format!("Take {wanted}=... out, or ask for another symbol: {}.", law.names()),
+            format!("{others} If you want {wanted}, take {wanted}=... out."),
         ));
     }
     Ok(call)
 }
 
 impl Call<'_> {
+    /// The symbols whose value is a variable that nothing declared, with its name.
+    fn undefined(&self, defined: &impl Fn(&DslExpr) -> bool) -> Vec<(&'static Symbol, &str)> {
+        let law = self.law;
+        law.symbols
+            .iter()
+            .filter_map(|sym| {
+                let expr = *self.values.get(sym.s.as_str())?;
+                let DslExpr::Ast(AstExpr::Var { name }) = expr else { return None };
+                (!defined(expr)).then_some((sym, name.as_str()))
+            })
+            .collect()
+    }
+
     /// What a call without a fit asks for: the symbol it names, or the only one without a value.
     /// `defined` says whether a variable has a value: `R2=R2` gives none when nothing declared `R2`.
     pub fn wanted_symbol(&self, defined: impl Fn(&DslExpr) -> bool) -> Result<&'static str, CgrmError> {
@@ -365,22 +406,11 @@ impl Call<'_> {
             }
         }
         if empty.is_empty() {
-            let unknowns: Vec<(&Symbol, &String)> = law
-                .symbols
-                .iter()
-                .filter_map(|sym| match self.values[sym.s.as_str()] {
-                    expr @ DslExpr::Ast(AstExpr::Var { name }) if !defined(expr) => Some((sym, name)),
-                    _ => None,
-                })
-                .collect();
-            if let [(sym, name)] = unknowns[..] {
-                return Err(fault(
-                    format!("{} has no value in law({}), because '{name}' is not defined.", sym.s, law.name),
-                    format!(
-                        "If it is what you want, write {}. If you know it, declare it with assert.",
-                        law.call(&sym.s)
-                    ),
-                ));
+            // The result of an angle has to say that it is in rad, which needs its symbol.
+            if let [(sym, _)] = self.undefined(&defined)[..] {
+                if sym.unit != "rad" {
+                    return Ok(&sym.s);
+                }
             }
             return Err(fault(
                 format!("law({}) has a value for every symbol.", law.name),
@@ -422,7 +452,12 @@ impl Call<'_> {
     }
 
     /// An error if the formula needs a symbol that has no value. Nothing is assumed.
-    pub fn check_values(&self, wanted: &str, text: &str) -> Result<(), CgrmError> {
+    pub fn check_values(
+        &self,
+        wanted: &str,
+        text: &str,
+        defined: impl Fn(&DslExpr) -> bool,
+    ) -> Result<(), CgrmError> {
         let needed = needs(text);
         let missing: Vec<&Symbol> = self
             .law
@@ -431,7 +466,12 @@ impl Call<'_> {
             .filter(|sym| needed.contains(&sym.s) && !self.values.contains_key(sym.s.as_str()) && sym.default.is_none())
             .collect();
         if missing.is_empty() {
-            return Ok(());
+            let unknowns: Vec<_> = self.undefined(&defined).into_iter().filter(|(sym, _)| sym.s != wanted).collect();
+            let (None, [(sym, name)]) = (&self.fit, &unknowns[..]) else { return Ok(()) };
+            return Err(fault(
+                format!("{} has no value in law({}), because '{name}' is not defined.", sym.s, self.law.name),
+                format!("Declare it with assert. If {0} is what you want, write {1}.", sym.s, self.law.call(&sym.s)),
+            ));
         }
         let listed = missing.iter().map(|sym| sym.to_string()).collect::<Vec<_>>().join(", ");
         let mut hint = self.law.ask_for(missing.iter().copied());

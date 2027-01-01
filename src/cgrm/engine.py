@@ -1053,21 +1053,24 @@ class CGRMEngine:
         call = laws.read(node, self._fit_named)
         law = call.law
         line, turned = None, False
+
+        def defined(expr: Any) -> bool:
+            return self._has_value(expr, loop_vars)
+
         given: dict[str, EvalValue] = {}
         if call.fit is None:
-            wanted = laws.wanted_symbol(call, lambda expr: self._has_value(expr, loop_vars))
+            wanted = laws.wanted_symbol(call, defined)
             text = law.solve[wanted]
         else:
             slope, line, turned = self._law_line(call, trace_log, loop_vars)
             wanted = self._slope_gives(call, line)
             text = line.slope[wanted]
             given["slope"] = slope
-        laws.check_values(call, wanted, text)
+        laws.check_values(call, wanted, text, defined)
         for sym in law.symbols:
-            if sym.s in call.values:
+            if sym.s in call.values and sym.s != wanted:
                 value = self._eval_node(call.values[sym.s], prefer_vector=False, trace_log=trace_log, loop_vars=loop_vars)
-                self._check_law_value(law, sym, value)
-                given[sym.s] = value
+                given[sym.s] = self._law_value(law, sym, value)
             elif sym.default is not None:
                 given[sym.s] = self._lookup_var(sym.default, prefer_vector=False)
         for name, (number, unit) in law.constants.items():
@@ -1084,16 +1087,20 @@ class CGRMEngine:
             return False
         return True
 
-    def _check_law_value(self, law: laws.Law, sym: laws.Symbol, value: EvalValue) -> None:
-        """The value of a symbol has its unit. An angle in degrees that lost its unit is a silent error, so it is refused."""
+    def _law_value(self, law: laws.Law, sym: laws.Symbol, value: EvalValue) -> EvalValue:
+        """The value of a symbol, once its unit is checked. An angle in degrees that lost its unit is a silent error, so it is
+        refused. A plain 0 takes the unit of its symbol, except for a temperature, because 0 of any other unit is the same.
+        """
         if isinstance(value, DataList):
             numbers, dims = value.values, value.dims
         else:
             number, dims = self._number(value, f"{sym.s} in law({law.name})")
             numbers = [number.val]
         if sym.unit == "any":
-            return
+            return value
         wanted = parse_unit(sym.unit).dims
+        if dims == ZERO_DIMS and sym.unit != "K" and self._is_scalar(value) and value == 0:
+            return _wrap_qty(0.0, wanted)
         if dims != wanted:
             got = "a plain number" if dims == ZERO_DIMS else f"[{format_dims(dims)}]"
             unit = "has no unit" if wanted == ZERO_DIMS else f"is in {sym.unit}"
@@ -1106,6 +1113,7 @@ class CGRMEngine:
                 f"In {law.name}, {sym.s} is an angle of at most 90 deg, and the value given is larger.",
                 hint='Declare an angle in degrees with assert and "unit":"deg".',
             )
+        return value
 
     def _law_line(
         self, call: laws.Call, trace_log: list[dict[str, Any]] | None, loop_vars: dict[str, EvalValue] | None

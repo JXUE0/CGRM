@@ -1046,5 +1046,133 @@
   "question": "¿Cuál es la velocidad más probable de las moléculas de N2 a 300 K? Su masa molar es 28.014 g/mol.",
   "truth": 421.9929111901482,
   "within": 0.01
+ },
+ {
+  "id": "fresh-132",
+  "group": "fresh",
+  "law": "free_fall",
+  "question": "¿Desde qué altura cayó una piedra que tarda 1.8 s en llegar al agua? Partió del reposo y g = 9.81 m/s^2.",
+  "truth": 15.892200000000003,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-133",
+  "group": "fresh",
+  "law": "speed_distance",
+  "question": "A plane needs 75 m/s to take off and accelerates at 2.8 m/s^2 from rest. How long must the runway be?",
+  "truth": 1004.4642857142858,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-134",
+  "group": "fresh",
+  "law": "kinetic_energy",
+  "question": "¿Qué masa tiene una bala que lleva 1.8 kJ de energía cinética a 620 m/s?",
+  "truth": 0.009365244536940686,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-135",
+  "group": "fresh",
+  "law": "pendulum",
+  "question": "On the Moon, where g = 1.62 m/s^2, what is the period of a simple pendulum 90 cm long?",
+  "truth": 4.6832098206938175,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-136",
+  "group": "fresh",
+  "law": "spring_period",
+  "question": "¿Con qué periodo oscila una masa de 400 g colgada de un muelle de 65 N/m?",
+  "truth": 0.49289360752043365,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-137",
+  "group": "fresh",
+  "law": "orbit_period",
+  "question": "How far from the centre of Mars, of 6.417e23 kg, is a satellite that goes around it every 24.6 h?",
+  "truth": 20415079.743249554,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-138",
+  "group": "fresh",
+  "law": "ideal_gas",
+  "question": "¿Qué presión tienen 0.50 mol de un gas ideal en 8 L a 40 degC?",
+  "truth": 162729.6230546679,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-139",
+  "group": "fresh",
+  "law": "thermal_radiation",
+  "question": "What power does a black sphere with a surface of 0.20 m^2 radiate at 450 degC?",
+  "truth": 3101.3822318787456,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-140",
+  "group": "fresh",
+  "law": "capacitor_charge",
+  "question": "Un condensador vacío de 22 uF se carga a través de 150 kohm con una pila de 9 V. ¿Qué voltaje tiene a los 4 s?",
+  "truth": 6.321911308671912,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-141",
+  "group": "fresh",
+  "law": "lc_frequency",
+  "question": "What capacitor makes a circuit with a 40 uH coil resonate at 1.2 MHz?",
+  "truth": 4.3976208178097993e-10,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-142",
+  "group": "fresh",
+  "law": "bragg",
+  "question": "¿A qué ángulo difracta en primer orden un cristal con planos a 0.282 nm unos rayos X de 0.154 nm?",
+  "truth": 0.27656172157230524,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-143",
+  "group": "fresh",
+  "law": "de_broglie",
+  "question": "What is the speed of a neutron, of 1.675e-27 kg, with a de Broglie wavelength of 0.18 nm?",
+  "truth": 2197.7015422885574,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-144",
+  "group": "fresh",
+  "law": "half_life",
+  "question": "De 80 mg de un isótopo quedan 12 mg después de 20 días. ¿Cuál es su periodo de semidesintegración?",
+  "truth": 631356.1279992709,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-145",
+  "group": "fresh",
+  "law": "ph",
+  "question": "What is the pH of a solution with 4.5e-5 mol/L of H3O+?",
+  "truth": 4.346787486224656,
+  "within": 0.01
+ },
+ {
+  "id": "fresh-146",
+  "group": "fresh",
+  "law": "spring_period",
+  "question": "I hung masses m = 0.10, 0.20, 0.30, 0.40 kg from a spring and timed one oscillation: T = 0.40, 0.57, 0.70, 0.81 s. Fit a line to T**2 against m and find the spring constant.",
+  "truth": 23.877112377136466,
+  "within": 0.02
+ },
+ {
+  "id": "fresh-147",
+  "group": "fresh",
+  "law": "drag_force",
+  "question": "Medí la fuerza del aire sobre un disco de 0.05 m^2.\nv = 5, 10, 15, 20 m/s\nF = 0.85, 3.3, 7.6, 13.4 N\nAjusta una recta a F frente a v**2 y calcula el coeficiente de arrastre, con aire de 1.2 kg/m^3.",
+  "truth": 1.1186046511627907,
+  "within": 0.02
  }
 ]

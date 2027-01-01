@@ -806,15 +806,105 @@
   "contains": "Without a value: v0 initial speed (m/s). | HINT: Write each symbol once: law(speed_distance, a, v=v, v0=v0, d=d)."
  },
  {
-  "name": "law with a value that nothing declared",
-  "source": "A call that must be refused",
+  "name": "law with the unknown given as itself",
+  "source": "R2 = 1/(1/120 - 1/470) = 161.1429",
   "setup": [
    {"op": "assert", "s": "R1", "r": "v", "o": 470, "unit": "ohm"},
    {"op": "assert", "s": "Rt", "r": "v", "o": 120, "unit": "ohm"}
   ],
   "code": "law(parallel_resistors, R=Rt, R1=R1, R2=R2)",
+  "rel": 1e-06,
+  "expect": {"value": 161.142857, "unit": "ohm"}
+ },
+ {
+  "name": "law with what it is asked for in quotes",
+  "source": "OpenStax, University Physics 1, example 15.3",
+  "setup": [
+   {"op": "assert", "s": "L", "r": "v", "o": 75.0, "unit": "cm"},
+   {"op": "assert", "s": "T", "r": "v", "o": 1.7357, "unit": "s"}
+  ],
+  "code": "law('pendulum', 'g', L=L, T=T)",
+  "rel": 1e-05,
+  "expect": {"value": 9.8281, "unit": "m/s^2"}
+ },
+ {
+  "name": "law with a plain 0 for a speed",
+  "source": "OpenStax, University Physics 1, example 3.10",
+  "setup": [
+   {"op": "assert", "s": "v0", "r": "v", "o": 30.0, "unit": "m/s"},
+   {"op": "assert", "s": "a", "r": "v", "o": -7.0, "unit": "m/s^2"}
+  ],
+  "code": "law(speed_distance, d, v0=v0, v=0, a=a)",
+  "rel": 0.001,
+  "expect": {"value": 64.3, "unit": "m"}
+ },
+ {
+  "name": "law whose unknown is not what it asks for",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "m", "r": "v", "o": 1200, "unit": "kg"},
+   {"op": "assert", "s": "E", "r": "v", "o": 375, "unit": "kJ"}
+  ],
+  "code": "law(kinetic_energy, E, m=m, v=v)",
   "error": "ERR_DOMAIN",
-  "contains": "R2 has no value in law(parallel_resistors), because 'R2' is not defined. | HINT: If it is what you want, write law(parallel_resistors, R2, R=R, R1=R1)."
+  "contains": "v has no value in law(kinetic_energy), because 'v' is not defined. | HINT: Declare it with assert. If v is what you want, write law(kinetic_energy, v, E=E, m=m)."
+ },
+ {
+  "name": "law with an angle that nothing declared",
+  "source": "A call that must be refused",
+  "setup": [{"op": "assert", "s": "a1", "r": "v", "o": 50, "unit": "deg"}],
+  "code": "law(snell, n1=1, n2=1.52, a1=a1, a2=a2)",
+  "error": "ERR_DOMAIN",
+  "contains": "law(snell) has a value for every symbol."
+ },
+ {
+  "name": "law that asks for a value it has",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "k", "r": "v", "o": 450, "unit": "N/m"},
+   {"op": "assert", "s": "E", "r": "v", "o": 9, "unit": "J"}
+  ],
+  "code": "law(spring_energy, E, k=k, E=E)",
+  "error": "ERR_DOMAIN",
+  "contains": "If you want x, write law(spring_energy, x, E=E, k=k)."
+ },
+ {
+  "name": "law that doesn't calculate what is asked",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "k", "r": "v", "o": 250, "unit": "N/m"},
+   {"op": "assert", "s": "x", "r": "v", "o": 6, "unit": "cm"}
+  ],
+  "code": "law(spring_energy, F, k=k, x=x)",
+  "error": "ERR_DOMAIN",
+  "contains": "spring_energy doesn't calculate F. Its symbols are E, k, x."
+ },
+ {
+  "name": "law with a value for its own constant",
+  "source": "A call that must be refused",
+  "setup": [],
+  "code": "law(sound_level, I, level=95, I0=1e-12)",
+  "error": "ERR_DOMAIN",
+  "contains": "sound_level has the value of I0 already. | HINT: Leave I0 out: law(sound_level, I, level=level)."
+ },
+ {
+  "name": "law with a plain 0 for a temperature",
+  "source": "A call that must be refused",
+  "setup": [{"op": "assert", "s": "Th", "r": "v", "o": 540, "unit": "degC"}],
+  "code": "law(carnot_efficiency, eff, Tc=0, Th=Th)",
+  "error": "ERR_DIMENSION_MISMATCH",
+  "contains": "is in K, and the value given is a plain number"
+ },
+ {
+  "name": "law with a name that is near one",
+  "source": "A call that must be refused",
+  "setup": [
+   {"op": "assert", "s": "v0", "r": "v", "o": 30, "unit": "m/s"},
+   {"op": "assert", "s": "d", "r": "v", "o": 65, "unit": "m"}
+  ],
+  "code": "law(braking, a, v0=v0, v=0, d=d)",
+  "error": "ERR_DOMAIN",
+  "contains": "If that is the law you mean, write law(speed_distance, a, v=v, v0=v0, d=d)."
  },
  {
   "name": "law that asks for what is known",

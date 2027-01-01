@@ -359,9 +359,10 @@ fn law_unit(unit: &str) -> Result<UnitSpec, CgrmError> {
     parse_unit(unit).map_err(unit_mismatch)
 }
 
-/// The value of a symbol has its unit. An angle in degrees that lost its unit is a silent error, so it is refused.
-fn check_law_value(law: &Law, sym: &Symbol, value: &EvalValue) -> Result<(), CgrmError> {
-    let (numbers, dims) = match value {
+/// The value of a symbol, once its unit is checked. An angle in degrees that lost its unit is a silent error, so it is
+/// refused. A plain 0 takes the unit of its symbol, except for a temperature, because 0 of any other unit is the same.
+fn law_value(law: &Law, sym: &Symbol, value: EvalValue) -> Result<EvalValue, CgrmError> {
+    let (numbers, dims) = match &value {
         EvalValue::List(list) => (list.values(), list.dims),
         single => {
             let (single, dims) = number(single, &format!("{} in law({})", sym.s, law.name))?;
@@ -369,9 +370,12 @@ fn check_law_value(law: &Law, sym: &Symbol, value: &EvalValue) -> Result<(), Cgr
         }
     };
     if sym.unit == "any" {
-        return Ok(());
+        return Ok(value);
     }
     let wanted = law_unit(&sym.unit)?.dims;
+    if sym.unit != "K" && matches!(value, EvalValue::Scalar(x, dims) if x == 0.0 && dims == ZERO_DIMS) {
+        return Ok(EvalValue::Scalar(0.0, wanted));
+    }
     let what = format!("In {}, {}", law.name, sym.s);
     if dims != wanted {
         let got = if dims == ZERO_DIMS { "a plain number".to_string() } else { format!("[{}]", format_dims(dims)) };
@@ -392,7 +396,7 @@ fn check_law_value(law: &Law, sym: &Symbol, value: &EvalValue) -> Result<(), Cgr
             Some("Declare an angle in degrees with assert and \"unit\":\"deg\".".into()),
         ));
     }
-    Ok(())
+    Ok(value)
 }
 
 pub struct CgrmEngine {
@@ -1400,10 +1404,11 @@ impl CgrmEngine {
     ) -> Result<EvalValue, CgrmError> {
         let call = laws::read(name, args, |name| self.fit_named(name))?;
         let law = call.law;
+        let defined = |expr: &DslExpr| self.eval_dsl(expr, false, None, local_vars).is_ok();
         let mut given: HashMap<String, EvalValue> = HashMap::new();
         let (wanted, text, line) = match &call.fit {
             None => {
-                let wanted = call.wanted_symbol(|expr| self.eval_dsl(expr, false, None, local_vars).is_ok())?;
+                let wanted = call.wanted_symbol(defined)?;
                 (wanted, &law.solve[wanted], None)
             }
             Some(fit) => {
@@ -1413,12 +1418,11 @@ impl CgrmEngine {
                 (wanted, &line.slope[wanted], Some((line, turned)))
             }
         };
-        call.check_values(wanted, text)?;
+        call.check_values(wanted, text, defined)?;
         for sym in &law.symbols {
-            if let Some(expr) = call.values.get(sym.s.as_str()) {
+            if let Some(expr) = call.values.get(sym.s.as_str()).filter(|_| sym.s != wanted) {
                 let value = self.eval_dsl(expr, false, trace_log.as_deref_mut(), local_vars)?;
-                check_law_value(law, sym, &value)?;
-                given.insert(sym.s.clone(), value);
+                given.insert(sym.s.clone(), law_value(law, sym, value)?);
             } else if let Some(constant) = &sym.default {
                 given.insert(sym.s.clone(), self.lookup_var(constant, false, None)?);
             }

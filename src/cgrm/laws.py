@@ -205,7 +205,7 @@ def _distance(a: str, b: str) -> int:
     return row[-1]
 
 
-def unknown(name: str) -> LawError:
+def unknown(name: str, args: Sequence[tuple[str | None, Any]] = ()) -> LawError:
     """Say that a law isn't in the library, and which ones have a name or a subject near it."""
     key = plain(name)
     near = [law for law in library() if _distance(plain(law.name), key) <= 2]
@@ -215,7 +215,12 @@ def unknown(name: str) -> LawError:
     hint = NOT_HERE
     if near:
         listed = " ".join(law.describe(fits=False) for law in near[:MAX_FOUND])
-        hint = f"The nearest ones are: {listed} If none is the law you mean: {NOT_HERE[0].lower()}{NOT_HERE[1:]}"
+        hint = f"The nearest ones are: {listed}"
+        first = args[0][1] if args and args[0][0] is None else None
+        wanted = near[0].symbol(first.name) if len(near) == 1 and isinstance(first, VarNode) else None
+        if wanted is not None:
+            hint += f" If that is the law you mean, write {near[0].call(wanted.s)}."
+        hint += f" If none is the law you mean: {NOT_HERE[0].lower()}{NOT_HERE[1:]}"
     return LawError(f"The library has no law '{name}'.", hint)
 
 
@@ -239,7 +244,7 @@ def read(node: LawNode, fit_named: Callable[[str], str | None]) -> Call:
     """Sort the arguments of ``law()``. ``fit_named`` says which fit a name belongs to: ``f`` and ``f_slope`` are of ``f``."""
     law = find(node.name)
     if law is None:
-        raise unknown(node.name)
+        raise unknown(node.name, node.args)
     example = f"Write {USAGE}. {law.describe()}"
     if not node.args:
         raise LawError(f"law({law.name}) needs the values that you know.", example)
@@ -259,6 +264,12 @@ def read(node: LawNode, fit_named: Callable[[str], str | None]) -> Call:
             elif sym is not None:
                 key = sym.s
             else:
+                if i == 0 and name is not None:
+                    raise LawError(
+                        f"{law.name} doesn't calculate {name}. Its symbols are {law.names}.",
+                        f"{law.describe(fits=False)} If none of them is what the question asks for, it needs another law: "
+                        "write its formula yourself.",
+                    )
                 what = f"'{name}'" if name is not None else "a value"
                 raise LawError(f"law({law.name}) has {what} without its symbol.", example)
         elif key in ("fit", "slope") or name is not None and fit_named(name) is not None and law.symbol(key) is None:
@@ -270,6 +281,9 @@ def read(node: LawNode, fit_named: Callable[[str], str | None]) -> Call:
             fit = fitted if fitted is not None else expr
             continue
         sym = law.symbol(key)
+        if sym is None and key in law.constants:
+            usage = law.call(wanted) if wanted is not None else USAGE
+            raise LawError(f"{law.name} has the value of {key} already.", f"Leave {key} out: {usage}.")
         if sym is None:
             raise LawError(f"The law {law.name} has no '{key}'. Its symbols are {law.names}.", law.describe(fits=False) + hints(law.symbols))
         if sym.s in values:
@@ -280,11 +294,19 @@ def read(node: LawNode, fit_named: Callable[[str], str | None]) -> Call:
             raise LawError(f"law({law.name}) has {sym.s} twice.{missing}", f"Write each symbol once: {usage}. {law.describe(fits=False)}")
         values[sym.s] = expr
     if wanted in values:
+        empty = [sym for sym in law.symbols if sym.s not in values and sym.default is None]
+        others = f"If you want {empty[0].s}, write {law.call(empty[0].s)}." if len(empty) == 1 else f"Its symbols are {law.names}."
         raise LawError(
             f"law({law.name}) has a value for {wanted}, which is what you ask for.",
-            f"Take {wanted}=... out, or ask for another symbol: {law.names}.",
+            f"{others} If you want {wanted}, take {wanted}=... out.",
         )
     return Call(law, wanted, values, fit)
+
+
+def _undefined(call: Call, defined: Callable[[Any], bool]) -> list[Symbol]:
+    """The symbols whose value is a variable that nothing declared."""
+    values = ((sym, call.values.get(sym.s)) for sym in call.law.symbols)
+    return [sym for sym, value in values if isinstance(value, VarNode) and not defined(value)]
 
 
 def wanted_symbol(call: Call, defined: Callable[[Any], bool]) -> str:
@@ -301,13 +323,9 @@ def wanted_symbol(call: Call, defined: Callable[[Any], bool]) -> str:
     if len(empty) == 1:
         return empty[0].s
     if not empty:
-        unknowns = [s for s in law.symbols if isinstance(call.values[s.s], VarNode) and not defined(call.values[s.s])]
-        if len(unknowns) == 1:
-            sym = unknowns[0]
-            raise LawError(
-                f"{sym.s} has no value in law({law.name}), because '{call.values[sym.s].name}' is not defined.",
-                f"If it is what you want, write {law.call(sym.s)}. If you know it, declare it with assert.",
-            )
+        unknowns = _undefined(call, defined)
+        if len(unknowns) == 1 and unknowns[0].unit != "rad":  # the result of an angle has to say that it is in rad
+            return unknowns[0].s
         raise LawError(f"law({law.name}) has a value for every symbol.", f"Say which one to calculate: law({law.name}, {law.symbols[0].s}, ...).")
     missing = ", ".join(map(str, empty))
     raise LawError(
@@ -324,7 +342,7 @@ def _ask_for(law: Law, symbols: Sequence[Symbol]) -> str:
     return f"Write {USAGE} with symbols of {law.name}: {law.names}.{hints(symbols)}"
 
 
-def check_values(call: Call, wanted: str, text: str) -> None:
+def check_values(call: Call, wanted: str, text: str, defined: Callable[[Any], bool]) -> None:
     """Raise if the formula needs a symbol that has no value. Nothing is assumed."""
     law = call.law
     needed = needs(text)
@@ -335,6 +353,13 @@ def check_values(call: Call, wanted: str, text: str) -> None:
         if call.fit is None and len(missing) == 1:
             hint += f" If you want {missing[0].s}, write {law.call(missing[0].s)}."
         raise LawError(f"To calculate {wanted}, {law.name} also needs {listed}.", hint)
+    unknowns = [sym for sym in _undefined(call, defined) if sym.s != wanted]
+    if call.fit is None and len(unknowns) == 1:
+        sym = unknowns[0]
+        raise LawError(
+            f"{sym.s} has no value in law({law.name}), because '{call.values[sym.s].name}' is not defined.",
+            f"Declare it with assert. If {sym.s} is what you want, write {law.call(sym.s)}.",
+        )
 
 
 def note(call: Call, wanted: str, text: str, line: Line | None = None, turned: bool = False) -> str:

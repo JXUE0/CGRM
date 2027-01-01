@@ -603,7 +603,15 @@ impl Parser {
                     key = Some(symbol);
                 }
             }
-            args.push((key, self.parse_or()?));
+            let value = match (&key, self.peek(0).clone()) {
+                // law("pendulum", "g", ...)
+                (None, Tok::Str(name)) if name.chars().all(|c| c.is_alphanumeric() || c == '_') => {
+                    self.eat();
+                    DslExpr::Ast(AstExpr::Var { name })
+                }
+                _ => self.parse_or()?,
+            };
+            args.push((key, value));
         }
         self.expect_op(")")?;
         Ok(DslExpr::Law { name, args })

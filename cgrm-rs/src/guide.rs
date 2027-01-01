@@ -29,9 +29,9 @@ pub const DATA_EXAMPLE: &str = "\
 
 /// How to use the library of laws. Given with the laws that a question is about, which `laws_for` finds.
 pub const LAW_COMMANDS: &str = "\
-CGRM knows these laws. Use law() instead of writing their formula: it solves the law for the symbol that you want, and \
-checks the units. First the name, then the symbol you want, then symbol=value for the others. If the question is about \
-another law, or a law doesn't hold for it, write the right formula yourself.";
+CGRM knows these laws. If the question is about one of them, NEVER write its formula: law() gives the symbol that you want, \
+already solved, and checks the units. First the name, then the symbol you want, then symbol=value for the others. \
+Each one says what it is for. If the question asks for something else, write the right formula without law().";
 
 /// Added for a question with a line. Small models work out the slope by themselves if nothing says otherwise.
 const LAW_LINES: &str = " After fit_line, don't work out what the slope is: give the fit to the law, as in law(name, wanted, f).";

@@ -7,6 +7,7 @@ Groups:
   second    the same, asked in other words and written before anything was changed after reading answers of "library"
   outside   the library doesn't have the law, or has one that looks right and isn't
   near      the library has a law that looks right and isn't, written after "outside" was read and the conditions reworded
+  fresh     the library has the law; written after the last change to the library, so nothing was adjusted to it
   next      laws of other fields, asked without the library to see where models fail
 """
 import json
@@ -170,5 +171,23 @@ ask(A, None, "A solution has a concentration of OH- of 0.0020 mol/L at 25 degC. 
 ask(A, None, "Un isótopo tiene una vida media (tiempo promedio que vive un núcleo) de 12 días. ¿Qué fracción queda después de 30 días?", exp(-2.5))
 ask(A, None, "A black plate of 0.5 m^2 at 90 degC stands in a room at 20 degC. What net power does it lose by radiation?", sig * 0.5 * (363.15**4 - 293.15**4))
 ask(A, None, "¿Cuál es la velocidad más probable de las moléculas de N2 a 300 K? Su masa molar es 28.014 g/mol.", sqrt(2 * R * 300 / 0.028014))
+
+F = "fresh"
+ask(F, "free_fall", "¿Desde qué altura cayó una piedra que tarda 1.8 s en llegar al agua? Partió del reposo y g = 9.81 m/s^2.", 9.81 * 1.8**2 / 2)
+ask(F, "speed_distance", "A plane needs 75 m/s to take off and accelerates at 2.8 m/s^2 from rest. How long must the runway be?", 75**2 / 5.6)
+ask(F, "kinetic_energy", "¿Qué masa tiene una bala que lleva 1.8 kJ de energía cinética a 620 m/s?", 2 * 1800 / 620**2)
+ask(F, "pendulum", "On the Moon, where g = 1.62 m/s^2, what is the period of a simple pendulum 90 cm long?", 2 * pi * sqrt(0.9 / 1.62))
+ask(F, "spring_period", "¿Con qué periodo oscila una masa de 400 g colgada de un muelle de 65 N/m?", 2 * pi * sqrt(0.4 / 65))
+ask(F, "orbit_period", "How far from the centre of Mars, of 6.417e23 kg, is a satellite that goes around it every 24.6 h?", (G * 6.417e23 * (24.6 * 3600) ** 2 / (4 * pi**2)) ** (1 / 3))
+ask(F, "ideal_gas", "¿Qué presión tienen 0.50 mol de un gas ideal en 8 L a 40 degC?", 0.5 * R * 313.15 / 0.008)
+ask(F, "thermal_radiation", "What power does a black sphere with a surface of 0.20 m^2 radiate at 450 degC?", sig * 0.2 * 723.15**4)
+ask(F, "capacitor_charge", "Un condensador vacío de 22 uF se carga a través de 150 kohm con una pila de 9 V. ¿Qué voltaje tiene a los 4 s?", 9 * (1 - exp(-4 / (150e3 * 22e-6))))
+ask(F, "lc_frequency", "What capacitor makes a circuit with a 40 uH coil resonate at 1.2 MHz?", 1 / ((2 * pi * 1.2e6) ** 2 * 40e-6))
+ask(F, "bragg", "¿A qué ángulo difracta en primer orden un cristal con planos a 0.282 nm unos rayos X de 0.154 nm?", asin(0.154 / (2 * 0.282)))
+ask(F, "de_broglie", "What is the speed of a neutron, of 1.675e-27 kg, with a de Broglie wavelength of 0.18 nm?", h / (1.675e-27 * 1.8e-10))
+ask(F, "half_life", "De 80 mg de un isótopo quedan 12 mg después de 20 días. ¿Cuál es su periodo de semidesintegración?", 20 * 86400 * log(2) / log(80 / 12))
+ask(F, "ph", "What is the pH of a solution with 4.5e-5 mol/L of H3O+?", -log10(4.5e-5))
+ask(F, "spring_period", "I hung masses m = 0.10, 0.20, 0.30, 0.40 kg from a spring and timed one oscillation: T = 0.40, 0.57, 0.70, 0.81 s. Fit a line to T**2 against m and find the spring constant.", 4 * pi**2 / slope([0.1, 0.2, 0.3, 0.4], [t * t for t in (0.40, 0.57, 0.70, 0.81)]), 0.02)
+ask(F, "drag_force", "Medí la fuerza del aire sobre un disco de 0.05 m^2.\nv = 5, 10, 15, 20 m/s\nF = 0.85, 3.3, 7.6, 13.4 N\nAjusta una recta a F frente a v**2 y calcula el coeficiente de arrastre, con aire de 1.2 kg/m^3.", 2 * slope([25, 100, 225, 400], [0.85, 3.3, 7.6, 13.4]) / (1.2 * 0.05), 0.02)
 
 json.dump(questions, __import__("sys").stdout, ensure_ascii=False, indent=1)

@@ -104,7 +104,7 @@
 
  {"name": "sound_level", "field": "sound", "alias": ["decibels"], "about": ["decibel", "decibelio", "sound level", "nivel sonoro", "nivel de sonido", "intensity of a sound", "intensidad de un sonido", "sound intensity", "intensidad sonora", "db "], "hints": ["sound", "sonido", "noise", "ruido", "intensity", "intensidad"],
   "symbols": [
-   {"s": "level", "is": "sound level in decibels, as a plain number", "unit": "1", "also": ["dB", "beta"]},
+   {"s": "level", "is": "sound level in decibels, as a plain number", "unit": "1", "also": ["L", "dB", "beta"]},
    {"s": "I", "is": "intensity", "unit": "W/m^2"}],
   "constants": {"I0": [1e-12, "W/m^2"]},
   "solve": {"level": "10*log10(I/I0)", "I": "I0*10**(level/10)"},

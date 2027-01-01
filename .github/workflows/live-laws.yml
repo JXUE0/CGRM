@@ -47,6 +47,6 @@ jobs:
         run: |
           docker run -d --name model -p 127.0.0.1:8080:8080 ghcr.io/ggml-org/llama.cpp:server -hf ${{ matrix.model.hf }} --no-mmproj -c 8192 -np 1 --host 0.0.0.0
           for i in $(seq 240); do curl -sf localhost:8080/health && break; sleep 5; done
-      - run: node benchmarks/laws/run.mjs --groups library,outside,second,near --part ${{ matrix.part }}/7
+      - run: node benchmarks/laws/run.mjs --groups library,outside,second,near,fresh --part ${{ matrix.part }}/7
       - if: always()
         run: docker logs model 2>&1 | tail -5

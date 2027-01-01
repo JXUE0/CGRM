@@ -421,7 +421,10 @@ class _Parser:
             if self._peek(0)[0] == "IDENT" and self._peek(1) == ("OP", "="):
                 key = self._eat("IDENT")[1]
                 self._eat("OP", "=")
-            args.append((key, self._parse_or()))
+            if key is None and self._peek()[0] == "STR" and self._peek()[1][1:-1].isidentifier():
+                args.append((key, VarNode(name=self._eat("STR")[1][1:-1])))  # law("pendulum", "g", ...)
+            else:
+                args.append((key, self._parse_or()))
         self._eat("OP", ")")
         return LawNode(name=name, args=tuple(args))
 

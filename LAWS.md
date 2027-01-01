@@ -10,7 +10,7 @@ law(pendulum, g, f)                    from the slope of a line
 law("swinging weight")                 without values: which laws are near those words
 ```
 
-- **Nothing is assumed.** A name, symbol, value or unit that is missing or wrong is an error that says what to write. Only constants of nature, such as `h`, have a value of their own.
+- **Nothing is assumed.** A name, symbol, value or unit that is missing or wrong is an error that says what to write. Only constants of nature, such as `h`, have a value of their own. A plain `0` is 0 of any unit, except a temperature.
 - **The result says which formula was used and when it holds,** in `notes`.
 - **The unit of a slope and its axes say which line it is.** If the axes are the other way round, the slope is inverted and the note says so.
 - **Angles** go up to 90 deg. Declare them with `"unit":"deg"`.
