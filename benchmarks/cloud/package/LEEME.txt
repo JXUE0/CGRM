@@ -18,10 +18,11 @@ Si no quieres pegarla cada vez, ponla en la variable de entorno GEMINI_API_KEY, 
 La clave solo viaja a Google. No aparece en los resultados, y el ZIP no se crea si la encuentra dentro.
 
 MODELOS QUE RAZONAN
-La prueba no les pide que dejen de razonar: lo hacen igual en los dos lados, y cada lado puede escribir hasta 16.384 tokens por pregunta.
-En un PC puede tardar varios minutos por respuesta. La prueba corta te dice cuánto tardaría el resto.
-Una respuesta que se queda sin tokens no cuenta como mal, y el resumen da aparte la cuenta de las preguntas contestadas en los dos lados.
-Si dice que el servidor cortó la respuesta, súbele el contexto al modelo en su programa: 32.000 tokens es lo mejor.
+Los modelos de este PC contestan sin razonar, igual en los dos lados. Uno pequeño puede gastar todos sus tokens pensando y no contestar.
+Antes de empezar, la prueba le hace una pregunta mínima para ver si de verdad ha dejado de razonar. Si no, se para en menos de un minuto y te dice qué cambiar.
+Cada lado puede escribir hasta 4.096 tokens por pregunta. Los resultados dicen que no razonó y van en una carpeta aparte de los de otras pruebas.
+Para medirlo razonando, que tarda horas, abre una terminal aquí y escribe: START.bat --think
+Si dice que el servidor cortó la respuesta, súbele el contexto al modelo en su programa.
 
 SI SE PARA
 Ctrl+C la para. Al abrir START.bat otra vez con el mismo modelo, sigue donde estaba y no repite lo ya pagado.

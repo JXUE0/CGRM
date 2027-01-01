@@ -32,12 +32,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import packs  # noqa: E402
 import report  # noqa: E402
 from grade import grade, svg_in  # noqa: E402
-from providers import Failed, Gemini, Message, Ollama, OpenAIStyle, OpenCode, Provider, Reply, Stop, TooSmall, Unusable, Wait  # noqa: E402
+from providers import Failed, Gemini, KeepsThinking, Message, Ollama, OpenAIStyle, OpenCode, Provider, Reply, Stop, Thinks, TooSmall, Unusable, WAYS, Wait  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 RESULTS = Path(os.environ.get("CGRM_BENCH_RESULTS") or HERE / "results")
 KEY_FILE = HERE / "gemini-key.txt"
 BUDGET = 16384
+BUDGET_QUIET = 4096  # without thinking, a good answer is short and a bad one should not take minutes
 REQUESTS = 5
 TRIAL = 6
 RETRIES = 4
@@ -168,7 +169,7 @@ class Talk:
             except Failed as e:
                 attempt += 1
                 self.faults.append(SECRETS.clean(str(e)))
-                if isinstance(e, TooSmall):
+                if isinstance(e, (TooSmall, Thinks)):
                     raise  # it would end in the same place
                 if isinstance(e, Unusable):
                     self.count(e.reply)
@@ -385,7 +386,13 @@ def make_provider(args: argparse.Namespace) -> Provider:
             tr("Atomic Chat, LM Studio or another program with a local server (free)", "Atomic Chat, LM Studio u otro programa con servidor local (gratis)")])]
         if args.provider == "url" and not args.url:
             args.url = ask_line(tr(f"Address of the server [{OpenAIStyle.here}]: ", f"Dirección del servidor [{OpenAIStyle.here}]: ")) or OpenAIStyle.here
-            args.model = args.model or pick_model(OpenAIStyle.models(args.url))
+            here = [m for m, local in OpenAIStyle.models(args.url).items() if local]
+            if not here and not args.model:
+                raise Stop(tr("The program has no model of this computer running. Open it, load the model in it and start again.",
+                              "El programa no tiene ningún modelo de este ordenador en marcha. Ábrelo, carga en él el modelo y vuelve a empezar."))
+            if len(here) == 1 and not args.model:
+                show(tr("Model: ", "Modelo: ") + here[0])
+            args.model = args.model or (here[0] if len(here) == 1 else pick_model(here))
             args.sees = args.sees or ask_line(tr("Can this model see pictures? If you don't know, press Enter. [y/N] ",
                                                  "¿Este modelo ve imágenes? Si no lo sabes, pulsa Enter. [s/N] ")).lower() in ("y", "yes", "s", "si", "sí")
     if args.provider == "gemini":
@@ -402,7 +409,47 @@ def make_provider(args: argparse.Namespace) -> Provider:
         raise Stop("--provider url needs --url and --model")
     key = os.environ.get("CGRM_BENCH_KEY", "").strip()
     SECRETS.add(key)
-    return OpenAIStyle(args.model, args.url, key, args.sees)
+    provider = OpenAIStyle(args.model, args.url, key, args.sees)
+    if provider.local and not key and OpenAIStyle.models(args.url).get(args.model) is False:
+        raise Stop(f"{args.model}: " + tr("this model runs in the cloud and not on this computer, so it could cost money. Choose one that is loaded here.",
+                                          "este modelo está en la nube y no en este ordenador, así que podría costar dinero. Elige uno que esté cargado aquí."))
+    return provider
+
+
+def hush(provider: Provider, args: argparse.Namespace) -> None:
+    """A model of this computer answers without thinking, on both sides. A small one can think until its tokens run out and say nothing."""
+    local = provider.name == "ollama" or getattr(provider, "local", False)
+    if not local:
+        args.budget = args.budget or BUDGET
+        return
+    if args.think:
+        provider.details["thinking"] = "on, as the server has it"
+        args.budget = args.budget or BUDGET
+        return
+    show(tr("I check that the model answers without thinking...", "Compruebo que el modelo contesta sin razonar..."))
+    start = time.perf_counter()
+    provider.stop_thinking(["think"] if provider.name == "ollama" else list(WAYS))
+    args.budget = args.budget or BUDGET_QUIET
+    show(tr(f"It does ({time.perf_counter() - start:.0f} s). It will not think on either side.", f"Lo hace ({time.perf_counter() - start:.0f} s). No razonará en ninguno de los dos lados."))
+
+
+def keeps_thinking(e: KeepsThinking, provider: Provider | None) -> str:
+    tried = "\n".join(f"  - {SECRETS.clean(x)}" for x in e.seen)
+    tried = tried.replace("it went on thinking", tr("it went on thinking", "siguió razonando"))
+    if any("reasoning controls" in x for x in e.seen):
+        what = tr("The Foundry Local engine of Atomic Chat is too old for this model. In Atomic Chat, go to Settings > Model Providers > Foundry Local, "
+                  "press Update, load the model again and start again.",
+                  "El motor Foundry Local de Atomic Chat es demasiado antiguo para este modelo. En Atomic Chat, ve a Configuración > Proveedores de modelos > "
+                  "Foundry Local, pulsa Update, vuelve a cargar el modelo y empieza otra vez.")
+    elif provider and provider.name == "ollama":
+        what = tr("Choose another model, or measure this one while it thinks, which takes hours: START.bat --think",
+                  "Elige otro modelo, o mide este razonando, que tarda horas: START.bat --think")
+    else:
+        what = tr("In Atomic Chat, load the llama.cpp (GGUF) version of the model, set Reasoning Budget to 0 in Settings > Model Providers > Llama.cpp, and "
+                  "start again. To measure it while it thinks, which takes hours: START.bat --think",
+                  "En Atomic Chat, carga la versión llama.cpp (GGUF) del modelo, pon Reasoning Budget a 0 en Configuración > Proveedores de modelos > "
+                  "Llama.cpp, y empieza otra vez. Para medirlo razonando, que tarda horas: START.bat --think")
+    return tr("The model goes on thinking, so I have not started. I tried:", "El modelo sigue razonando, así que no he empezado. He probado:") + f"\n{tried}\n{what}"
 
 
 def settings_of(provider: Provider, args: argparse.Namespace) -> dict[str, Any]:
@@ -424,7 +471,7 @@ def folder_for(settings: dict[str, Any], fresh: bool) -> Path:
                 old["sides"] = [s for s in SIDES if s in old["sides"] + settings["sides"]]
                 path.write_text(json.dumps(run, indent=1, ensure_ascii=False), encoding="utf-8")
                 return path.parent
-    name = re.sub(r"[^A-Za-z0-9.]+", "-", f"{settings['provider']}-{settings['model']}").strip("-")
+    name = re.sub(r"[^A-Za-z0-9.]+", "-", f"{settings['provider']}-{settings['model']}{'-no-thinking' if settings['details'].get('thinking') == 'off' else ''}").strip("-")
     start = f"{datetime.now():%Y%m%d-%H%M%S}-{name}"
     folder = next(p for n in range(1, 100) if not (p := RESULTS / (start if n == 1 else f"{start}-{n}")).exists())
     folder.mkdir()
@@ -462,7 +509,7 @@ def go(todo: list[tuple[dict, str]], provider: Provider, meter: Meter, args: arg
                  "error": tr("error", "error")}[row["verdict"]]
         where = {"alone": tr("alone", "solo"), "with": tr("with backpack", "con mochila"), "code": tr("own code", "su código")}[side]
         money = f"  {meter.spent:.3f} $" if meter.price or meter.spent else ""
-        show(f"{n:>4}/{total}  {q['id']:<26} {where:<14} {label}{money}")
+        show(f"{n:>4}/{total}  {q['id']:<26} {where:<14} {label:<9} {row['seconds']:>5.0f} s{money}")
         if row["verdict"] == "error":
             show(f"          {row['remark']}")
         yield row
@@ -522,7 +569,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sees", action="store_true", help="the model of --url takes pictures")
     ap.add_argument("--price", nargs=2, type=float, metavar=("IN", "OUT"), help="dollars per million tokens, for a model that is not in prices.json")
     ap.add_argument("--limit", type=float, help="most dollars to spend, those of earlier parts of this run included")
-    ap.add_argument("--budget", type=int, default=BUDGET, help=f"tokens that each side can write per question ({BUDGET})")
+    ap.add_argument("--budget", type=int, help=f"tokens that each side can write per question ({BUDGET}, or {BUDGET_QUIET} without thinking)")
+    ap.add_argument("--think", action="store_true", help="let a model of this computer think before it answers. It can take hours")
     ap.add_argument("--thinking", choices=["low", "medium", "high"], default="medium", help="for Gemini, the same on every side")
     ap.add_argument("--code", action="store_true", help="a third side: Gemini alone with its own code tool")
     ap.add_argument("--estimate", action="store_true", help="only show what a run would cost with each model of prices.json")
@@ -537,7 +585,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     if args.estimate:
-        estimate(args.budget)
+        estimate(args.budget or BUDGET)
         return 0
     interactive = not args.provider and not args.yes
     provider: Provider | None = None
@@ -546,6 +594,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         packs.fingerprints()
         provider = make_provider(args)
+        hush(provider, args)
         if interactive and provider.name == "gemini" and not args.code:
             args.code = agreed(args, tr("Also measure Gemini with its own code tool, as a third side? It adds about half of the cost. [y/N] ",
                                         "¿Medir también Gemini con su propia herramienta de código, como tercer lado? Añade cerca de la mitad del coste. [s/N] "))
@@ -595,6 +644,8 @@ def main(argv: list[str] | None = None) -> int:
                     if not agreed(args, tr(f"Go on with the {len(todo)} that are left? [y/N] ", f"¿Sigo con las {len(todo)} que faltan? [s/N] ")):
                         todo = []
             rows += go(todo, provider, meter, args, folder, len(steps) - len(todo))
+    except KeepsThinking as e:
+        ended = keeps_thinking(e, provider)
     except Limit:
         ended = tr("Stopped at your spending limit. Start again with a higher one to go on from here.",
                    "Parada en tu límite de gasto. Vuelve a lanzarla con uno más alto para seguir desde aquí.")

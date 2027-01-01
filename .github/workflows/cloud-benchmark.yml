@@ -86,10 +86,18 @@ jobs:
         run: |
           docker run -d --name ollama -p 11434:11434 ollama/ollama
           for i in $(seq 30); do curl -sf http://127.0.0.1:11434/api/tags && break; sleep 1; done
-          docker exec ollama ollama pull qwen2.5:0.5b
-          python benchmarks/cloud/run.py --provider ollama --model qwen2.5:0.5b --yes --budget 800 --only cgrm-control,logic-control,picture-control
+          docker exec ollama ollama pull -q qwen3:0.6b || docker exec ollama ollama pull qwen3:0.6b
+          # Through its own API and through the one that other programs have too. It is a model that thinks unless it is told not to.
+          python benchmarks/cloud/run.py --provider ollama --model qwen3:0.6b --yes --budget 800 --only cgrm-control,logic-control,picture-control
+          python benchmarks/cloud/run.py --provider url --url http://127.0.0.1:11434/v1 --model qwen3:0.6b --yes --budget 800 --only cgrm-control,logic-control
           cat benchmarks/cloud/results/*/answers.jsonl | cut -c1-1500
           rm -r benchmarks/cloud/results
+      - name: Try it with a real small model in Foundry Local, the engine inside Atomic Chat
+        if: always() && steps.programs.outcome == 'success'
+        run: |
+          python -m pip install --quiet foundry-local-sdk==${{ runner.os == 'Windows' && '2.4.0' || '2.1.0' }}
+          python benchmarks/cloud/source/try_foundry.py
+          rm -rf benchmarks/cloud/results
       - name: Pack it for Windows
         if: runner.os == 'Windows'
         run: |

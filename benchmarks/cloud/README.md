@@ -39,11 +39,12 @@ There are 13 questions for each backpack: 12 hard ones and an easy one that need
 
 ## What keeps it fair
 
-- Both sides get the same question, the same settings and up to 16,384 tokens per question. What the model thinks counts, and so does every call of a question.
+- Both sides get the same question, the same settings and up to 16,384 tokens per question, or 4,096 when it answers without thinking. What the model thinks counts, and so does every call of a question.
 - With the backpack, the model reads the instructions that the program itself gives to agents, and can send it 5 requests. A refused request counts as one.
 - `grade.py` reads both sides from the line `ANSWER:` and doesn't know which one it reads. Drawings are compared with the data: every reading, error bar and curve has to be where it belongs.
 - An answer that ran out of tokens is **cut off**, a failed call is an **error** and an answer with no result is **unreadable**. They are listed apart. When there are any, the summary also gives the count of only the questions that were answered on both sides.
-- Models that think do so on both sides, and the test doesn't ask them to stop. If a server cuts a reply before the limit of the test, or has no room for the conversation, the fault is of its settings: the question is not counted and is asked again on the next start.
+- A model of your own computer answers without thinking, on both sides, because a small one can think until its tokens run out and say nothing. Before the first question, the test asks it something small and looks at whether it stopped for real. If it goes on, the test tries two other ways to ask for it, and then stops and says what to change. Each side can then write up to 4,096 tokens per question. The results say how the thinking was turned off and never mix with those of a model that thinks. `--think` lets it think. Gemini thinks at its medium level on every side.
+- If a server cuts a reply before the limit of the test, or has no room for the conversation, the fault is of its settings: the question is not counted and is asked again on the next start.
 - A model that can't see is asked about pictures only with the backpack. Those questions stay out of the comparison.
 - The side that goes first changes, and the backpacks take turns, so a run that stops early is still balanced.
 - With `--code` there is a third side: Gemini alone with its own Python tool. It answers a fair question, whether a backpack gives more than the tool that the model already has.
@@ -59,7 +60,7 @@ A Gemini key of the free tier costs nothing, but [Google may use what it is sent
 ## Limits of each way
 
 - **Ollama** runs with a memory of 32,768 tokens, a temperature of 0 and a fixed seed. On a small graphics card that memory can make a model slow.
-- **Atomic Chat, LM Studio and others** decide the memory and the temperature of the model themselves. Give it at least 16,000 tokens of memory, better 32,000. If it is not enough, the run says so and stops.
+- **Atomic Chat, LM Studio and others** decide the memory and the temperature of the model themselves. Give it at least 16,000 tokens of memory. Models of the cloud that Atomic Chat also lists are left out, because they can cost money. If it is not enough, the run says so and stops.
 - **OpenCode** is a program for agents, and here all its tools are denied. It adds a few lines of its own on both sides and version 2 doesn't take a limit of tokens for each question. A reply over the limit is counted as cut off. Compare its results only with others of OpenCode.
 - Several free models of OpenCode keep or use what they are asked. Its [page of models](https://opencode.ai/docs/zen/) says which.
 

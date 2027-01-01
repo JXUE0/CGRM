@@ -53,6 +53,18 @@ class TooSmall(Failed):
     That says nothing about the model, so the question is not counted, and it is asked again on the next start."""
 
 
+class Thinks(Failed):
+    """The model was told not to think, and it thought."""
+
+
+class KeepsThinking(Exception):
+    """No way of asking for answers without thinking worked with this server."""
+
+    def __init__(self, seen: list[str]) -> None:
+        super().__init__("; ".join(seen))
+        self.seen = seen
+
+
 class Stop(Exception):
     """No other call will work now: a bad key, a daily limit, a model that isn't there."""
 
@@ -163,6 +175,17 @@ def encoded(picture: Path) -> str:
     return base64.b64encode(picture.read_bytes()).decode()
 
 
+# Ways to ask a server for answers without thinking. Each one is tried, and what it does is looked at, because a server can ignore it.
+# Atomic Chat hands the first two on to its engines. The third is an order of Qwen3 in the text itself.
+WAYS: dict[str, dict[str, Any]] = {
+    "enable_thinking": {"chat_template_kwargs": {"enable_thinking": False}},
+    "reasoning_effort": {"reasoning_effort": "none"},
+    "/no_think": {},
+}
+PROBE = "A box holds 17 red pens and 26 blue pens, and 9 of them are taken out. How many are left? Answer with only the number."
+PROBE_ROOM = 300
+
+
 @dataclass
 class Provider:
     model: str
@@ -177,6 +200,36 @@ class Provider:
 
     def close(self) -> None:
         """Called when the run ends."""
+
+    quiet = ""  # how the model was told not to think
+
+    def hushed(self, system: str) -> str:
+        return system + "\n\n/no_think" if self.quiet == "/no_think" else system
+
+    def still_thinks(self, text: str, thinking: str, wrote: int) -> bool:
+        # A server can hide the thinking and still count it.
+        return bool(thinking.strip()) or wrote > 60 + len(text)
+
+    def stop_thinking(self, ways: list[str]) -> None:
+        """Asks something small in each way until the model answers it without thinking. It takes seconds."""
+        seen = []
+        for way in ways:
+            self.quiet = way
+            try:
+                reply = self.ask("You are a helpful assistant.", [Message("user", PROBE)], PROBE_ROOM)
+                if reply.text.strip() and not reply.cut:
+                    self.details |= {"thinking": "off", "thinking_turned_off_with": way}
+                    return
+                seen.append(f"{way}: no answer in {PROBE_ROOM} tokens")
+            except Thinks:
+                seen.append(f"{way}: it went on thinking")
+            except TooSmall as e:
+                seen.append(f"{way}: {e}")
+            except (Failed, Stop) as e:
+                if not re.match(r"HTTP (400|422|5\d\d)", str(e)):
+                    raise  # no connection, no such model: another way would not help
+                seen.append(f"{way}: {e}")
+        raise KeepsThinking(seen)
 
 
 class Gemini(Provider):
@@ -244,6 +297,7 @@ class Ollama(Provider):
         self.sees = "vision" in (shown.get("capabilities") or [])
         limit = next((v for k, v in (shown.get("model_info") or {}).items() if k.endswith(".context_length")), context)
         self.context = min(context, int(limit))
+        self.can_think = "thinking" in (shown.get("capabilities") or [])
         self.details = {"context": self.context, "sees_pictures": self.sees, "quantization": (shown.get("details") or {}).get("quantization_level")}
 
     @classmethod
@@ -260,11 +314,15 @@ class Ollama(Provider):
             turns.append(turn)
         # Without num_ctx Ollama cuts a long conversation without a word.
         options = {"num_predict": room, "num_ctx": self.context, "temperature": 0, "seed": 1}
-        data = http(f"{self.base}/api/chat", {"model": self.model, "messages": turns, "stream": False, "options": options, "keep_alive": "15m"},
-                    timeout=3600)
+        body = {"model": self.model, "messages": turns, "stream": False, "options": options, "keep_alive": "15m"}
+        if self.quiet and self.can_think:
+            body["think"] = False
+        data = http(f"{self.base}/api/chat", body, timeout=3600)
         said = data.get("message") or {}
         text, inside = without_thinking(said.get("content") or "")
         wrote, cut = int(data.get("eval_count") or 0), data.get("done_reason") == "length"
+        if self.quiet and self.still_thinks(text, (said.get("thinking") or "") + inside, wrote):
+            raise Thinks("The model thinks again although it was told not to.")
         if cut and wrote < 0.9 * room:
             raise TooSmall(f"Ollama cut the reply at {wrote} tokens, because the conversation filled the memory of the model ({self.context} tokens).")
         return Reply(text, int(data.get("prompt_eval_count") or 0), wrote, cut=cut, thinking=(said.get("thinking") or "") + inside)
@@ -285,20 +343,24 @@ class OpenAIStyle(Provider):
         self.pays = not self.local or bool(key)
 
     @classmethod
-    def models(cls, url: str) -> list[str]:
+    def models(cls, url: str) -> dict[str, bool]:
+        """Each model, and whether it runs here. Atomic Chat also lists the ones of the cloud services that the person connected, which cost
+        money, and calls their owner remote."""
         found = http(url.rstrip("/").removesuffix("/chat/completions") + "/models", timeout=10)
-        return [m["id"] for m in found.get("data") or []]
+        return {m["id"]: m.get("owned_by") != "remote" for m in found.get("data") or []}
 
     def ask(self, system, messages, room, code=False):
-        turns: list[dict] = [{"role": "system", "content": system}]
+        turns: list[dict] = [{"role": "system", "content": self.hushed(system)}]
         for m in messages:
             content: Any = m.text
             if m.picture and self.sees:
                 content = [{"type": "text", "text": m.text}, {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{encoded(m.picture)}"}}]
             turns.append({"role": "assistant" if m.role == "model" else "user", "content": content})
         head = {"Authorization": f"Bearer {self.key}"} if self.key else {}
+        if self.local:
+            head["x-atomic-compaction"] = "off"  # Atomic Chat would shorten a long conversation without a word
         try:
-            data = http_stream(self.url, {"model": self.model, "messages": turns, "max_tokens": room}, head, timeout=3600 if self.local else 600)
+            data = http_stream(self.url, {"model": self.model, "messages": turns, "max_tokens": room, **WAYS.get(self.quiet, {})}, head, timeout=3600 if self.local else 600)
         except Stop as e:
             if re.search(r"HTTP 400.*(context|n_ctx|too long)", str(e), re.I | re.S):
                 raise TooSmall(f"The conversation does not fit in the memory that the server gives the model. {e}") from None
@@ -309,6 +371,8 @@ class OpenAIStyle(Provider):
         thinking = (said.get("reasoning_content") or said.get("reasoning") or "") + inside
         use = data.get("usage") or {}
         wrote = int(use.get("completion_tokens") or max(1, (len(text) + len(thinking)) // 4))
+        if self.quiet and self.still_thinks(text, thinking, wrote):
+            raise Thinks("The model thinks again although it was told not to.")
         # Not every server says that it was the limit that ended the reply.
         cut = choice.get("finish_reason") == "length" or wrote >= room
         if cut and use.get("completion_tokens") and wrote < 0.9 * room:

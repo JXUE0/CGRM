@@ -72,6 +72,8 @@ def write(folder: Path, questions: list[dict], lang: str = "en") -> str:
              "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     # The side with its own code tool can be half done.
     cell = lambda c, x: str(c["right"][x]) if c["answered"][x] == c["compared"] else f"{c['right'][x]} / {c['answered'][x]}"
+    if s["details"].get("thinking") == "off":
+        lines.insert(3, "El modelo contestó sin razonar, igual en los dos lados." if es else "The model answered without thinking, the same on both sides.")
     row = lambda name, c: "| " + " | ".join([name, str(c["compared"]), *(cell(c, x) for x in sides)]) + " |"
     lines += [row(packs.NAMES[p], c) for p, c in data["packs"].items() if c["compared"]]
     lines += [row("**Total**", data["all"]), "",

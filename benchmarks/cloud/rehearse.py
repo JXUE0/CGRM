@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -26,6 +27,7 @@ KEY = "made-up-key-for-the-rehearsal-0123456789"
 QUESTIONS = json.loads((HERE / "questions.json").read_text(encoding="utf-8"))["questions"]
 CHECKS = json.loads((HERE / "source" / "checks.json").read_text(encoding="utf-8"))
 MODEL = "gemini-3.8-flash"
+PROBE = "How many are left? Answer with only the number."
 squeeze = lambda text: " ".join(text.split())
 
 
@@ -49,6 +51,7 @@ class Brain:
     def __init__(self) -> None:
         self.calls = 0
         self.faults: dict[int, str] = {}
+        self.obeys = "enable_thinking"  # the order not to think that the server understands
         self.odd: dict[tuple[str, str], str] = {}  # a reply that goes wrong in its own way
         self.tokens = [0, 0]
         self.seen: list[str] = []
@@ -58,7 +61,7 @@ class Brain:
 
     def expected(self, q: dict, side: str) -> str:
         odd = self.odd.get((q["id"], side))
-        if odd in ("cut", "only thinks"):
+        if odd == "cut":
             return "cut off"
         if odd == "unreadable":
             return "unreadable"
@@ -71,6 +74,8 @@ class Brain:
     def reply(self, system: str, texts: list[str], code: bool) -> tuple[str, bool, bool]:
         """The text, whether it was cut and whether it was blocked."""
         first = squeeze(texts[0])
+        if PROBE in first:
+            return "34", False, False
         q = next(q for q in QUESTIONS if squeeze(q["text"]) in first)
         side = "code" if code else "with" if "<cgrm>" in system else "alone"
         turn = len(texts) // 2
@@ -79,12 +84,12 @@ class Brain:
         odd = self.odd.get((q["id"], side))
         if odd == "blocked once" and self.starts[q["id"], side] <= 4:
             return "", False, True
-        if odd == "only thinks":
+        if odd == "thinks once" and self.starts[q["id"], side] == 1:
             return f"<think>It could be that ANSWER: {q['truth']}, but", True, False
         if odd == "small memory once" and self.starts[q["id"], side] == 1:
-            return "<think>I start with", True, False
+            return "I start in a small memory. " * 100, True, False
         if odd == "cut":
-            return "I start with", True, False
+            return "I start with this. " * 300, True, False
         if odd == "unreadable":
             return "I can't tell.", False, False
         check = CHECKS.get(q["id"])
@@ -126,7 +131,8 @@ class Server(BaseHTTPRequestHandler):
                 self.send(200, {"models": [{"name": f"models/{n}", "supportedGenerationMethods": ["generateContent"]}
                                            for n in (MODEL, "gemini-3.5-flash-lite", "gemini-3.8-flash-image", "gemini-not-priced")]})
         elif self.path == "/v1/models":
-            self.send(200, {"object": "list", "data": [{"id": "small", "object": "model"}]})
+            self.send(200, {"object": "list", "data": [{"id": "small", "object": "model", "owned_by": "foundry-local"},
+                                                       {"id": "far", "object": "model", "owned_by": "remote"}]})
         elif self.path == "/api/tags":
             self.send(200, {"models": [{"name": "small:1b"}, {"name": "far:cloud", "remote_host": "https://ollama.com"}]})
         else:
@@ -136,7 +142,7 @@ class Server(BaseHTTPRequestHandler):
         raw = self.rfile.read(int(self.headers["Content-Length"]))
         body, brain = json.loads(raw), self.brain
         if self.path == "/api/show":
-            return self.send(200, {"capabilities": ["completion"], "model_info": {"small.context_length": 40960}, "details": {"quantization_level": "Q4_K_M"}})
+            return self.send(200, {"capabilities": ["completion", "thinking"], "model_info": {"small.context_length": 40960}, "details": {"quantization_level": "Q4_K_M"}})
         with brain.lock:
             brain.calls += 1
             brain.seen.append(raw.decode())
@@ -167,14 +173,23 @@ class Server(BaseHTTPRequestHandler):
             system, texts = "\n".join(t for m, t in zip(body["messages"], turns) if m["role"] == "system"), \
                 [t for m, t in zip(body["messages"], turns) if m["role"] != "system"]
             text, cut, blocked = brain.reply(system, texts, False)
-        tokens = len(raw) // 4, len(text) // 4 + 700
+            # Like a real one, it thinks until its tokens run out unless it gets the order that it understands.
+            told = {"enable_thinking": (body.get("chat_template_kwargs") or {}).get("enable_thinking") is False,
+                    "reasoning_effort": body.get("reasoning_effort") == "none", "/no_think": "/no_think" in system, "think": body.get("think") is False}
+            if brain.obeys == "too old" and ("chat_template_kwargs" in body or "reasoning_effort" in body):
+                return self.send(400, {"error": {"message": "the loaded runtime cannot render this model's reasoning controls; use a GenAI package"}})
+            if not body.get("tools") and brain.obeys not in ("", *[w for w, on in told.items() if on]):
+                text, cut = "<think>Let me think about it. " * 3, True
+        # Only the ones that run on this computer are told not to think.
+        silent = not self.path.startswith("/v1beta") and not cut and not body.get("tools") and bool(brain.obeys)
+        tokens = len(raw) // 4, len(text) // 4 + (0 if silent else 700)
         brain.tokens = [a + b for a, b in zip(brain.tokens, tokens)]
         if self.path.startswith("/v1beta"):
             parts = [] if blocked else [{"text": "A thought.", "thought": True}, {"text": text, "thoughtSignature": "c2lnbmVk"}]
             self.send(200, {"candidates": [{"content": {"role": "model", "parts": parts}, "finishReason": "SAFETY" if blocked else "MAX_TOKENS" if cut else "STOP"}],
                             "usageMetadata": {"promptTokenCount": tokens[0], "candidatesTokenCount": tokens[1] - 700, "thoughtsTokenCount": 700}})
         elif self.path == "/api/chat":
-            self.send(200, {"message": {"role": "assistant", "content": text, "thinking": "A thought."}, "done_reason": "length" if cut else "stop",
+            self.send(200, {"message": {"role": "assistant", "content": text, "thinking": "" if body.get("think") is False else "A thought."}, "done_reason": "length" if cut else "stop",
                             "prompt_eval_count": tokens[0], "eval_count": tokens[1]})
         elif body.get("stream"):
             self.send_response(200)
@@ -182,10 +197,10 @@ class Server(BaseHTTPRequestHandler):
             self.end_headers()
             base = {"id": "x", "object": "chat.completion.chunk", "created": 1, "model": body["model"]}
             # Cut at the limit of the test and with no word about it, or cut before by the server.
-            early = text == "<think>I start with"
+            early = text.startswith("I start in a small memory")
             if cut:
                 tokens = tokens[0], 2048 if early else body["max_tokens"]
-            thought = {} if text.startswith("<think>") else {"reasoning_content": "A thought."}
+            thought = {} if text.startswith("<think>") or brain.obeys else {"reasoning_content": "A thought."}
             for piece in ({"choices": [{"index": 0, "delta": {"role": "assistant", "content": "", **thought}, "finish_reason": None}]},
                           {"choices": [{"index": 0, "delta": {"content": text[:9]}, "finish_reason": None}]},
                           {"choices": [{"index": 0, "delta": {"content": text[9:]}, "finish_reason": None}]},
@@ -323,34 +338,73 @@ class Rehearsal:
     def ollama(self) -> None:
         print("Ollama: a model that can't see")
         brain = Server.brain = Brain()
+        brain.obeys = "think"
         done = self.run("ollama", "--provider", "ollama", "--model", "small:1b", "--yes", "--lang", "en")
         self.check("it ends", done.returncode == 0, done.stdout[-900:] + done.stderr[-900:])
         blind = {(q["id"], "alone") for q in self.questions if q.get("picture")}
         self.grades("ollama", brain, ["alone", "with"], blind)
         self.check("it costs nothing and asks for no limit", self.summary("ollama")["cost_total"] == 0 and "cost" not in done.stdout.lower())
         self.check("the memory of the model is set", all(json.loads(x)["options"]["num_ctx"] == 32768 for x in brain.seen))
+        self.check("it is told not to think in every call, with a limit to match", all(json.loads(x)["think"] is False for x in brain.seen)
+                   and max(r for r in brain.rooms if r) == 4096)
 
     def address_of_your_own(self) -> None:
         print("An OpenAI-style server")
         brain = Server.brain = Brain()
         hard = [q["id"] for q in self.questions if q["id"] in CHECKS]
-        brain.odd = {(hard[0], "alone"): "only thinks", (hard[1], "with"): "only thinks", (hard[2], "alone"): "small memory once"}
-        typed = f"4\n{self.address}/v1\n1\ns\ns\ns\n"
+        brain.odd = {(hard[0], "alone"): "cut", (hard[1], "with"): "cut", (hard[2], "alone"): "small memory once", (hard[3], "with"): "thinks once"}
+        typed = f"4\n{self.address}/v1\ns\ns\ns\n"
         done = self.run("url", "--lang", "es", typed=typed)
         self.check("a reply that the server cut too soon is the server's fault, and it says so", "cut the reply at 2048 tokens" in done.stdout
-                   and sum(r["verdict"] == "error" for r in self.rows("url")) == 1, done.stdout[-1500:])
+                   and sum(r["verdict"] == "error" for r in self.rows("url")) == 2, done.stdout[-1500:])
+        self.check("a model that thinks again in the middle of the test is not counted and is asked again", "thinks again" in done.stdout)
         done = self.run("url", "--lang", "es", typed=typed)
         self.check("it ends", done.returncode == 0, done.stdout[-900:] + done.stderr[-900:])
         self.grades("url", brain, ["alone", "with"])
         both = self.summary("url")["all"]["both_answered"]["questions"]
-        self.check("the questions where one side only thought are left out of the clean comparison", both == len(hard) - 2, both)
-        self.check("thinking is kept apart and is never read as an answer", all("<think>" not in t.get("model", "") for r in self.rows("url") for t in r["talk"])
-                   and any(t.get("thinking") for r in self.rows("url") for t in r["talk"]))
+        self.check("the questions where one side was cut are left out of the clean comparison", both == len(hard) - 2, both)
+        calls = [json.loads(x) for x in brain.seen]
+        self.check("every call carries the order not to think, the same on both sides", all(c.get("chat_template_kwargs") == {"enable_thinking": False} for c in calls))
+        self.check("the results say that it didn't think", json.loads(next((self.folder / "url").glob("*/run.json")).read_text(encoding="utf-8"))["settings"]
+                   ["details"]["thinking"] == "off" and "sin razonar" in done.stdout and "no-thinking" in str(next((self.folder / "url").glob("*.zip"))))
         print(done.stdout[done.stdout.index("# small"):])
+
+    def orders(self) -> None:
+        print("A server that understands another order, one that ignores all of them, one that is too old, and a model of the cloud")
+        name = [q["id"] for q in self.questions if q["id"] in CHECKS][0]
+        args = ("--provider", "url", "--url", self.address + "/v1", "--model", "small", "--yes", "--lang", "es", "--only", name)
+        for way in ("reasoning_effort", "/no_think"):
+            brain = Server.brain = Brain()
+            brain.obeys = way
+            done = self.run(f"order{len(way)}", *args)
+            self.check(f"it finds the order that works: {way}", done.returncode == 0 and len(self.rows(f"order{len(way)}")) == 2
+                       and all(r["verdict"] != "error" for r in self.rows(f"order{len(way)}")), done.stdout[-900:])
+        brain = Server.brain = Brain()
+        brain.obeys = "nothing"
+        start = time.perf_counter()
+        done = self.run("deaf", *args)
+        self.check("with a server that ignores them it stops at once, asks no question and says what to change", done.returncode == 1 and brain.calls == 3
+                   and max(brain.rooms) == 300 and time.perf_counter() - start < 20 and not list((self.folder / "deaf").glob("*")) and "Reasoning Budget" in done.stdout, done.stdout)
+        print(done.stdout)
+        brain = Server.brain = Brain()
+        brain.obeys = "too old"
+        done = self.run("old", *args)
+        self.check("with an engine that is too old it says to update it", done.returncode == 1 and "demasiado antiguo" in done.stdout, done.stdout)
+        print(done.stdout)
+        brain = Server.brain = Brain()
+        brain.obeys = "nothing"
+        done = self.run("think", *args, "--think", "--budget", "500")
+        self.check("with --think it lets it think, in a folder of its own", done.returncode == 0 and {r["verdict"] for r in self.rows("think")} == {"cut off"}
+                   and all("<think>" not in t["model"] and t["thinking"] for r in self.rows("think") for t in r["talk"])
+                   and "no-thinking" not in str(next((self.folder / "think").glob("*.zip"))), done.stdout)
+        brain = Server.brain = Brain()
+        done = self.run("far", "--provider", "url", "--url", self.address + "/v1", "--model", "far", "--yes", "--lang", "es")
+        self.check("a model of the cloud is not taken for a free one", done.returncode == 1 and brain.calls == 0 and "nube" in done.stdout, done.stdout)
 
     def with_opencode(self) -> None:
         print("OpenCode, with the made-up model behind it")
         brain = Server.brain = Brain()
+        brain.obeys = ""  # its models are not told anything about thinking
         some = [q["id"] for q in self.questions if q["id"] in CHECKS][:2]
         self.questions, kept = [q for q in self.questions if q["id"] in some], self.questions
         done = self.run("opencode", "--provider", "opencode", "--model", "fake/small", "--yes", "--limit", "1", "--lang", "en", "--only", ",".join(some))
@@ -373,6 +427,7 @@ def main() -> int:
         r.talk()
         r.ollama()
         r.address_of_your_own()
+        r.orders()
         if args.opencode:
             r.with_opencode()
     print("The rehearsal went well." if not r.faults else f"{r.faults} things are wrong.")
