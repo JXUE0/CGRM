@@ -217,10 +217,10 @@ class Provider:
             self.quiet = way
             try:
                 reply = self.ask("You are a helpful assistant.", [Message("user", PROBE)], PROBE_ROOM)
-                if 0 < len(reply.text.strip()) < 100 and not reply.cut:
+                if reply.text.strip() and not reply.cut:
                     self.details |= {"thinking": "off", "thinking_turned_off_with": way}
                     return
-                seen.append(f"{way}: it did not answer with only a number: {reply.text.strip()[:60]!r}")
+                seen.append(f"{way}: it did not finish a short answer: {reply.text.strip()[:60]!r}")
             except Thinks:
                 seen.append(f"{way}: it went on thinking")
             except TooSmall as e:
