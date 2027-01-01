@@ -92,7 +92,8 @@ class Law:
         return f"{first} = {self.solve[first]}"
 
     def describe(self, fits: bool = True) -> str:
-        text = f"{self.name}: {self.main}, with {'; '.join(map(str, self.symbols))}."
+        condition = self.holds.split(". ")[0]
+        text = f"{self.name}: {self.main}, with {'; '.join(map(str, self.symbols))}. {condition}."
         if fits and self.lines:
             line = self.lines[0]
             first = self.gives(line)[0]

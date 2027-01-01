@@ -1,0 +1,52 @@
+# Temporary: the questions of benchmarks/laws to real models. It is removed before the merge.
+name: Laws with real models
+
+on:
+  push:
+    branches: [claude/known-formulas-zuzwzj]
+    paths: [.github/workflows/live-laws.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: node worker/build.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live_engine
+          path: worker/cgrm_engine.wasm
+  ask:
+    needs: engine
+    name: ${{ matrix.model.name }} ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        model:
+          - { name: Coder 7B, hf: "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF:Q4_K_M" }
+          - { name: Qwen3.5 4B, hf: "unsloth/Qwen3.5-4B-GGUF:Q4_K_M" }
+        part: [0, 1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: live_engine
+          path: worker
+      - name: Start the model
+        run: |
+          docker run -d --name model -p 127.0.0.1:8080:8080 ghcr.io/ggml-org/llama.cpp:server -hf ${{ matrix.model.hf }} --no-mmproj -c 8192 -np 1 --host 0.0.0.0
+          for i in $(seq 240); do curl -sf localhost:8080/health && break; sleep 5; done
+      - run: node benchmarks/laws/run.mjs --groups library,outside --part ${{ matrix.part }}/5
+      - if: always()
+        run: docker logs model 2>&1 | tail -5

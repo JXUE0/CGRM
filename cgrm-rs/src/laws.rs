@@ -96,7 +96,8 @@ impl Law {
     pub fn describe(&self, fits: bool) -> String {
         let first = &self.symbols[0].s;
         let symbols = self.symbols.iter().map(|sym| sym.to_string()).collect::<Vec<_>>().join("; ");
-        let mut text = format!("{}: {first} = {}, with {symbols}.", self.name, self.solve[first]);
+        let condition = self.holds.split(". ").next().unwrap_or_default();
+        let mut text = format!("{}: {first} = {}, with {symbols}. {condition}.", self.name, self.solve[first]);
         if let Some(line) = self.lines.first().filter(|_| fits) {
             let first = self.gives(line)[0];
             let needed = needs(&line.slope[first]);

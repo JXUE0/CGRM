@@ -116,7 +116,7 @@ def test_the_text_of_a_law(law):
         assert name not in laws.needs(text)
     for word in (*law.about, *law.hints):
         assert laws.plain(word) == word.strip(), "words to look for are plain"
-    assert len(law.describe()) < 420
+    assert len(law.describe()) < 520
 
 
 @by_name
@@ -166,6 +166,7 @@ def test_the_text_for_a_model_does_not_grow():
     assert laws.for_question(everything).count("\n") == laws.MAX_FOUND - 1
     assert laws.for_question("How long is the swing of a pendulum?") == (
         "- pendulum: T = 2*pi*sqrt(L/g), with T period of one full swing (s); L length (m); g gravity (m/s^2). "
+        "Small swings, under about 15 deg, of a small weight on a light string. "
         "From a line: f = fit_line(L, T**2); law(pendulum, g, f)."
     )
 

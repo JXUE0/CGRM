@@ -83,7 +83,7 @@
   "holds": "A spring that follows Hooke's law; x is measured from its natural length",
   "source": "OpenStax, University Physics 1, 8.1"},
 
- {"name": "orbit_period", "field": "gravity", "alias": ["kepler", "kepler_third_law"], "about": ["orbit", "kepler", "satellite", "satelite", "moon of", "luna de"], "hints": ["period", "planet", "mass of", "masa de", "radius", "radio"],
+ {"name": "orbit_period", "field": "gravity", "alias": ["kepler", "kepler_third_law"], "about": ["orbit", "kepler", "satellite", "satelite", "moon of", "luna de", "goes around the", "da una vuelta a", "gira alrededor"], "hints": ["period", "planet", "mass of", "masa de", "radius", "radio"],
   "symbols": [
    {"s": "T", "is": "period", "unit": "s"},
    {"s": "a", "is": "radius of the orbit, from the centre of M", "unit": "m", "also": ["r", "R"]},
@@ -161,7 +161,7 @@
   "holds": "The most that any engine between the two temperatures can reach; a real one gives less",
   "source": "OpenStax, University Physics 2, 4.5"},
 
- {"name": "coulomb_force", "field": "electricity", "alias": ["coulomb", "coulomb_law"], "about": ["coulomb", "point charge", "cargas puntuales", "carga puntual", "two charges", "dos cargas", "electric force", "fuerza electrica", "electrostatic"], "hints": ["force", "fuerza", "charge", "carga", "attract", "atra", "repel", "repul"],
+ {"name": "coulomb_force", "field": "electricity", "alias": ["coulomb", "coulomb_law"], "about": ["coulomb", "point charge", "cargas puntuales", "carga puntual", "two charges", "dos cargas", "charges of", "equal charges", "cargas de", "cargas iguales", "electric force", "fuerza electrica", "electrostatic"], "hints": ["force", "fuerza", "charge", "carga", "attract", "atra", "repel", "repul"],
   "symbols": [
    {"s": "F", "is": "force, negative when it attracts", "unit": "N"},
    {"s": "q1", "is": "one charge", "unit": "C"},
@@ -243,7 +243,7 @@
   "holds": "A lens far thinner than the distances. A negative di is a virtual image, on the side of the object",
   "source": "OpenStax, University Physics 3, 2.4"},
 
- {"name": "snell", "field": "light", "alias": ["refraction", "snell_law"], "about": ["refract", "snell", "index of refraction", "indice de refraccion"], "hints": ["angle", "angulo", "light", "luz", "water", "agua", "glass", "vidrio", "ray", "rayo"],
+ {"name": "snell", "field": "light", "alias": ["refraction", "snell_law"], "about": ["refract", "refracc", "snell", "index of refraction", "indice de refraccion"], "hints": ["angle", "angulo", "light", "luz", "water", "agua", "glass", "vidrio", "ray", "rayo"],
   "symbols": [
    {"s": "n1", "is": "index of the first medium", "unit": "1", "hint": "In air write n1=1"},
    {"s": "a1", "is": "angle in the first medium, from the perpendicular", "unit": "rad", "also": ["theta1", "angle1"]},
