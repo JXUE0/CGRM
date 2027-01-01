@@ -207,8 +207,8 @@ class Provider:
         return system + "\n\n/no_think" if self.quiet == "/no_think" else system
 
     def still_thinks(self, text: str, thinking: str, wrote: int) -> bool:
-        # A server can hide the thinking and still count it.
-        return bool(thinking.strip()) or wrote > 60 + len(text)
+        # A server can hide the thinking and still count it, or leave it in the answer: Qwen3.5 opens its own with these words.
+        return bool(thinking.strip()) or wrote > 60 + len(text) or text.lstrip("\n *#").startswith("Thinking Process")
 
     def stop_thinking(self, ways: list[str]) -> None:
         """Asks something small in each way until the model answers it without thinking. It takes seconds."""
@@ -217,10 +217,10 @@ class Provider:
             self.quiet = way
             try:
                 reply = self.ask("You are a helpful assistant.", [Message("user", PROBE)], PROBE_ROOM)
-                if reply.text.strip() and not reply.cut:
+                if 0 < len(reply.text.strip()) < 100 and not reply.cut:
                     self.details |= {"thinking": "off", "thinking_turned_off_with": way}
                     return
-                seen.append(f"{way}: no answer in {PROBE_ROOM} tokens")
+                seen.append(f"{way}: it did not answer with only a number: {reply.text.strip()[:60]!r}")
             except Thinks:
                 seen.append(f"{way}: it went on thinking")
             except TooSmall as e:

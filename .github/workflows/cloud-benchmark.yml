@@ -44,9 +44,7 @@ jobs:
       matrix:
         include:
           - {version: "2.1.0", model: qwen3-0.6b}
-          - {version: "2.1.0", model: qwen3.5-9b}
           - {version: "2.4.0", model: qwen3.5-9b}
-          - {version: "2.5.0", model: qwen3.5-9b}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

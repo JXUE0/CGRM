@@ -179,7 +179,7 @@ class Server(BaseHTTPRequestHandler):
             if brain.obeys == "too old" and ("chat_template_kwargs" in body or "reasoning_effort" in body):
                 return self.send(400, {"error": {"message": "the loaded runtime cannot render this model's reasoning controls; use a GenAI package"}})
             if not body.get("tools") and brain.obeys not in ("", *[w for w, on in told.items() if on]):
-                text, cut = "<think>Let me think about it. " * 3, True
+                text, cut = ("Thinking Process:\n\n1. **Analyze the request.** " * 30 if brain.obeys == "nothing, in the open" else "<think>Let me think about it. " * 3), True
         # Only the ones that run on this computer are told not to think.
         silent = not self.path.startswith("/v1beta") and not cut and not body.get("tools") and bool(brain.obeys)
         tokens = len(raw) // 4, len(text) // 4 + (0 if silent else 700)
@@ -386,6 +386,10 @@ class Rehearsal:
         self.check("with a server that ignores them it stops at once, asks no question and says what to change", done.returncode == 1 and brain.calls == 3
                    and max(brain.rooms) == 300 and time.perf_counter() - start < 20 and not list((self.folder / "deaf").glob("*")) and "Reasoning Budget" in done.stdout, done.stdout)
         print(done.stdout)
+        brain = Server.brain = Brain()
+        brain.obeys = "nothing, in the open"
+        done = self.run("open", *args)
+        self.check("it also sees the thinking that a server leaves inside the answer", done.returncode == 1 and brain.calls == 3, done.stdout)
         brain = Server.brain = Brain()
         brain.obeys = "too old"
         done = self.run("old", *args)
